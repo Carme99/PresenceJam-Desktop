@@ -520,6 +520,14 @@
        carrying it here too would duplicate the id in that document. Only one
        view is mounted at a time, so the id stays unique per document. -->
   <div class="log-wrap" id={detached ? undefined : 'main-content'} tabindex="-1">
+    <!-- The list is a scroll container, so a keyboard-only user has to be able
+         to reach it to scroll it (WCAG 2.1.1). `role="region"` + `tabindex="0"`
+         is the documented pattern for that; svelte's a11y rule only knows the
+         role is non-interactive and does not model "scrollable, therefore
+         focusable". `tests/browser/logviewer.spec.ts` drives focus onto this
+         element and scrolls it with PageUp/PageDown in Chromium and WebKit, so
+         the reachability is asserted rather than assumed. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="log-list" bind:this={logContainer} onscroll={handleScroll}
       tabindex="0" role="region" aria-label={t('logs.title')}>
       {#if filteredLogs.length === 0}
