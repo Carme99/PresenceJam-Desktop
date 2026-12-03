@@ -126,6 +126,7 @@ jobs (the Name column is the check context shown on the PR's checks list):
 | `no-vendored-binaries` | No vendored binaries | Fails on untracked, unignored root paths |
 | `cargo-deny` | Cargo deny (licenses + sources) | Cargo-deny checks licenses and sources |
 | `rust-coverage` | Rust coverage (llvm-cov) | Line coverage and per-file floors |
+| `release-tooling-checks` | Release tooling checks | `bash -n scripts/release/cut.sh` plus `tests/release-yaml-packaging-checks.test.sh` and `tests/release-cut-script.test.sh` — the regression suites for the release YAML and the cut script. Failable, so a change to either tool is gated at PR time. |
 
 The Rust test suite runs on **Linux and macOS**, not Windows. The Linux `rust`
 job executes `cargo test --all-targets`, and `rust-platform-check` executes the
@@ -387,7 +388,7 @@ of version — is yours.
 4. Open the release PR and wait for `version-consistency`, `changelog-links`,
    `docs-links`, `rust`, `rust-clippy`, `rust-platform-check`, `windows-cli-smoke`,
    `frontend`, `secret-scan`, `dep-audit`, `no-vendored-binaries`, `cargo-deny`,
-   and `rust-coverage`.
+   `rust-coverage`, and `release-tooling-checks`.
 5. Merge, then tag the **merge commit on `main`** — tag the commit that is on the
    branch, never the local pre-merge commit:
 
