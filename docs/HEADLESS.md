@@ -59,23 +59,30 @@ whole config in between. Persistence is what the GUI and `update_config` are for
 ### Retrieving the bearer token
 
 The token is **32 random bytes, base64url-encoded (43 characters)**. It is
-generated once and stored in the OS keychain under the service
-`com.presencejam.app`, account `serve_token:com.presencejam.app`
-(`src-tauri/src/keychain.rs:38`). It is **never** written to disk in
+generated once and stored in the OS keychain as
+`keyring::Entry::new("presencejam", "serve_token:com.presencejam.app")`
+(`src-tauri/src/keychain.rs:23,38`). It is **never** written to disk in
 plaintext, **never** passed in argv, and **never** placed in the environment.
 
 Rotation is an explicit operator action
 (`keychain::rotate_serve_token`) — there is no automatic rotation, so a
 deployment that needs a fresh credential must rotate deliberately.
 
+The commands below depend on how the `keyring` crate maps an entry onto
+platform attributes, so they follow its mapping rather than the entry's
+arguments: on Linux it writes Secret Service attribute `service` from the
+entry's *service* (`presencejam`) and `username` from the entry's *user*
+(`serve_token:com.presencejam.app`). Older revisions of this page passed
+`com.presencejam.app` as the service, which matches no item the app writes.
+
 ```bash
 # macOS — the token is in the login keychain
-security find-generic-password -s com.presencejam.app \
+security find-generic-password -s presencejam \
   -a 'serve_token:com.presencejam.app' -w
 
 # Linux (Secret Service), via secret-tool
-secret-tool lookup service com.presencejam.app \
-  account 'serve_token:com.presencejam.app'
+secret-tool lookup service presencejam \
+  username 'serve_token:com.presencejam.app'
 ```
 
 Token comparison is constant-time, and `redact_sensitive` covers the

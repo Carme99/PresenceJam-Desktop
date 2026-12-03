@@ -184,20 +184,25 @@ place the token lives.
 
 ### ⚠ There is no supported way to read the token back
 
-This is a known gap in 5.0.0, not an oversight in this page. Nothing in the
-CLI prints it: there is no `--serve-token` flag, and `read_or_create_serve_token`
-is called only from `--serve`'s own startup path, which keeps the value in
-memory.
+This is a known gap, not an oversight in this page. Nothing in the CLI prints
+it: there is no `--serve-token` flag, and `read_or_create_serve_token` is called
+only from `--serve`'s own startup path, which keeps the value in memory.
 
-In practice an operator must read the keychain directly — `secret-tool lookup
-service presencejam service serve_token:com.presencejam.app` on Linux, or the
-platform equivalent. That works and is what the packaging units' operators have
-been doing, but it is not a supported interface and it is not documented
-anywhere else in this repository.
+In practice an operator must read the keychain directly. Retrieving it there is
+documented — [`HEADLESS.md`](./HEADLESS.md#retrieving-the-bearer-token) carries
+the per-platform commands — but that is still the operator reading their own
+system keychain, not a supported application interface.
 
 Until a supported retrieval path ships, treat `--serve`'s mutating routes as
 available only to an operator who is already comfortable reading their own
 system keychain.
+
+The keychain entry is the `keyring` crate's `Entry::new("presencejam",
+"serve_token:com.presencejam.app")`. On Linux that writes Secret Service
+attributes `service="presencejam"` and `username="serve_token:com.presencejam.app"`
+(`target="default"`), which is what a `secret-tool` lookup has to match — see
+[`HEADLESS.md`](./HEADLESS.md#retrieving-the-bearer-token) for the exact
+invocation.
 
 ---
 
