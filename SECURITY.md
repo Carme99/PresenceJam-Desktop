@@ -434,6 +434,26 @@ cleared by different routes:
 `ignore: RUSTSEC-2026-0194,RUSTSEC-2026-0195` was removed from the `dep-audit`
 job in `.github/workflows/ci.yml` at the same time.
 
+**Two further vulnerabilities cleared, 2026-12-03 — also no longer accepted.**
+Both landed in the advisory database after the pass above and turned the gated
+cargo leg red on every PR, which is why four Dependabot PRs each showed a
+`Dependency audit` failure against an otherwise green run. Neither had a
+released `patched` range (the fix was on a branch, not in a crates.io
+release), so the only route out was to take the next published minor:
+
+- **`cookie` 0.18.1 → 0.18.3 (RUSTSEC-2026-0594)** — private-cookie nonces can
+  repeat in a process that forks. `cookie` is reached through Tauri's HTTP
+  stack for the `presencejam://` deep-link callback and the localhost `--serve`
+  API. The app does not `fork()` after the webview starts on any supported
+  platform, so the precondition is absent rather than mitigated.
+- **`url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)** — stack overflow in `Url::origin()`
+  on nested `blob:` URLs. The overflow needs an attacker-chosen, deeply nested
+  `blob:` URL, and nothing in the app accepts a `blob:` URL from outside; the
+  URLs it parses are the OAuth callback and its own config values.
+
+The lockfile diff for both is two crates plus `form_urlencoded`, their only
+transitive change — no API or behaviour difference.
+
 **The cargo leg is now gated.** For a time it was reporting-only:
 `RustSec/audit-check@v2.0.0` fails only when `stats.critical > 0`, and it cannot
 reach the Checks API under this job's `contents: read` permission, so

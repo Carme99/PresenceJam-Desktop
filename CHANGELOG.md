@@ -12,6 +12,12 @@ Every change merged after 5.0.1 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+### Security
+
+- **Clear the two cargo-audit vulnerabilities that turned `dep-audit` red.** `cargo audit` reported `RUSTSEC-2026-0594` (`cookie` 0.18.1 — private-cookie nonces can repeat in a process that forks) and `RUSTSEC-2026-0592` (`url` 2.5.8 — stack overflow in `Url::origin()` on nested `blob:` URLs). Both have a fix published but no released advisory range, so the gating cargo leg failed on every PR regardless of what that PR touched — which is why four Dependabot PRs (#1214, #1215, #1217, #1218, #1219) all show a red `Dependency audit` while every other job is green. `cookie` moves to 0.18.3 and `url` to 2.5.9, which clears both; the lockfile diff is those two crates plus `form_urlencoded`, their only transitive change.
+
+  Neither is reachable here. `cookie` arrives through Tauri's HTTP stack for the `presencejam://` deep-link callback and the localhost `--serve` API, and the process does not `fork()` after the webview starts on any supported platform; `url`'s overflow needs a deeply nested `blob:` URL, and nothing in the app accepts one from outside.
+
 ### Documentation
 
 
