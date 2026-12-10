@@ -485,8 +485,11 @@ is why three vulnerabilities below shipped to `main` with this job green —
 now runs an explicit `run: cargo audit` step (with `dtolnay/rust-toolchain` +
 `taiki-e/install-action`), which exits 1 on **any** vulnerability and exits 0
 when only allowed warnings remain: the accepted risks in this section never
-block, a new advisory always does. The `audit-check` action stays as the
-advisory/reporting leg. Tracked by issue #642.
+block, a new advisory always does. The former `RustSec/audit-check`
+advisory/reporting leg was removed in #1228: it pinned a node20 action and
+could not publish a check under this job's `contents: read` permission. The
+gating step now mirrors its own full output into `$GITHUB_STEP_SUMMARY`, so the
+accepted warnings remain readable from the run page. Tracked by issue #642.
 
 **Three `cargo audit` vulnerabilities — FIXED 2026-11-08, no longer accepted.**
 All three were live on `main` (lockfile resolves, `cargo audit` exit 1) while the
