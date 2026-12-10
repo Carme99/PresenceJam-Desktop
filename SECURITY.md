@@ -436,7 +436,7 @@ job in `.github/workflows/ci.yml` at the same time.
 
 **Two further vulnerabilities cleared, 2026-12-03 — also no longer accepted.**
 Both landed in the advisory database after the pass above and turned the gated
-cargo leg red on every PR, which is why four Dependabot PRs each showed a
+cargo leg red on every PR, which is why five Dependabot PRs each showed a
 `Dependency audit` failure against an otherwise green run. Neither had a
 released `patched` range (the fix was on a branch, not in a crates.io
 release), so the only route out was to take the next published minor:
