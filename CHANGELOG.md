@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-
-Every change merged after 5.0.1 lands here. At the next cut this section is
+Every change merged after 5.1.0 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
+
+## [5.1.0] - 2026-12-10
+
+
+Security and operator-facing fixes: every cargo-audit advisory is now cleared,
+two npm advisories are closed, the deprecated node20 audit action is gone, and
+`--serve` has a supported first-boot token path. Before this release the
+accepted-risk list omitted three of the nine advisories it reports, `dep-audit`'s reporting
+leg could not publish its result, and the bearer token could only be read by
+hand from the OS keychain. The new CLI flag adds a capability users did not
+have, so this is a minor release rather than a patch.
 
 ### Security
 
@@ -168,6 +178,17 @@ renamed to the released version and a fresh empty one is opened on top (see
 
   All three are mutation-proven: each defect is reintroduced and the specific
   test goes red.
+
+### Known gaps
+
+- **Advisory inventory is still guarded by prose.** #1233 tracks a test that
+  pins the `cargo audit` advisory set so `SECURITY.md` and the `dep-audit`
+  comment cannot drift again. The current tree is clean (0 vulnerabilities,
+  11 allowed warnings), but a new advisory can make that sentence stale.
+- **The keychain read in `--serve-token-file` was not executed here.** #1234
+  tracks validation on macOS and a Linux host with Secret Service; the file
+  writer, CLI contract and flag-shaped-path guards are unit-tested, and the
+  CHANGELOG entry for the feature states the gap.
 
 ## [5.0.1] - 2026-10-31
 
@@ -1876,7 +1897,8 @@ Closes #60 #61 #62 #63
 [5.0.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.7.0...v5.0.0
 [4.7.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.6.0...v4.7.0
 [5.0.1]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.0.0...v5.0.1
-[Unreleased]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.0.1...HEAD
+[5.1.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.0.1...v5.1.0
+[Unreleased]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.1.0...HEAD
 [4.6.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.2...v4.6.0
 [4.5.2]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.1...v4.5.2
 [4.5.1]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.0...v4.5.1
