@@ -174,30 +174,46 @@ Mutating routes require `Authorization: Bearer <token>`. The token is 32
 random bytes, base64url-encoded (43 characters).
 
 It is generated on first boot of `--serve` and stored in the OS keychain under
-`serve_token:com.presencejam.app` — never written to disk in plaintext, never
-passed in `argv`, never placed in the environment. Comparison is constant-time;
-that helper is the only equality check performed on it, and `redact_sensitive`
-scrubs the `Authorization: Bearer …` shape from any log line.
+`serve_token:com.presencejam.app` — never passed in `argv`, never placed in the
+environment. Comparison is constant-time; that helper is the only equality
+check performed on it, and `redact_sensitive` scrubs the `Authorization: Bearer …` shape from any log line.
 
-No route writes `config.json` or `tokens.json`. The keychain slot is the only
-place the token lives.
+No route writes `config.json` or `tokens.json`. The keychain is the source of
+truth; `--serve` holds the token in memory for the lifetime of the process.
 
-### ⚠ There is no supported way to read the token back
+### Supported way to read the token back
 
-This is a known gap in 5.0.0, not an oversight in this page. Nothing in the
-CLI prints it: there is no `--serve-token` flag, and `read_or_create_serve_token`
-is called only from `--serve`'s own startup path, which keeps the value in
-memory.
+There is now one supported first-boot path, deliberately a file rather
+than a flag that prints a credential:
 
-In practice an operator must read the keychain directly — `secret-tool lookup
-service presencejam service serve_token:com.presencejam.app` on Linux, or the
-platform equivalent. That works and is what the packaging units' operators have
-been doing, but it is not a supported interface and it is not documented
-anywhere else in this repository.
+```bash
+presencejam --serve-token-file /etc/presencejam/serve.token
+# then, in whatever calls the API:
+curl -H "Authorization: Bearer $(cat /etc/presencejam/serve.token)" \
+  http://127.0.0.1:8649/status
+```
 
-Until a supported retrieval path ships, treat `--serve`'s mutating routes as
-available only to an operator who is already comfortable reading their own
-system keychain.
+The command reads (or, on a fresh install, creates) the keychain entry and
+writes the token plus a trailing newline to the path you name. Only the path is
+in `argv`: the value is never an argument and is never logged. The file is
+created owner-only (`0600` on POSIX) and the command refuses to overwrite an
+existing file — delete the old one first if you need to move it. You own that
+copy's lifecycle: keep it at `0600` with access limited to the service account,
+or delete it once your scheduler has read it. Rotating in the keychain does not
+update the copy; re-create the file deliberately after a rotation.
+
+Reading the keychain directly is still possible but is not a supported
+interface. For reference, the entry is
+`keyring::Entry::new("presencejam", "serve_token:com.presencejam.app")`, which
+on Linux maps to Secret Service attributes `service=presencejam` and
+`username=serve_token:com.presencejam.app`:
+
+```bash
+# macOS
+security find-generic-password -s presencejam -a 'serve_token:com.presencejam.app' -w
+# Linux (Secret Service)
+secret-tool lookup service presencejam username 'serve_token:com.presencejam.app'
+```
 
 ---
 
