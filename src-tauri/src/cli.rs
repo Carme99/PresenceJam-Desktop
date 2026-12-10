@@ -163,8 +163,11 @@ where
             return Some(CliCommand::SetActiveProfile { name });
         }
         if arg == std::ffi::OsStr::new(SERVE_TOKEN_FILE_FLAG) {
+            // A missing path — or the next CLI flag mistaken for one — must
+            // produce a clear error, not a file named `--daemon` in the cwd.
             let path = args_iter
                 .next()
+                .filter(|p| !p.as_ref().to_string_lossy().starts_with("--"))
                 .map(|p| PathBuf::from(p.as_ref()))
                 .unwrap_or_default();
             return Some(CliCommand::ServeTokenFile(path));
@@ -572,6 +575,12 @@ pub(crate) fn cli_write_serve_token_file(path: &Path) -> Result<(), String> {
             "{SERVE_TOKEN_FILE_FLAG}: missing path (pass it as the next argument)"
         ));
     }
+    if path.to_string_lossy().starts_with("--") {
+        return Err(format!(
+            "{SERVE_TOKEN_FILE_FLAG}: path '{}' looks like another flag; the path must follow the flag",
+            path.display()
+        ));
+    }
     let token = token_io::read_or_create_serve_token_with_backoff(
         3,
         Duration::from_millis(250),
@@ -750,6 +759,12 @@ mod tests {
             ),
             (
                 vec!["presencejam", "--serve-token-file"],
+                Some(CliCommand::ServeTokenFile(PathBuf::new())),
+            ),
+            // A following flag is not a path; the dispatcher reports the
+            // missing argument rather than creating a file named `--daemon`.
+            (
+                vec!["presencejam", "--serve-token-file", "--daemon"],
                 Some(CliCommand::ServeTokenFile(PathBuf::new())),
             ),
             // Issue #896: `--daemon` is a bare flag (no `=PORT` form).
@@ -1066,5 +1081,14 @@ mod tests {
             }
         }
         &after_sig[..end.unwrap_or_else(|| panic!("{} body never closed", sig))]
+    }
+
+    /// Issue #1230: the dispatcher rejects a flag-shaped or empty path before
+    /// it ever touches the keychain, so `--serve-token-file --daemon` cannot
+    /// create a file called `--daemon` in the working directory.
+    #[test]
+    fn serve_token_file_rejects_flag_shaped_paths_without_keychain_access() {
+        assert!(cli_write_serve_token_file(Path::new("")).is_err());
+        assert!(cli_write_serve_token_file(Path::new("--daemon")).is_err());
     }
 }
