@@ -18,6 +18,18 @@ renamed to the released version and a fresh empty one is opened on top (see
 
   Neither is reachable here. `cookie` arrives through Tauri's HTTP stack for the `presencejam://` deep-link callback and the localhost `--serve` API, and the process does not `fork()` after the webview starts on any supported platform; `url`'s overflow needs a deeply nested `blob:` URL, and nothing in the app accepts one from outside. Three further advisories landed on 2026-12-06 against `serde_json` 1.0.154 (`RUSTSEC-2026-0649/0650/0659`), which is why this PR also moves that crate to 1.0.157; all three are fixed in that release. The same pass clears five yanked/unsound warnings — `serde`, `serde_core` and `serde_derive` 1.0.229 → 1.0.230, `pin-project-lite` 0.2.17 → 0.2.19 and `rustix` 1.1.4 → 1.1.6 — taking the `cargo audit` result from 5 vulnerabilities / 16 allowed warnings to 0 vulnerabilities / 11 allowed warnings. The resolution also re-points one `cssparser-macros` edge from `syn 3.0.2` to `syn 2.0.117` and three `windows-sys` edges from 0.52 to 0.59; `cargo test --all-targets`, clippy, fmt, `npm run check` and the Vitest suite were all re-run on that exact lockfile. `SECURITY.md` now resolves the three entries #1226 found missing: `rustix` and `pin-project-lite` are fixed, and `chrono` is accepted with a direct-dependency reachability statement.
 
+### Under the bonnet
+
+- **Removed the node20 `RustSec/audit-check` step from `dep-audit` (#1228).** The
+  action's latest release still declares `runs: using: node20`, so every run
+  carried a deprecation annotation; under this job's `contents: read` permission
+  it also could not publish its check, and its `stats.critical > 0` threshold is
+  exactly what let three real vulnerabilities ship with a green job in 2026-11.
+  The explicit `cargo audit` gating step stays and now pipes its full output to
+  `$GITHUB_STEP_SUMMARY`, so accepted advisories are readable from the run page
+  rather than buried in the log. A stub-cargo mutation check confirms the step
+  still exits 1 when the audit fails and 0 when it passes.
+
 ### Documentation
 
 

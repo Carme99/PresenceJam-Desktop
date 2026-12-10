@@ -491,55 +491,28 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Dependency-vulnerability gate (issue #357): surfaces new advisories on
-  # the introducing PR. The npm leg gates on production advisories
-  # (`--omit=dev`); the full-tree run below stays advisory-only.
+  # the introducing PR. Both gating legs check what their published artefact
+  # can actually reach: npm on production dependencies (`--omit=dev`), cargo on
+  # every advisory regardless of severity. The full-tree npm leg below stays
+  # advisory-only.
   #
-  # The CARGO leg is non-gating, but for two DIFFERENT reasons depending on
-  # the event, and the split is worth knowing before you touch this.
+  # `RustSec/audit-check` was removed in 2026-12 (issue #1228). It pinned a
+  # node20 GitHub Action long after node24 became the runner default, produced
+  # a deprecation annotation on every run, and could not publish checks under
+  # this job's `contents: read` permission -- on push runs it called setFailed
+  # for that reason, which is why it carried `continue-on-error`. Its severity
+  # threshold also let three real vulnerabilities ship to main with this job
+  # green in 2026-11 (ctutils, rustls-webpki, webpki-root-certs). The explicit
+  # `cargo audit` step below is the only gating cargo leg; do not remove it.
+  # Its full output is mirrored into $GITHUB_STEP_SUMMARY by that same step, so
+  # accepted warnings are visible on the run page instead of only in the log.
+  # Accepted risks live in SECURITY.md "Accepted transitive risks".
   #
-  # `RustSec/audit-check@v2.0.0` never calls `setFailed` on advisory content.
-  # On a `pull_request` run `GITHUB_HEAD_REF` is set (GitHub sets it for every
-  # pull_request run, same-repo included — it is not a fork detector), so the
-  # reporter takes its fork path: it logs the report and returns success,
-  # failing only when `stats.critical > 0`, i.e. on a real vulnerability. The
-  # `continue-on-error` flag below is INERT on PR runs.
-  #
-  # On a `push` run `GITHUB_HEAD_REF` is unset, so `reportCheck` cannot call
-  # `checks.CheckReporter.startCheck` under this job's `contents: read`
-  # permission; it re-throws, main() catches, and `core.setFailed` fails the
-  # step. `cargo audit` reports 9 allowed warnings — 6 `unmaintained`
-  # (proc-macro-error and the five `unic-*` crates) and 3 `unsound` (anyhow,
-  # event-listener, glib, all three documented in SECURITY.md) — so the
-  # reporter fires on every run and on push runs `continue-on-error` IS
-  # load-bearing: without it this job would be permanently red.
-  #
-  # In 2026-11 this action's severity threshold let THREE real vulnerabilities
-  # ship to main with this job green: ctutils RUSTSEC-2026-0385 (AES-GCM mask
-  # timing -- the app encrypts its token store with aes-gcm), rustls-webpki
-  # RUSTSEC-2026-0382 and webpki-root-certs RUSTSEC-2026-0383 (certificate
-  # verification and trust roots, both under the updater that delivers
-  # executable code). `cargo audit` exited 1 on main the whole time. The
-  # gating leg below exists so that cannot recur; do not remove it to
-  # "simplify".
-  #
-  # Current `cargo audit` inventory (10 allowed warnings, 0 vulnerabilities).
-  # Re-derive with: cargo audit 2>&1 | grep -E '^(Crate|Warning):' | paste - -
-  # from src-tauri/. It is 7 unmaintained entries across 4 crates
-  # (proc-macro-error, zbus_names x2, zvariant x2, zvariant_derive x2) plus
-  # 3 unsound (anyhow, event-listener, glib -- all three documented in
-  # SECURITY.md "Accepted transitive risks"). The five `unic-*` crates named
-  # in the previous revision of this comment left the tree when zbus arrived.
-  #
-  # Do NOT "fix" this by deleting the flag alone — that turns every push run
-  # red. A genuinely gating cargo leg needs BOTH `checks: write` in this job's
-  # `permissions` AND an explicit `run: cargo audit` step.
-  #
-  # The quick-xml `ignore: RUSTSEC-2026-0194,RUSTSEC-2026-0195` was dropped in
-  # #642 once the lockfile cleared both IDs, restoring REPORTING of those two
-  # IDs (not enforcement). Accepted risks: SECURITY.md "Accepted transitive
-  # risks". The one standing acceptance — glib 0.18.5 / RUSTSEC-2024-0429 — is
-  # kept honest by src-tauri/tests/accepted_risk_currency.rs, which fails the
-  # moment glib resolves at or above 0.20.0 (issue #1197).
+  # Current `cargo audit` inventory (11 allowed warnings, 0 vulnerabilities):
+  # 8 unmaintained (chrono, proc-macro-error, zbus_names x2, zvariant x2,
+  # zvariant_derive x2) and 3 unsound (glib, anyhow, event-listener). Re-derive
+  # with `cargo audit --json` from src-tauri/. The glib acceptance is kept
+  # honest by src-tauri/tests/accepted_risk_currency.rs (issue #1197).
   dep-audit:
     name: Dependency audit (cargo + npm)
     runs-on: ubuntu-latest
@@ -552,21 +525,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Cargo audit (advisory)
-        uses: RustSec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998  # v2.0.0
-        continue-on-error: true
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: src-tauri
-          # Accepted transitive risks and the reporting-vs-enforcement caveat
-          # are documented in SECURITY.md "Accepted transitive risks" and in
-          # this job's header comment above.
-
       # Gating leg, mirroring the npm gating leg below. `cargo audit` exits 1
       # on ANY vulnerability regardless of severity and exits 0 when only
-      # allowed warnings remain, so the accepted risks (glib, anyhow,
-      # event-listener) never block while a new advisory always does. This is
-      # the leg the audit-check action's severity threshold could not provide.
+      # allowed warnings remain, so the accepted risks documented in
+      # SECURITY.md never block while a new advisory always does. `pipefail`
+      # keeps that exit status through `tee`; the summary block makes the
+      # advisory detail readable on the run page, replacing the old
+      # RustSec/audit-check reporting leg (issue #1228).
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@6190aa5fb88a88ee71c12769924bbe63a9ab152e  # 1.96
 
@@ -575,9 +540,19 @@ jobs:
         with:
           tool: cargo-audit
 
-      - name: Cargo audit (vulnerabilities, gating)
+      - name: Cargo audit (vulnerabilities, gating; advisory summary)
         working-directory: src-tauri
-        run: cargo audit
+        run: |
+          set -o pipefail
+          cargo audit 2>&1 | tee audit-report.txt
+          status=${PIPESTATUS[0]}
+          {
+            echo '### Cargo audit advisory summary'
+            echo '```text'
+            cat audit-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
