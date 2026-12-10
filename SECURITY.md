@@ -434,6 +434,48 @@ cleared by different routes:
 `ignore: RUSTSEC-2026-0194,RUSTSEC-2026-0195` was removed from the `dep-audit`
 job in `.github/workflows/ci.yml` at the same time.
 
+**Two further vulnerabilities cleared, 2026-12-03 — also no longer accepted.**
+Both landed in the advisory database after the pass above and turned the gated
+cargo leg red on every PR, which is why five Dependabot PRs each showed a
+`Dependency audit` failure against an otherwise green run. Neither had a
+released `patched` range (the fix was on a branch, not in a crates.io
+release), so the only route out was to take the next published minor:
+
+- **`cookie` 0.18.1 → 0.18.3 (RUSTSEC-2026-0594)** — private-cookie nonces can
+  repeat in a process that forks. `cookie` is reached through Tauri's HTTP
+  stack for the `presencejam://` deep-link callback and the localhost `--serve`
+  API. The app does not `fork()` after the webview starts on any supported
+  platform, so the precondition is absent rather than mitigated.
+- **`url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)** — stack overflow in `Url::origin()`
+  on nested `blob:` URLs. The overflow needs an attacker-chosen, deeply nested
+  `blob:` URL, and nothing in the app accepts a `blob:` URL from outside; the
+  URLs it parses are the OAuth callback and its own config values.
+
+The lockfile diff for both is two crates plus `form_urlencoded`, their only
+transitive change — no API or behaviour difference.
+
+**Three further vulnerabilities cleared, 2026-12-10 — serde_json.** An advisory
+database update on 2026-12-06 added `RUSTSEC-2026-0649` (deserializing
+`RawValue` from a Map skips JSON validation), `RUSTSEC-2026-0650` (parsing
+untrusted `Value` can overflow the stack) and `RUSTSEC-2026-0659` (non-UTF-8
+error message on a bool map key), all against `serde_json` 1.0.154. This is why
+clearing `cookie` and `url` alone could not turn `dep-audit` green. The fixes
+land in 1.0.157/1.0.157/1.0.156; the lockfile-only bump to 1.0.157 changes no
+API and no behaviour.
+
+**Four warnings cleared in the same pass.** `serde`, `serde_core` and
+`serde_derive` 1.0.229 → 1.0.230 (all three 1.0.229 releases are yanked),
+`pin-project-lite` 0.2.17 → 0.2.19 (yanked), and `rustix` 1.1.4 → 1.1.6
+(`RUSTSEC-2026-0486`: zero-length xattr buffers mark unwritten bytes as
+initialised). `rustix` is not called directly by app code — no `xattr` call
+appears in `src-tauri/src/` — but the fix is a lockfile-only patch, so taking
+it is cheaper than writing an argument for accepting it. The warning count is
+now **11**: eight `unmaintained` entries and three `unsound` entries. The same
+resolution moves one `cssparser-macros` edge from `syn 3.0.2` to `syn 2.0.117`
+(`syn 3.0.2` remains in the tree for its other consumers) and three
+`windows-sys` edges from 0.52 to 0.59; the full Rust gate set was re-run on the
+resulting lockfile rather than assumed from the version numbers.
+
 **The cargo leg is now gated.** For a time it was reporting-only:
 `RustSec/audit-check@v2.0.0` fails only when `stats.critical > 0`, and it cannot
 reach the Checks API under this job's `contents: read` permission, so
@@ -542,6 +584,19 @@ this crate, but they differ in how far the app actually reaches them:
 Both are `informational = "unsound"` in the RustSec database, so `cargo audit`
 reports them as allowed warnings and still exits 0. They are recorded here so
 the `dep-audit` job's warning count is explained rather than merely tolerated.
+
+**`chrono` 0.4.45 (RUSTSEC-2026-0543) — accepted, no patched version exists.**
+This one is a *direct* dependency (`src-tauri/Cargo.toml:71`, `features =
+["serde"]`) and the app reaches it on real paths: token expiry in
+`src-tauri/src/cli.rs:339` and `src-tauri/src/deep_link.rs:42`, presence gating
+in `src-tauri/src/polling/gate.rs:12`, and the decision history in
+`src-tauri/src/history.rs:24`. The advisory is a maintenance-status warning,
+not a defect in a specific API: RustSec names `jiff` and `time` as
+alternatives and publishes no fixed version, so no lockfile-only bump exists.
+Replacing `chrono` changes timestamp parsing and the `ts-rs` `chrono-impl`
+binding, so it needs a dedicated migration with its own tests, not a security
+lockfile PR. It is an allowed warning and is recorded here so the remaining
+count of 11 is explained rather than merely tolerated.
 
 ## Release Pipeline Token Rotation
 
