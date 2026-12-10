@@ -11,6 +11,14 @@ Every change merged after 5.1.0 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+### Documentation
+
+- **`SECURITY.md` no longer says the removed `RustSec/audit-check` action
+  "stays".** #1228 deleted that reporting leg from `dep-audit`; the sentence
+  describing it as live survived the merge. It now records the removal, why
+  (node20 pin plus no Checks API permission), and that the gating step mirrors
+  its output into the job summary.
+
 ## [5.1.0] - 2026-12-10
 
 
