@@ -71,6 +71,7 @@ renamed to the released version and a fresh empty one is opened on top (see
 ### Features
 
 
+- **`--serve-token-file <path>` gives `--serve` a supported first-boot token path (#1230).** The `--serve` bearer token used to be retrievable only by reading the OS keychain with platform tools, a workflow the docs explicitly called unsupported and whose two documented commands were both wrong. The new flag reads (or creates) the keychain entry itself and writes it to an operator-chosen file: created `0600` on POSIX, one token plus a newline, `create_new(true)` so an existing file is never clobbered. Only the path is in `argv`; the value is never an argument and never logged. `docs/API.md` and `docs/HEADLESS.md` now lead with this path instead of the ⚠ gap, and the corrected keychain attributes are retained as an unsupported fallback. Tested by `serve_token_file_is_private_and_never_overwritten` plus the CLI parse table; this host has no Secret Service, so the keychain read itself was not exercised here.
 - **`--serve`'s `/snooze` and `/profile` routes now do what they say.** Both
   previously validated their input, logged it, and returned `204` without
   changing anything — a documented trap, because an external scheduler saw

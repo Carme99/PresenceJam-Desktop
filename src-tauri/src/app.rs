@@ -1,9 +1,9 @@
 use super::cli::{
     cli_clear_manual_status_from_disk, cli_command, cli_help_text,
     cli_set_active_profile_from_disk, cli_set_manual_status_from_disk, cli_status_exit_code,
-    cli_sync_once_iteration, cli_sync_once_preflight_from_disk, t_cli_profile_active,
-    t_cli_profile_active_base, CliCommand, CLEAR_STATUS_FLAG, DAEMON_FLAG, PROFILE_FLAG,
-    SERVE_FLAG, SET_STATUS_FLAG, SYNC_ONCE_FLAG,
+    cli_sync_once_iteration, cli_sync_once_preflight_from_disk, cli_write_serve_token_file,
+    t_cli_profile_active, t_cli_profile_active_base, CliCommand, CLEAR_STATUS_FLAG, DAEMON_FLAG,
+    PROFILE_FLAG, SERVE_FLAG, SERVE_TOKEN_FILE_FLAG, SET_STATUS_FLAG, SYNC_ONCE_FLAG,
 };
 use super::deep_link::{handle_deep_link_from_app, take_pending_deep_link};
 use super::state::{apply_token_load_result, AppState};
@@ -1015,6 +1015,16 @@ pub fn run() {
             }
             Err(reason) => {
                 eprintln!("presencejam: {PROFILE_FLAG}: {reason}");
+                std::process::exit(1);
+            }
+        },
+        // Issue #1230: exit-fast like `--status`; the token is read from the
+        // keychain and written to an owner-only file by the CLI helper. No
+        // Tauri builder, no window and no polling are involved.
+        Some(CliCommand::ServeTokenFile(path)) => match cli_write_serve_token_file(&path) {
+            Ok(()) => std::process::exit(0),
+            Err(reason) => {
+                eprintln!("presencejam: {SERVE_TOKEN_FILE_FLAG}: {reason}");
                 std::process::exit(1);
             }
         },

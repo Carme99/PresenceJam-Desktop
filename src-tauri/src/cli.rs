@@ -1,7 +1,9 @@
 use super::state::AppState;
 use crate::{config, polling, token_io};
 use parking_lot::Mutex;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::AppHandle;
 
 /// `--status`: print the current `SyncStatus` as JSON on stdout, exit 0.
@@ -31,6 +33,10 @@ pub(crate) const PROFILE_FLAG: &str = "--profile";
 /// sees `--serve`, `--serve=8649`, etc. The default port lives in
 /// [`crate::serve::DEFAULT_PORT`].
 pub(crate) const SERVE_FLAG: &str = "--serve";
+/// `--serve-token-file <path>`: write the `--serve` bearer token to an
+/// operator-chosen 0600 file and exit (issue #1230). The value is never in
+/// argv or the app log; the path is the only argument.
+pub(crate) const SERVE_TOKEN_FILE_FLAG: &str = "--serve-token-file";
 /// `--daemon`: supervised headless daemon (issue #896). Runs the same
 /// poller the GUI runs, but installs SIGTERM/SIGINT handlers, omits
 /// every GUI surface (window, tray, app menu, deep-link, single-
@@ -67,6 +73,11 @@ pub(crate) enum CliCommand {
     /// + event API. `port` is `None` for `--serve` (default port from
     ///   [`crate::serve::DEFAULT_PORT`]) and `Some(p)` for `--serve=p`.
     Serve(Option<u16>),
+    /// Issue #1230: write the serve bearer token to an operator-chosen
+    /// 0600 file and exit. `path` is empty when the flag had no argument;
+    /// the dispatcher turns that into a clear error instead of writing to
+    /// the current directory.
+    ServeTokenFile(PathBuf),
     /// Issue #896: supervised headless daemon. Same Tauri runtime as
     /// `--sync-once` (windowless, no GUI surfaces) plus SIGTERM/SIGINT
     /// handling and a bounded poller join. Exits 0 on clean stop.
@@ -150,6 +161,16 @@ where
                 }
             });
             return Some(CliCommand::SetActiveProfile { name });
+        }
+        if arg == std::ffi::OsStr::new(SERVE_TOKEN_FILE_FLAG) {
+            // A missing path — or the next CLI flag mistaken for one — must
+            // produce a clear error, not a file named `--daemon` in the cwd.
+            let path = args_iter
+                .next()
+                .filter(|p| !p.as_ref().to_string_lossy().starts_with("--"))
+                .map(|p| PathBuf::from(p.as_ref()))
+                .unwrap_or_default();
+            return Some(CliCommand::ServeTokenFile(path));
         }
         // Issue #865: `--serve[=PORT]`. The port is part of the same argv
         // token (`--serve=8649`), not a separate arg — a stray `--serve`
@@ -246,6 +267,14 @@ FLAGS:
                 on disk in plaintext); an operator retrieves it via
                 `secret-tool`/`security`/`Credential Manager` on first
                 boot. No route writes configuration or token material.
+  --serve-token-file <path>         Write the `--serve` bearer token to
+                <path> (issue #1230) and exit 0. The path is the only argument:
+                the token itself never appears in argv or the app log. The
+                file is created owner-only (0600 on POSIX) and the command
+                refuses to overwrite an existing file — delete it first to
+                move the token elsewhere. The operator then reads the file
+                into an `Authorization: Bearer` header — it is never passed
+                as an argument.
   --daemon     Run as a supervised headless daemon (issue #896): no
                 window, no tray, no app menu, no deep-link registration,
                 no single-instance lock. The poller starts automatically
@@ -535,6 +564,31 @@ pub(crate) fn cli_sync_once_preflight(
     Ok(())
 }
 
+/// Issue #1230: the supported first-boot path for the `--serve` token.
+/// The keychain read is the only source of the value; the file writer uses
+/// `create_new` and mode 0600, and neither argv nor the app log carries the
+/// token. A locked keychain gets a short bounded retry so a service started
+/// at boot does not fail on a few hundred milliseconds of keychain latency.
+pub(crate) fn cli_write_serve_token_file(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err(format!(
+            "{SERVE_TOKEN_FILE_FLAG}: missing path (pass it as the next argument)"
+        ));
+    }
+    if path.to_string_lossy().starts_with("--") {
+        return Err(format!(
+            "{SERVE_TOKEN_FILE_FLAG}: path '{}' looks like another flag; the path must follow the flag",
+            path.display()
+        ));
+    }
+    let token = token_io::read_or_create_serve_token_with_backoff(
+        3,
+        Duration::from_millis(250),
+        Duration::from_secs(1),
+    )?;
+    token_io::write_serve_token_file(path, &token)
+}
+
 /// Load the files [`cli_sync_once_preflight`] decides on, turning a load
 /// failure into the reason the CLI prints.
 pub(crate) fn cli_sync_once_preflight_from_disk() -> Result<(), String> {
@@ -695,6 +749,23 @@ mod tests {
             (
                 vec!["presencejam", "--serve=1"],
                 Some(CliCommand::Serve(Some(1))),
+            ),
+            // Issue #1230: the token-file flag carries a path as the next
+            // argv element. A missing path is still this command; the
+            // dispatcher reports it instead of writing to the cwd.
+            (
+                vec!["presencejam", "--serve-token-file", "/run/pj/token"],
+                Some(CliCommand::ServeTokenFile(PathBuf::from("/run/pj/token"))),
+            ),
+            (
+                vec!["presencejam", "--serve-token-file"],
+                Some(CliCommand::ServeTokenFile(PathBuf::new())),
+            ),
+            // A following flag is not a path; the dispatcher reports the
+            // missing argument rather than creating a file named `--daemon`.
+            (
+                vec!["presencejam", "--serve-token-file", "--daemon"],
+                Some(CliCommand::ServeTokenFile(PathBuf::new())),
             ),
             // Issue #896: `--daemon` is a bare flag (no `=PORT` form).
             (vec!["presencejam", "--daemon"], Some(CliCommand::Daemon)),
@@ -1010,5 +1081,14 @@ mod tests {
             }
         }
         &after_sig[..end.unwrap_or_else(|| panic!("{} body never closed", sig))]
+    }
+
+    /// Issue #1230: the dispatcher rejects a flag-shaped or empty path before
+    /// it ever touches the keychain, so `--serve-token-file --daemon` cannot
+    /// create a file called `--daemon` in the working directory.
+    #[test]
+    fn serve_token_file_rejects_flag_shaped_paths_without_keychain_access() {
+        assert!(cli_write_serve_token_file(Path::new("")).is_err());
+        assert!(cli_write_serve_token_file(Path::new("--daemon")).is_err());
     }
 }

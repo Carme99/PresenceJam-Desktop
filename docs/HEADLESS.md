@@ -59,23 +59,43 @@ whole config in between. Persistence is what the GUI and `update_config` are for
 ### Retrieving the bearer token
 
 The token is **32 random bytes, base64url-encoded (43 characters)**. It is
-generated once and stored in the OS keychain under the service
-`com.presencejam.app`, account `serve_token:com.presencejam.app`
-(`src-tauri/src/keychain.rs:38`). It is **never** written to disk in
-plaintext, **never** passed in argv, and **never** placed in the environment.
+generated once and stored in the OS keychain as
+`keyring::Entry::new("presencejam", "serve_token:com.presencejam.app")`
+(`src-tauri/src/keychain.rs:23,38`). It is **never** passed in argv and **never**
+placed in the environment.
+
+**Supported first-boot retrieval:**
+
+```bash
+presencejam --serve-token-file /etc/presencejam/serve.token
+# the file is created 0600 (POSIX), with one token plus a trailing newline
+TOKEN=$(cat /etc/presencejam/serve.token)
+```
+
+The CLI reads (or creates) the keychain entry itself. Only the path is an
+argument; the value never appears in argv or the app log. The command refuses
+to overwrite an existing file, so delete the old copy deliberately before
+re-running it. Keep the file 0600 and owned by the service account, or delete
+it once the scheduler has read it.
 
 Rotation is an explicit operator action
-(`keychain::rotate_serve_token`) — there is no automatic rotation, so a
-deployment that needs a fresh credential must rotate deliberately.
+(`keychain::rotate_serve_token`) — there is no automatic rotation. A rotation
+does not refresh the file copy: re-run the command after deleting the old file.
+
+Reading the keychain directly remains possible but is **not** a supported
+interface. If you must use it, note that `keyring` writes Secret Service
+attributes `service=presencejam` and
+`username=serve_token:com.presencejam.app` — older revisions of this page used
+the wrong service and matched nothing:
 
 ```bash
 # macOS — the token is in the login keychain
-security find-generic-password -s com.presencejam.app \
+security find-generic-password -s presencejam \
   -a 'serve_token:com.presencejam.app' -w
 
 # Linux (Secret Service), via secret-tool
-secret-tool lookup service com.presencejam.app \
-  account 'serve_token:com.presencejam.app'
+secret-tool lookup service presencejam \
+  username 'serve_token:com.presencejam.app'
 ```
 
 Token comparison is constant-time, and `redact_sensitive` covers the
