@@ -12,6 +12,18 @@ Every change merged after 5.0.1 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+### Under the bonnet
+
+- **Removed the node20 `RustSec/audit-check` step from `dep-audit` (#1228).** The
+  action's latest release still declares `runs: using: node20`, so every run
+  carried a deprecation annotation; under this job's `contents: read` permission
+  it also could not publish its check, and its `stats.critical > 0` threshold is
+  exactly what let three real vulnerabilities ship with a green job in 2026-11.
+  The explicit `cargo audit` gating step stays and now pipes its full output to
+  `$GITHUB_STEP_SUMMARY`, so accepted advisories are readable from the run page
+  rather than buried in the log. A stub-cargo mutation check confirms the step
+  still exits 1 when the audit fails and 0 when it passes.
+
 ### Documentation
 
 
