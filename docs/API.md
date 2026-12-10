@@ -183,7 +183,7 @@ truth; `--serve` holds the token in memory for the lifetime of the process.
 
 ### Supported way to read the token back
 
-Since 5.1.0 there is one supported first-boot path, deliberately a file rather
+There is now one supported first-boot path, deliberately a file rather
 than a flag that prints a credential:
 
 ```bash

@@ -64,7 +64,7 @@ generated once and stored in the OS keychain as
 (`src-tauri/src/keychain.rs:23,38`). It is **never** passed in argv and **never**
 placed in the environment.
 
-**Supported first-boot retrieval (5.1.0+):**
+**Supported first-boot retrieval:**
 
 ```bash
 presencejam --serve-token-file /etc/presencejam/serve.token
