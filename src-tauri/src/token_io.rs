@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use tauri::Manager;
@@ -898,6 +898,60 @@ pub fn read_or_create_serve_token_with_backoff(
         }
     }
     Err(last_err.unwrap_or_else(|| "no attempts made".to_string()))
+}
+
+/// Write a serve bearer token to an operator-chosen path, mode 0600
+/// (issue #1230). This is the supported first-boot path: the token is read
+/// from the OS keychain by the caller and never appears in argv or the app
+/// log. `create_new(true)` refuses to overwrite an existing file, so an
+/// operator cannot accidentally clobber credentials by re-running the
+/// command — delete the old file first to rotate the output location.
+pub fn write_serve_token_file(path: &Path, token: &str) -> Result<(), String> {
+    if token.is_empty() {
+        return Err("write_serve_token_file: empty token".to_string());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path).map_err(|e| {
+        format!(
+            "write_serve_token_file: cannot create '{}': {e} (delete an existing file first)",
+            path.display()
+        )
+    })?;
+    file.write_all(token.as_bytes()).map_err(|e| {
+        format!(
+            "write_serve_token_file: write to '{}' failed: {e}",
+            path.display()
+        )
+    })?;
+    file.write_all(b"\n").map_err(|e| {
+        format!(
+            "write_serve_token_file: write to '{}' failed: {e}",
+            path.display()
+        )
+    })?;
+    file.flush().map_err(|e| {
+        format!(
+            "write_serve_token_file: flush '{}' failed: {e}",
+            path.display()
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        let mode = fs::metadata(path)
+            .map_err(|e| format!("write_serve_token_file: stat '{}': {e}", path.display()))?
+            .mode()
+            & 0o777;
+        if mode != 0o600 {
+            return Err(format!(
+                "write_serve_token_file: '{}' has mode {mode:o}, expected 600",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Delete the tokens file and every stale sidecar next to it. Used by
@@ -2158,5 +2212,45 @@ mod tests {
              failure leaves an undecryptable file with no recovery path \
              (issue #766)"
         );
+    }
+
+    /// Issue #1230: the supported token path writes exactly the secret plus a
+    /// newline, creates the file 0600 on POSIX, and never overwrites an
+    /// existing file. The last property is what stops a routine re-run from
+    /// clobbering a token an operator has already copied into a scheduler.
+    #[test]
+    fn serve_token_file_is_private_and_never_overwritten() {
+        let dir = unique_tmp_dir("serve-token-file");
+        let path = dir.join("token");
+        let token = "0123456789abcdef0123456789abcdef";
+
+        write_serve_token_file(&path, token).expect("first write must succeed");
+        let bytes = fs::read(&path).expect("token file must be readable by its owner");
+        assert_eq!(String::from_utf8(bytes).unwrap().trim(), token);
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(&path).unwrap().mode() & 0o777,
+            0o600,
+            "the token file must be owner-only at creation time"
+        );
+
+        let second = write_serve_token_file(&path, "different-token");
+        assert!(
+            second.is_err(),
+            "create_new must refuse an existing token file"
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap().trim(),
+            token,
+            "a failed second write must not change the first token"
+        );
+
+        let empty_path = dir.join("empty-token");
+        assert!(write_serve_token_file(&empty_path, "").is_err());
+        assert!(
+            !empty_path.exists(),
+            "an empty token must not create a file"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -451,8 +451,9 @@ launches).
 | `presencejam --set-status-expiry <minutes>` | Sets how long that manual status lives before the poller clears it.
 | `presencejam --clear-status` | Clears any manual status immediately.
 | `presencejam --serve[=PORT]` | Serves the token-guarded localhost read-only status API.
-| `presencejam --daemon` | Runs the background daemon without a window — what the units under `packaging/` invoke.
-| `presencejam --help` | Prints the usage text — every flag above — and exits `0`. Fully headlessdless. |
+| `presencejam --serve-token-file <path>` | Writes the `--serve` bearer token to an owner-only file and exits; the value is never an argument or a log line, and an existing file is never overwritten. See [docs/API.md](./docs/API.md#supported-way-to-read-the-token-back).
+| `presencejam --daemon` | Runs the background daemon without a window — what the units under `packaging/` invoke. |
+| `presencejam --help` | Prints the usage text — every flag above — and exits `0`. Fully headless. |
 | `presencejam --minimized` | Starts with the window hidden (what the autostart plugin passes at login). This is a normal GUI launch. |
 
 On Windows the release build is a GUI-subsystem executable, so it owns no console of its own:
