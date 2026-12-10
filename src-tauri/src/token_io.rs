@@ -2222,7 +2222,9 @@ mod tests {
     fn serve_token_file_is_private_and_never_overwritten() {
         let dir = unique_tmp_dir("serve-token-file");
         let path = dir.join("token");
-        let token = "0123456789abcdef0123456789abcdef";
+        // Deliberately not hex-shaped: a realistic-looking 32-char token in a
+        // test fixture trips the repo's gitleaks gate (PR #1232).
+        let token = "unit-test-token";
 
         write_serve_token_file(&path, token).expect("first write must succeed");
         let bytes = fs::read(&path).expect("token file must be readable by its owner");
