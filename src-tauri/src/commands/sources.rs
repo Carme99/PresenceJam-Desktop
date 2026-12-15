@@ -50,6 +50,17 @@ pub struct SourceProbeHealth {
     pub source_id: Option<String>,
     /// Short, safe diagnostic detail (bounded; never a raw error dump).
     pub detail: Option<String>,
+    /// V6-15: sessions the platform enumerated on the probe's poll
+    /// (`org.mpris.MediaPlayer2.*` names, SMTC sessions). Counts every
+    /// session the platform registered, including sessions skipped from
+    /// selection for lacking a stable key. Null when the probe could not
+    /// enumerate at all (unsupported platform, transport error). A count of
+    /// `0` is a real answer: the bus/session manager exists and has no
+    /// players.
+    pub player_count: Option<u32>,
+    /// V6-15: stable key of the session that answered the probe — the MPRIS
+    /// well-known bus name or the SMTC app id. Null when nothing answered.
+    pub selected: Option<String>,
 }
 
 /// Local Spotify source health. Deliberately reports only presence booleans
@@ -198,6 +209,13 @@ pub(crate) fn build_source_health(
 ) -> SourceHealthReport {
     let system_state = map_probe_state(system_probe.state);
     let expected_id = sources::system_source_id().map(|id| id.to_string());
+    // V6-15: the session facts only travel with a state that actually polled
+    // the platform. An unsupported/errored probe reports null rather than a
+    // default count, so the UI can never show "0 players" for "did not look".
+    let looked = matches!(
+        system_state,
+        SourceHealthState::Ready | SourceHealthState::NoSession
+    );
     let system = SourceProbeHealth {
         state: system_state,
         source_id: if system_state == SourceHealthState::Unsupported {
@@ -206,6 +224,12 @@ pub(crate) fn build_source_health(
             expected_id
         },
         detail: system_probe.detail,
+        player_count: if looked {
+            system_probe.player_count
+        } else {
+            None
+        },
+        selected: if looked { system_probe.selected } else { None },
     };
     let configured_source = config
         .as_ref()
@@ -819,10 +843,7 @@ mod tests {
                 Some(Arc::new(AppConfig::default())),
                 false,
                 false,
-                SystemProbeOutcome {
-                    state: probe_state,
-                    detail: None,
-                },
+                SystemProbeOutcome::state_only(probe_state, None),
                 None,
             );
             assert_eq!(report.system.state, wire_state);
@@ -881,10 +902,7 @@ mod tests {
                 Some(Arc::new(config)),
                 false,
                 false,
-                SystemProbeOutcome {
-                    state: SystemProbeState::NoSession,
-                    detail: None,
-                },
+                SystemProbeOutcome::state_only(SystemProbeState::NoSession, None),
                 None,
             );
             assert_eq!(report.configured_source, kind);
@@ -898,6 +916,104 @@ mod tests {
     }
 
     #[test]
+    fn source_health_reports_session_facts_only_when_it_looked() {
+        // Ready: count + selected travel through.
+        let report = build_source_health(
+            Some(Arc::new(AppConfig::default())),
+            false,
+            false,
+            SystemProbeOutcome {
+                player_count: Some(3),
+                selected: Some("org.mpris.MediaPlayer2.spotify".to_string()),
+                ..SystemProbeOutcome::state_only(SystemProbeState::Ready, None)
+            },
+            None,
+        );
+        assert_eq!(report.system.player_count, Some(3));
+        assert_eq!(
+            report.system.selected.as_deref(),
+            Some("org.mpris.MediaPlayer2.spotify")
+        );
+        let json = serde_json::to_string(&report).expect("report must serialize");
+        assert!(json.contains("player_count"));
+        assert!(json.contains("selected"));
+
+        // NoSession with a real count of 0: still a real answer.
+        let report = build_source_health(
+            Some(Arc::new(AppConfig::default())),
+            false,
+            false,
+            SystemProbeOutcome {
+                player_count: Some(0),
+                selected: None,
+                ..SystemProbeOutcome::state_only(
+                    SystemProbeState::NoSession,
+                    Some("no active media session".to_string()),
+                )
+            },
+            None,
+        );
+        assert_eq!(report.system.player_count, Some(0));
+        assert_eq!(report.system.selected, None);
+
+        // Unsupported and Error: the probe never looked, so the facts are
+        // dropped even if a caller passed them — no invented "0 players".
+        for state in [SystemProbeState::Unsupported, SystemProbeState::Error] {
+            let report = build_source_health(
+                Some(Arc::new(AppConfig::default())),
+                false,
+                false,
+                SystemProbeOutcome {
+                    player_count: Some(9),
+                    selected: Some("leftover".to_string()),
+                    ..SystemProbeOutcome::state_only(state, None)
+                },
+                None,
+            );
+            assert_eq!(report.system.player_count, None, "state {state:?}");
+            assert_eq!(report.system.selected, None, "state {state:?}");
+        }
+    }
+
+    #[test]
+    fn probe_details_reach_the_probe_outcome_for_a_system_source() {
+        // A fake source that reports session facts: the probe must carry them
+        // through the single-flight path's worker.
+        struct DetailedSource;
+        impl PlaybackSource for DetailedSource {
+            fn poll(&mut self) -> Result<Option<NowPlaying>, SourceError> {
+                Ok(Some(np("Song", "Artist")))
+            }
+            fn capabilities(&self) -> SourceCaps {
+                SourceCaps {
+                    has_progress: false,
+                    has_duration: true,
+                    has_album_art: true,
+                }
+            }
+            fn id(&self) -> PlaybackSourceId {
+                PlaybackSourceId::Mpris
+            }
+            fn last_probe_details(&self) -> Option<sources::ProbeDetails> {
+                Some(sources::ProbeDetails {
+                    player_count: Some(2),
+                    selected: Some("org.mpris.MediaPlayer2.spotify".to_string()),
+                })
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+        }
+        let outcome = sources::probe_with_source(Box::new(DetailedSource), Duration::from_secs(1));
+        assert_eq!(outcome.state, SystemProbeState::Ready);
+        assert_eq!(outcome.player_count, Some(2));
+        assert_eq!(
+            outcome.selected.as_deref(),
+            Some("org.mpris.MediaPlayer2.spotify")
+        );
+    }
+
+    #[test]
     fn source_health_never_contains_token_values() {
         let mut config = AppConfig::default();
         config.spotify.client_id = "client-id-public".to_string();
@@ -907,10 +1023,10 @@ mod tests {
 
         let report = source_health_with_probe(
             &state,
-            SystemProbeOutcome {
-                state: SystemProbeState::NoSession,
-                detail: Some("no active media session".to_string()),
-            },
+            SystemProbeOutcome::state_only(
+                SystemProbeState::NoSession,
+                Some("no active media session".to_string()),
+            ),
             None,
         );
         assert_eq!(report.spotify.state, SourceHealthState::Ready);
@@ -1247,10 +1363,11 @@ mod tests {
         assert_eq!(after.state, SystemProbeState::Ready);
 
         // A panicking builder also releases the flag (its panic is caught).
-        let builder_panic = sources::probe_system_source_with(
-            || -> Option<Box<dyn PlaybackSource>> { panic!("builder exploded") },
-            Duration::from_millis(50),
-        );
+        // Wrapped in `probe_when_free` like every other sub-case so a parallel
+        // test holding the in-flight flag cannot turn this into "already in
+        // progress".
+        let builder_panic =
+            probe_when_free(|| -> Option<Box<dyn PlaybackSource>> { panic!("builder exploded") });
         assert_eq!(builder_panic.state, SystemProbeState::Error);
         assert_eq!(
             builder_panic.detail.as_deref(),
