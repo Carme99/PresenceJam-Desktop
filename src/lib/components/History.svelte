@@ -1,22 +1,19 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
   import { Badge, Button, Card, EmptyState } from '#lib/ui';
+  import { currentView, type View } from '#lib/stores/app';
+  import { useListenerTeardown } from '#lib/utils/useAuthListeners';
+  import { gateReasonKey } from '#lib/utils/gateReason';
+  import type { PresenceHistoryEntry } from '#lib/types';
   import { t, i18n, type TKey } from '#lib/i18n';
 
-  interface TrackFingerprint {
-    title: string;
-    artist: string;
+  interface Props {
+    onnavigate?: (target: View) => void;
   }
 
-  interface HistoryEntry {
-    at: string;
-    kind: string;
-    note: string;
-    track_fingerprint?: TrackFingerprint | null;
-    posted_status?: string | null;
-    gate_reason?: string | null;
-  }
+  let { onnavigate }: Props = $props();
 
   const KIND_KEYS: Record<string, TKey> = {
     'presence-updated': 'history.kind.presenceUpdated',
@@ -39,24 +36,34 @@
     'preferred-presence-cleared': 'info'
   };
 
-  let entries = $state<HistoryEntry[]>([]);
+  let entries = $state<PresenceHistoryEntry[]>([]);
   let loading = $state(true);
   let loadError = $state('');
 
-  let sortedEntries = $derived.by(() =>
-    [...entries].sort((a, b) => {
-      const ta = Date.parse(a.at);
-      const tb = Date.parse(b.at);
-      if (!Number.isFinite(ta) || !Number.isFinite(tb)) return 0;
-      return tb - ta;
-    })
-  );
+  let sortedEntries = $derived.by(() => {
+    const indexed = entries.map((entry, index) => ({
+      entry,
+      index,
+      time: Date.parse(entry.at)
+    }));
+    indexed.sort((a, b) => {
+      const aValid = Number.isFinite(a.time);
+      const bValid = Number.isFinite(b.time);
+      if (aValid && bValid) {
+        if (a.time !== b.time) return b.time - a.time;
+      } else if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      return a.index - b.index;
+    });
+    return indexed.map((item) => item.entry);
+  });
 
-  async function load(): Promise<void> {
-    loading = true;
+  async function load(showLoading = true): Promise<void> {
+    if (showLoading) loading = true;
     loadError = '';
     try {
-      const result = await invoke<HistoryEntry[] | null>('get_presence_history');
+      const result = await invoke<PresenceHistoryEntry[] | null>('get_presence_history');
       entries = Array.isArray(result) ? result : [];
     } catch (e) {
       loadError = e instanceof Error ? e.message : String(e);
@@ -82,12 +89,31 @@
     });
   }
 
+  function trackLabel(fingerprint: PresenceHistoryEntry['track_fingerprint']): string {
+    if (!fingerprint) return '';
+    const title = fingerprint.title?.trim() ?? '';
+    const artist = fingerprint.artist?.trim() ?? '';
+    return [title, artist].filter(Boolean).join(' — ');
+  }
+
+  function goNow(): void {
+    if (onnavigate) onnavigate('dashboard');
+    else currentView.set('dashboard');
+  }
+
+  const teardown = useListenerTeardown();
+
   onMount(() => {
     void load();
+    teardown.add(listen('presence-updated', () => void load(false)));
+    teardown.add(listen('presence-gated', () => void load(false)));
+    return () => {
+      void teardown.dispose();
+    };
   });
 </script>
 
-<div class="history">
+<div class="history" id="main-content" tabindex="-1">
   <header class="history__header">
     <h1 data-view-heading tabindex="-1">{t('history.title')}</h1>
     <p class="history__subtitle">{t('history.subtitle')}</p>
@@ -98,7 +124,10 @@
   {:else if loadError}
     <div class="history__error" role="alert">
       <p class="history__error-message">{t('history.error')}</p>
-      <p class="history__error-detail">{loadError}</p>
+      <details class="history__error-details">
+        <summary>{t('history.errorDetails')}</summary>
+        <p class="history__error-detail">{loadError}</p>
+      </details>
       <Button variant="outline" size="sm" onclick={() => void load()}>
         {t('history.retry')}
       </Button>
@@ -109,11 +138,14 @@
         icon="history"
         title={t('history.emptyTitle')}
         description={t('history.emptyBody')}
-      />
+      >
+        <Button variant="outline" size="sm" onclick={goNow}>{t('history.goNow')}</Button>
+      </EmptyState>
     </Card>
   {:else}
     <ol class="history__list" aria-label={t('history.title')}>
       {#each sortedEntries as entry, index (entry.at + entry.kind + index)}
+        {@const track = trackLabel(entry.track_fingerprint)}
         <li class="history__item">
           <div class="history__head">
             <Badge tone={kindTone(entry.kind)}>
@@ -130,18 +162,16 @@
               <span class="history__meta-value">{entry.posted_status}</span>
             </p>
           {/if}
-          {#if entry.gate_reason}
+          {#if entry.gate_reason?.trim()}
             <p class="history__meta">
               <span class="history__meta-label">{t('history.gateReason')}</span>
-              <span class="history__meta-value">{entry.gate_reason}</span>
+              <span class="history__meta-value">{t(gateReasonKey(entry.gate_reason))}</span>
             </p>
           {/if}
-          {#if entry.track_fingerprint}
+          {#if track}
             <p class="history__meta">
               <span class="history__meta-label">{t('history.track')}</span>
-              <span class="history__meta-value">
-                {entry.track_fingerprint.title} — {entry.track_fingerprint.artist}
-              </span>
+              <span class="history__meta-value">{track}</span>
             </p>
           {/if}
         </li>
@@ -156,7 +186,10 @@
     flex-direction: column;
     gap: var(--sp-4);
     width: 100%;
+    height: 100%;
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
     padding: var(--sp-5);
   }
   .history__header {
@@ -199,8 +232,17 @@
     font-size: var(--fs-base);
     font-weight: 600;
   }
+  .history__error-details {
+    width: 100%;
+    color: var(--fg-muted);
+    font-size: var(--fs-xs);
+  }
+  .history__error-details summary {
+    cursor: pointer;
+    color: var(--fg);
+  }
   .history__error-detail {
-    margin: 0;
+    margin: var(--sp-1) 0 0;
     color: var(--fg-muted);
     font-size: var(--fs-xs);
     overflow-wrap: anywhere;

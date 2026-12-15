@@ -27,6 +27,13 @@
 </div>
 
 <style>
+  /* The wrapped panes fill their container (and the shell content column in
+     the main window); give the detached route the viewport height they
+     resolve `height: 100%` against. */
+  .pane {
+    height: 100vh;
+    min-height: 0;
+  }
   .unknown {
     display: flex;
     align-items: center;

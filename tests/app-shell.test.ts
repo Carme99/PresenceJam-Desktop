@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
+import { get } from 'svelte/store';
 import { tick } from 'svelte';
 import AppShell from '#lib/components/AppShell.svelte';
 import { presence, INITIAL_PRESENCE } from '#lib/stores/presence';
+import { configStore, defaultConfig } from '#lib/stores/config';
+import { theme } from '#lib/stores/theme';
 import { i18n, t } from '#lib/i18n';
 
 function body() {
@@ -15,6 +18,8 @@ function body() {
 afterEach(() => {
   cleanup();
   presence.set({ ...INITIAL_PRESENCE });
+  configStore.set(structuredClone(defaultConfig));
+  theme.set('dark');
 });
 
 describe('V6 Studio app shell', () => {
@@ -75,6 +80,8 @@ describe('V6 Studio app shell', () => {
     const chip = () => container.querySelector('.shell__status') as HTMLElement;
     const label = () => container.querySelector('.shell__status .ui-badge__label')?.textContent?.trim();
 
+    expect(chip().getAttribute('role')).toBe('status');
+    expect(chip().getAttribute('aria-live')).toBe('polite');
     expect(chip().getAttribute('data-status')).toBe('idle');
     expect(label()).toBe(t('shell.topStatusIdle'));
 
@@ -83,19 +90,65 @@ describe('V6 Studio app shell', () => {
     expect(chip().getAttribute('data-status')).toBe('syncing');
     expect(label()).toBe(t('shell.topStatusSyncing'));
 
-    presence.set({ ...INITIAL_PRESENCE, gated: true });
+    presence.set({ ...INITIAL_PRESENCE, gated: true, gatedReason: 'quiet-hours' });
     await tick();
     expect(chip().getAttribute('data-status')).toBe('gated');
     expect(label()).toBe(t('shell.topStatusGated'));
+    expect(chip().getAttribute('title')).toBe(t('history.gateReason.quietHours'));
 
     presence.set({ ...INITIAL_PRESENCE, paused: true });
     await tick();
     expect(chip().getAttribute('data-status')).toBe('paused');
     expect(label()).toBe(t('shell.topStatusPaused'));
 
-    // Syncing outranks a gate or pause while both are set.
+    // Gated outranks paused, snoozed and syncing; paused outranks snoozed and
+    // syncing; syncing never masks an explicit not-advertising state.
     presence.set({ ...INITIAL_PRESENCE, syncing: true, gated: true, paused: true });
     await tick();
+    expect(chip().getAttribute('data-status')).toBe('gated');
+
+    presence.set({ ...INITIAL_PRESENCE, syncing: true, paused: true });
+    await tick();
+    expect(chip().getAttribute('data-status')).toBe('paused');
+  });
+
+  it('shows Snoozed from an active configStore snooze_until, ahead of Syncing', async () => {
+    void i18n.set('en');
+    configStore.update((cfg) => ({
+      ...cfg,
+      snooze_until: new Date(Date.now() + 60_000).toISOString()
+    }));
+    const { container } = render(AppShell, {
+      props: { view: 'history', onnavigate: vi.fn(), children: body() }
+    });
+    const chip = () => container.querySelector('.shell__status') as HTMLElement;
+    const label = () => container.querySelector('.shell__status .ui-badge__label')?.textContent?.trim();
+
+    presence.set({ ...INITIAL_PRESENCE, syncing: true });
+    await tick();
+    expect(chip().getAttribute('data-status')).toBe('snoozed');
+    expect(label()).toBe(t('shell.topStatusSnoozed'));
+
+    // A past deadline is not an active snooze.
+    configStore.update((cfg) => ({
+      ...cfg,
+      snooze_until: new Date(Date.now() - 60_000).toISOString()
+    }));
+    await tick();
     expect(chip().getAttribute('data-status')).toBe('syncing');
+  });
+
+  it('offers one theme toggle in the top strip', async () => {
+    void i18n.set('en');
+    theme.set('dark');
+    const { container } = render(AppShell, {
+      props: { view: 'settings', onnavigate: vi.fn(), children: body() }
+    });
+    const toggle = container.querySelector(
+      `button[aria-label="${t('common.themeToggle')}"]`
+    ) as HTMLButtonElement;
+    expect(toggle).not.toBeNull();
+    await fireEvent.click(toggle);
+    expect(get(theme)).toBe('light');
   });
 });

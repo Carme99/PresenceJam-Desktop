@@ -251,4 +251,17 @@ describe('skip link targets each view body (#742)', () => {
     expect(targets[0].getAttribute('tabindex')).toBe('-1');
     expect(document.querySelector('.about .about-card')).toBe(targets[0]);
   });
+
+  it('gives History exactly one target on its root, outside the shell header', async () => {
+    await mountPage();
+    fireNavigate('history');
+    await waitFor(() => expect(document.querySelector('.history')).not.toBeNull());
+
+    const targets = document.querySelectorAll('[id="main-content"]');
+    expect(targets, 'exactly one #main-content on History').toHaveLength(1);
+    expect(targets[0].getAttribute('tabindex')).toBe('-1');
+    expect(document.querySelector('.history')).toBe(targets[0]);
+    const shellHeader = document.querySelector('.shell__top');
+    expect(shellHeader?.contains(targets[0])).toBe(false);
+  });
 });

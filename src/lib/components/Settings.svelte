@@ -9,7 +9,7 @@
   // When rendered in the detached `settings-detached` window, "Back" pops
   // the pane back into the main window (closes this one); the onboarding
   // redirect forwards the navigation to the main window first.
-  let { detached = false }: { detached?: boolean } = $props();
+  let { detached = false, inShell = false }: { detached?: boolean; inShell?: boolean } = $props();
   import RulesCard from './settings/RulesCard.svelte';
   import LoggingCard from './settings/LoggingCard.svelte';
   import BackupCard from './settings/BackupCard.svelte';
@@ -732,6 +732,9 @@
 
 <div class="settings" oninput={onDraftEdit} onchange={onDraftEdit}>
   <PageHeader title={t('settings.title')} onBack={goBack}
+    hideBack={inShell}
+    showLogo={!inShell}
+    showThemeToggle={!inShell}
     backLabel={detached ? t('settings.popBackIn') : t('common.back')}
     onAction={detached ? undefined : handlePopOut}
     actionTitle={detached ? '' : t('settings.popOutActionTitle')} />
@@ -851,7 +854,10 @@
     padding: var(--sp-5);
     max-width: 640px;
     margin: 0 auto;
-    min-height: 100vh;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: var(--sp-5);

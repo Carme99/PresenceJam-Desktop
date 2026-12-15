@@ -307,15 +307,15 @@
     {:else if $currentView === 'dashboard'}
       <Dashboard />
     {:else if $currentView === 'history'}
-      <AppShell view={$currentView} onnavigate={navigateTo}><History /></AppShell>
+      <AppShell view={$currentView} onnavigate={navigateTo}><History onnavigate={navigateTo} /></AppShell>
     {:else if $currentView === 'settings'}
-      <AppShell view={$currentView} onnavigate={navigateTo}><Settings /></AppShell>
+      <AppShell view={$currentView} onnavigate={navigateTo}><Settings inShell /></AppShell>
     {:else if $currentView === 'logs'}
-      <AppShell view={$currentView} onnavigate={navigateTo}><LogViewer /></AppShell>
+      <AppShell view={$currentView} onnavigate={navigateTo}><LogViewer inShell /></AppShell>
     {:else if $currentView === 'diagnostics'}
-      <AppShell view={$currentView} onnavigate={navigateTo}><Diagnostics /></AppShell>
+      <AppShell view={$currentView} onnavigate={navigateTo}><Diagnostics inShell /></AppShell>
     {:else if $currentView === 'about'}
-      <AppShell view={$currentView} onnavigate={navigateTo}><About /></AppShell>
+      <AppShell view={$currentView} onnavigate={navigateTo}><About inShell /></AppShell>
     {:else if $currentView === 'reconnect'}
       <Reconnect />
     {/if}

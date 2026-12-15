@@ -39,7 +39,7 @@ const HISTORY = [
   }
 ];
 
-async function openHistory(page: Page): Promise<void> {
+async function openApp(page: Page): Promise<void> {
   await page.addInitScript(
     ({ track, history }) => {
       localStorage.setItem('presencejam:locale', 'en');
@@ -105,13 +105,50 @@ async function openHistory(page: Page): Promise<void> {
 
   await page.goto('/');
   await expect(page.locator('.dashboard header')).toBeVisible();
-  await page.evaluate(() => {
+}
+
+async function openHistory(page: Page): Promise<void> {
+  await openApp(page);
+  await emitNavigate(page, 'history');
+  await expect(page.locator('.history')).toBeVisible();
+}
+
+async function emitNavigate(page: Page, target: string): Promise<void> {
+  await page.evaluate((view) => {
     (window as unknown as { __pjEmit?: (event: string, payload: unknown) => void }).__pjEmit?.(
       'navigate',
-      'history'
+      view
     );
-  });
-  await expect(page.locator('.history')).toBeVisible();
+  }, target);
+}
+
+async function expectNoPageScroll(page: Page, label: string): Promise<void> {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+    clientHeight: document.documentElement.clientHeight
+  }));
+  expect(metrics.scrollWidth, `${label}: horizontal page scroll`).toBeLessThanOrEqual(
+    metrics.clientWidth
+  );
+  expect(metrics.scrollHeight, `${label}: vertical page scroll`).toBeLessThanOrEqual(
+    metrics.clientHeight
+  );
+}
+
+async function expectSingleMainTarget(page: Page, selector: string): Promise<void> {
+  const result = await page.evaluate((targetSelector) => {
+    const targets = [...document.querySelectorAll('[id="main-content"]')];
+    return {
+      count: targets.length,
+      matches: targets.length === 1 && targets[0].matches(targetSelector),
+      tabindex: targets[0]?.getAttribute('tabindex') ?? null
+    };
+  }, selector);
+  expect(result.count, `exactly one #main-content for ${selector}`).toBe(1);
+  expect(result.matches, `#main-content is ${selector}`).toBe(true);
+  expect(result.tabindex).toBe('-1');
 }
 
 for (const width of WIDTHS) {
@@ -160,6 +197,7 @@ for (const width of WIDTHS) {
         expect(geometry.contentWidth).toBeCloseTo(860, 0);
       }
       expect(geometry.documentScrollWidth).toBeLessThanOrEqual(geometry.documentClientWidth);
+      await expectNoPageScroll(page, `history@${width}`);
       expect(geometry.items).toBe(2);
       expect(geometry.activeIsHeading).toBe(true);
       expect(geometry.headingTabindex).toBe('-1');
@@ -169,8 +207,129 @@ for (const width of WIDTHS) {
       await page.locator('button[aria-label="Settings"]').click();
       await expect(page.locator('.settings')).toBeVisible();
       await expect(page.locator('.shell')).toBeVisible();
+      await expect(page.locator('.settings .page-header .back-btn')).toHaveCount(0);
+      await expect(page.locator('.settings .page-header .theme-btn')).toHaveCount(0);
+      await expect(page.locator('.shell__top .theme-btn, .shell__top button[aria-label="Toggle theme"]')).toHaveCount(1);
+      await expectNoPageScroll(page, `settings@${width}`);
     } finally {
       await context.close();
     }
   });
 }
+
+test('shell wraps Logs, Diagnostics and About while Dashboard, Onboarding and Reconnect stay full-screen', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openApp(page);
+    await expect(page.locator('.dashboard header')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(0);
+
+    await emitNavigate(page, 'reconnect');
+    await expect(page.locator('.reconnect')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(0);
+
+    await emitNavigate(page, 'onboarding');
+    await expect(page.locator('.onboarding')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(0);
+
+    // The configured install can leave the wizard for Now, then enter the shell.
+    await emitNavigate(page, 'dashboard');
+    await expect(page.locator('.dashboard')).toBeVisible();
+
+    await emitNavigate(page, 'history');
+    await expect(page.locator('.shell .history')).toBeVisible();
+
+    await page.locator('button[aria-label="Settings"]').click();
+    await expect(page.locator('.shell .settings')).toBeVisible();
+    await expect(page.locator('.settings .page-header .back-btn')).toHaveCount(0);
+    await expect(page.locator('.settings .page-header .theme-btn')).toHaveCount(0);
+    await expect(page.locator('.shell__top button[aria-label="Toggle theme"]')).toHaveCount(1);
+    await expectSingleMainTarget(page, '.settings .sections');
+
+    await page.locator('button[aria-label="Logs"]').click();
+    await expect(page.locator('.shell .log-viewer')).toBeVisible();
+    await expect(page.locator('.log-viewer .page-header .back-btn')).toHaveCount(0);
+    await expectSingleMainTarget(page, '.log-viewer .log-wrap');
+
+    await page.locator('button[aria-label="Diagnostics"]').click();
+    await expect(page.locator('.shell .diagnostics')).toBeVisible();
+    await expect(page.locator('.diagnostics .page-header .back-btn')).toHaveCount(0);
+    await expectSingleMainTarget(page, '.diagnostics .content');
+
+    await page.locator('button[aria-label="About"]').click();
+    await expect(page.locator('.shell .about')).toBeVisible();
+    await expect(page.locator('.about .about-card button')).toHaveCount(0);
+    await expectSingleMainTarget(page, '.about .about-card');
+
+    await page.locator('button[aria-label="Now"]').click();
+    await expect(page.locator('.dashboard')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('wrapped views fill the shell without page scrolling at 760x860 and 600x700', async ({ browser }) => {
+  for (const size of [
+    { width: 760, height: 860 },
+    { width: 600, height: 700 }
+  ]) {
+    const context = await browser.newContext({
+      baseURL: 'http://127.0.0.1:4173',
+      viewport: size
+    });
+    const page = await context.newPage();
+    try {
+      await openHistory(page);
+      await expectNoPageScroll(page, `history@${size.width}x${size.height}`);
+
+      await page.locator('button[aria-label="Settings"]').click();
+      await expect(page.locator('.settings')).toBeVisible();
+      await expectNoPageScroll(page, `settings@${size.width}x${size.height}`);
+
+      await page.locator('button[aria-label="Logs"]').click();
+      await expect(page.locator('.log-viewer')).toBeVisible();
+      await expectNoPageScroll(page, `logs@${size.width}x${size.height}`);
+
+      await page.locator('button[aria-label="Diagnostics"]').click();
+      await expect(page.locator('.diagnostics')).toBeVisible();
+      await expectNoPageScroll(page, `diagnostics@${size.width}x${size.height}`);
+
+      await page.locator('button[aria-label="About"]').click();
+      await expect(page.locator('.about')).toBeVisible();
+      await expectNoPageScroll(page, `about@${size.width}x${size.height}`);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('History skip link target receives focus', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openHistory(page);
+    await expectSingleMainTarget(page, '.history');
+
+    await page.locator('a.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          id: document.activeElement?.id ?? '',
+          isHistory: document.activeElement?.classList.contains('history') ?? false,
+          inHeader: Boolean(document.activeElement?.closest('header'))
+        }))
+      )
+      .toEqual({ id: 'main-content', isHistory: true, inHeader: false });
+  } finally {
+    await context.close();
+  }
+});
