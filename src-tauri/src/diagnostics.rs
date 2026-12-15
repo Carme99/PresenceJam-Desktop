@@ -67,7 +67,7 @@ const SNAPSHOT_WRITE_ATTEMPTS: u32 = 8;
 
 // ---------------------------------------------------------------------
 // Snapshot shape (ts-rs exported; regenerated .ts flows through
-// `$lib/types` per issue #78)
+// `#lib/types` per issue #78)
 // ---------------------------------------------------------------------
 
 /// Full local-only diagnostics payload returned by

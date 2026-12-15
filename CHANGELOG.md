@@ -11,6 +11,15 @@ Every change merged after 5.1.0 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+### Changed
+
+- **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**
+  `@sveltejs/kit` 3.5, `@sveltejs/adapter-static` 4.0, `@sveltejs/vite-plugin-svelte` 7.3,
+  Vite 8.4, TypeScript 6.0, `svelte-check` 4.8 and the `@opentelemetry/api` peer. SvelteKit 3
+  removes `svelte.config.js` (adapter config now lives in `vite.config.js`) and the `$lib`
+  alias (imports now use the `#lib/*` package subpath). Tauri JS packages stay pinned to the
+  locked Rust crate versions so `npm run tauri build` still succeeds.
+
 ### Documentation
 
 - **`SECURITY.md` no longer says the removed `RustSec/audit-check` action

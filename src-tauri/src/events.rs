@@ -228,7 +228,7 @@ pub struct SyncStopped {
 /// the `filtered` flag and the user's raw `user_text`; the clear and
 /// expiry cases carry `cleared: true` / `expired: true` (+ `expires_at`
 /// on expiry) instead — consumed in `Dashboard.svelte` as the generated
-/// `ManualStatusUpdated` (imported from `$lib/types`, issue #762).
+/// `ManualStatusUpdated` (imported from `#lib/types`, issue #762).
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "../../src/lib/types-generated/")]
 pub struct ManualStatusUpdated {

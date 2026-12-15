@@ -19,7 +19,8 @@ import appConfig from './vite.config.js';
 // route imports `$app/state`).
 //
 // The app config is DERIVED from, not copied: the define block, the plugin set
-// and the `$lib` alias now have one definition, so they cannot drift apart.
+// and the `#lib/*` package import map now have one definition, so they cannot
+// drift apart.
 // Two mechanics worth knowing:
 //  - vite.config.js exports a callback (`defineConfig(async () => ({ … }))`)
 //    and vite's `mergeConfig` refuses callback configs outright ("Cannot merge
