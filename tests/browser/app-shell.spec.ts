@@ -39,9 +39,43 @@ const HISTORY = [
   }
 ];
 
+/**
+ * V6-08: History is the listening-history page, so the shell geometry check
+ * needs plays from `get_listening_history`. Two plays in the last hour keep both
+ * inside "this week" and inside every date range.
+ */
+const LISTENING_HISTORY = {
+  entries: [
+    {
+      started_at: new Date(Date.now() - 3_600_000).toISOString(),
+      title: 'Morning Song',
+      artist: 'Alpha',
+      album: 'First Light',
+      context: null,
+      device: null,
+      duration_ms: 185000,
+      track_id: null,
+      source: null
+    },
+    {
+      started_at: new Date(Date.now() - 7_200_000).toISOString(),
+      title: 'Second Song',
+      artist: 'Beta',
+      album: null,
+      context: null,
+      device: null,
+      duration_ms: 120000,
+      track_id: null,
+      source: null
+    }
+  ],
+  total: 2,
+  enabled: true
+};
+
 async function openApp(page: Page): Promise<void> {
   await page.addInitScript(
-    ({ track, history }) => {
+    ({ track, history, listening }) => {
       localStorage.setItem('presencejam:locale', 'en');
       let callbackId = 0;
       const callbacks = new Map<number, (...args: unknown[]) => void>();
@@ -79,6 +113,7 @@ async function openApp(page: Page): Promise<void> {
             };
           }
           if (command === 'get_presence_history') return history;
+          if (command === 'get_listening_history') return listening;
           if (command === 'get_spotify_granted_scopes') {
             return ['user-modify-playback-state', 'user-read-playback-state'];
           }
@@ -100,7 +135,7 @@ async function openApp(page: Page): Promise<void> {
         value: internals
       });
     },
-    { track: TRACK, history: HISTORY }
+    { track: TRACK, history: HISTORY, listening: LISTENING_HISTORY }
   );
 
   await page.goto('/');
@@ -111,6 +146,8 @@ async function openHistory(page: Page): Promise<void> {
   await openApp(page);
   await emitNavigate(page, 'history');
   await expect(page.locator('.history')).toBeVisible();
+  // V6-08: the History page loads its listening snapshot asynchronously.
+  await expect(page.locator('.history__loading')).toHaveCount(0);
 }
 
 async function emitNavigate(page: Page, target: string): Promise<void> {
@@ -184,7 +221,7 @@ for (const width of WIDTHS) {
           activeIsHeading: document.activeElement === heading,
           headingTabindex: heading.getAttribute('tabindex'),
           headingOutlineStyle: styles.outlineStyle,
-          items: document.querySelectorAll('.history__item').length
+          items: document.querySelectorAll('.history .track').length
         };
       });
 

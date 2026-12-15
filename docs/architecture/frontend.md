@@ -86,6 +86,43 @@ gate: it renders all five levels in en/de/fr at comfortable and compact
 densities and checks actual Chromium and WebKit box geometry. This complements rather than
 replaces the Vitest suite.
 
+## History page (V6-08)
+
+`History.svelte` is the read side of the opt-in listening-history store
+([storage-and-config.md](storage-and-config.md#listening-history-store-opt-in-v6-11)).
+It calls `get_listening_history` once on mount (limit 5000) and does everything
+else in the webview:
+
+- **Filtering and grouping** live in `src/lib/utils/historyInsights.ts` — a pure
+  module that takes the loaded entries plus an explicit `nowMs`, so the search,
+  the 7/30-day window, the Spotify / this-computer bucket, the local-day
+  grouping, the summary stats and the weekly recap are all unit-tested without a
+  DOM. Days are **local** days (that is what the date headers claim); the store
+  itself keeps UTC instants.
+- **Honesty rules**: a duration total only sums the plays that reported one and
+  says how many did (`—` when none did); an entry with an unparsable timestamp
+  is grouped into one `unknown` day rather than dropped from view; the recap
+  covers the current local week from *every* loaded play, because a "this week"
+  card that changed with the filters would be a different question.
+- **PNG export** (`historyRecapImage.ts`) draws 1080×1350 on a `<canvas>` using
+  colours read from the computed `--bg-base`/`--fg`/`--fg-muted`/`--accent`
+  tokens, then saves it through an object URL on a hidden anchor
+  (`utils/download.ts`) — the app ships no filesystem/dialog plugin, so there is
+  no native save path to call. If the webview refuses the download, the drawn
+  image is revealed inline with a right-click-to-save instruction: the button
+  never silently does nothing.
+- **Writes**: capture and retention go through `update_config`'s `history`
+  patch (the Rust clamp is the authority — the form only pre-checks the band so
+  a typo gets an inline message instead of a round-trip); clear is two-step and
+  calls `clear_listening_history`; export calls `export_listening_history` with
+  the selected `json`/`csv` format and saves the returned text.
+- **Layout**: the page is the shell's scroll container, so it carries
+  `contain: paint` — without it a long timeline hands its scrollable overflow to
+  the document and the page (not just the column) scrolls, which the shell's
+  fixed-layout contract forbids. `tests/browser/history.spec.ts` pins
+  600×700 / 760×860 / 1200×860 geometry, the filter interaction, the opt-in
+  switch, the PNG download and the labelled-filter a11y basics.
+
 ## Frontend test layers
 
 Vitest owns unit, component, and coverage checks. `tests/version-contrast.test.ts`
