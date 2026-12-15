@@ -4522,4 +4522,38 @@ mod tests {
         assert_eq!(untouched.history.enabled, base.history.enabled);
         assert_eq!(untouched.history.max_entries, base.history.max_entries);
     }
+
+    /// V6-11: the section survives the file loader (`load_config_from`) and the
+    /// import/export path (`prepare_import`), including field clamping, so a
+    /// user's opt-in and retention settings are not lost on restart or restore.
+    #[test]
+    fn test_history_section_survives_load_and_import() {
+        let caches = crate::state::AppCaches::new();
+        let (dir, path) = temp_config_file(
+            "history-load",
+            r#"{"history": {"enabled": true, "retention_days": 30, "max_entries": 1200}}"#,
+        );
+        let loaded = load_config_from(&caches, &path).expect("history config must load");
+        assert!(loaded.history.enabled);
+        assert_eq!(loaded.history.retention_days, 30);
+        assert_eq!(loaded.history.max_entries, 1200);
+        assert!(!quarantine_backup_path(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let prepared = prepare_import(
+            r#"{"history": {"enabled": true, "retention_days": 1, "max_entries": 9999999}}"#,
+        )
+        .expect("history document must import");
+        assert!(prepared.config.history.enabled);
+        assert_eq!(prepared.config.history.retention_days, 7);
+        assert_eq!(prepared.config.history.max_entries, 500_000);
+        let written: serde_json::Value = serde_json::from_str(&prepared.document).unwrap();
+        assert_eq!(written["history"]["enabled"], true);
+        assert_eq!(written["history"]["retention_days"], 7);
+
+        // A pre-history export imports cleanly with the default-off section.
+        let legacy = prepare_import(r#"{"autostart": true}"#).expect("legacy import");
+        assert!(!legacy.config.history.enabled);
+        assert_eq!(legacy.config.history.retention_days, 365);
+    }
 }

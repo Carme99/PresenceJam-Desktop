@@ -580,19 +580,36 @@ impl ListeningHistoryStore {
 #[derive(Debug, Default, Clone)]
 pub struct CaptureState {
     last: Option<(String, DateTime<Utc>)>,
+    /// True when the current play was seen with `progress_ms: None` (a live /
+    /// unknown-position stream). Such a play keeps the same track identity
+    /// across polls even though the wall-clock-derived `started_at` advances,
+    /// so it must stay deduped until a stop or track change resets the marker.
+    last_progress_unknown: bool,
 }
 
 impl CaptureState {
     pub fn reset(&mut self) {
         self.last = None;
+        self.last_progress_unknown = false;
     }
 
-    fn should_record(&self, entry: &ListeningEntry, cfg: &HistoryConfig) -> bool {
+    fn should_record(
+        &self,
+        entry: &ListeningEntry,
+        cfg: &HistoryConfig,
+        progress_known: bool,
+    ) -> bool {
         let Some((key, started_at)) = &self.last else {
             return true;
         };
         if *key != track_fingerprint(entry) {
             return true;
+        }
+        // Same track with an unknown position on either side: it is the same
+        // continuous play (a stop/track change resets the marker), never a
+        // duplicate entry just because the wall clock moved past the window.
+        if self.last_progress_unknown || !progress_known {
+            return false;
         }
         // Same track: a new play only when the derived start instant moved
         // beyond the dedupe window. The window is fixed (not derived from the
@@ -601,8 +618,9 @@ impl CaptureState {
         (entry.started_at - *started_at).num_seconds().abs() > DEDUPE_WINDOW_SECONDS
     }
 
-    fn note(&mut self, entry: &ListeningEntry) {
+    fn note(&mut self, entry: &ListeningEntry, progress_known: bool) {
         self.last = Some((track_fingerprint(entry), entry.started_at));
+        self.last_progress_unknown = !progress_known;
     }
 }
 
@@ -625,6 +643,21 @@ pub fn record_transition(
     cfg: &HistoryConfig,
     now: DateTime<Utc>,
 ) -> Option<Result<AppendOutcome, String>> {
+    record_transition_with_progress(state, entry, enabled, store, cfg, now, true)
+}
+
+/// [`record_transition`] with the caller's knowledge of whether the source
+/// reported a real playback position. `progress_ms: None` marks a live /
+/// unknown-position stream whose same-track polls must stay deduped.
+pub fn record_transition_with_progress(
+    state: &mut CaptureState,
+    entry: Option<&ListeningEntry>,
+    enabled: bool,
+    store: &ListeningHistoryStore,
+    cfg: &HistoryConfig,
+    now: DateTime<Utc>,
+    progress_known: bool,
+) -> Option<Result<AppendOutcome, String>> {
     if !enabled {
         state.reset();
         return None;
@@ -633,14 +666,43 @@ pub fn record_transition(
         state.reset();
         return None;
     };
-    if !state.should_record(entry, cfg) {
+    if !state.should_record(entry, cfg, progress_known) {
         return None;
     }
     let result = store.append(entry, cfg, now);
     if result.is_ok() {
-        state.note(entry);
+        state.note(entry, progress_known);
     }
     Some(result)
+}
+
+/// Pure capture decision shared by the production hook and tests: disabled or
+/// paused observations write nothing (and leave/reset state accordingly); a
+/// playing observation is deduped and appended through the injected store.
+pub fn capture_now_playing_with_store(
+    now: &NowPlaying,
+    cfg: &HistoryConfig,
+    capture: &mut CaptureState,
+    store: &ListeningHistoryStore,
+    wall: DateTime<Utc>,
+) -> Option<Result<AppendOutcome, String>> {
+    if !cfg.enabled {
+        capture.reset();
+        return None;
+    }
+    if !now.media.is_playing {
+        return None;
+    }
+    let entry = entry_from_now_playing(now, wall);
+    record_transition_with_progress(
+        capture,
+        Some(&entry),
+        true,
+        store,
+        cfg,
+        wall,
+        now.media.progress_ms.is_some(),
+    )
 }
 
 /// Capture hook called from the poll loop's track path (`process_track`). A
@@ -662,10 +724,6 @@ pub fn capture_poll_now_playing(
     if !now.media.is_playing {
         return;
     }
-    let entry = entry_from_now_playing(now, wall);
-    if !capture.should_record(&entry, cfg) {
-        return;
-    }
     let path = match listening_history_path() {
         Ok(path) => path,
         Err(e) => {
@@ -674,7 +732,7 @@ pub fn capture_poll_now_playing(
         }
     };
     let store = ListeningHistoryStore::new(path);
-    if let Some(Err(e)) = record_transition(capture, Some(&entry), true, &store, cfg, wall) {
+    if let Some(Err(e)) = capture_now_playing_with_store(now, cfg, capture, &store, wall) {
         log::warn!("{TAG} failed to record listening entry: {}", e);
     }
 }
@@ -1115,23 +1173,72 @@ mod tests {
         let mut state = CaptureState::default();
         let paused = test_now_playing("A", "B", false, Some(10_000));
         assert!(!paused.media.is_playing);
-        // Caller skips paused tracks; state stays untouched.
+        // Drive the real pure capture decision: a paused observation must
+        // write nothing and leave the marker untouched.
+        assert!(capture_now_playing_with_store(&paused, &cfg, &mut state, &store, now).is_none());
         assert!(state.last.is_none());
-        let resumed_entry =
-            entry_from_now_playing(&test_now_playing("A", "B", true, Some(10_000)), now);
-        assert!(
-            record_transition(&mut state, Some(&resumed_entry), true, &store, &cfg, now).is_some()
-        );
+        assert_eq!(store.load_all().unwrap().len(), 0);
+
+        let resumed = test_now_playing("A", "B", true, Some(10_000));
+        assert!(capture_now_playing_with_store(&resumed, &cfg, &mut state, &store, now).is_some());
         assert_eq!(store.load_all().unwrap().len(), 1);
-        // Pausing and resuming again at the same position dedupes.
-        let resumed_again = entry_from_now_playing(
+        // Paused again then resumed at the same position: still one entry.
+        assert!(capture_now_playing_with_store(
+            &paused,
+            &cfg,
+            &mut state,
+            &store,
+            now + ChronoDuration::seconds(10)
+        )
+        .is_none());
+        assert!(capture_now_playing_with_store(
             &test_now_playing("A", "B", true, Some(10_000)),
+            &cfg,
+            &mut state,
+            &store,
             now + ChronoDuration::seconds(20),
-        );
-        assert!(
-            record_transition(&mut state, Some(&resumed_again), true, &store, &cfg, now).is_none()
-        );
+        )
+        .is_none());
         assert_eq!(store.load_all().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_progress_stream_records_once_across_advancing_wall_clock() {
+        let dir = temp_dir("unknown-progress");
+        let store = store_in(&dir);
+        let cfg = enabled_cfg();
+        let now = Utc::now();
+        let mut state = CaptureState::default();
+
+        // progress_ms: None is Spotify's live/unknown-position shape; the
+        // derived started_at is the wall clock, so subsequent polls move past
+        // the dedupe window. The same continuous play must still record once.
+        let first = test_now_playing("Live", "Stream", true, None);
+        assert!(capture_now_playing_with_store(&first, &cfg, &mut state, &store, now).is_some());
+        assert_eq!(store.load_all().unwrap().len(), 1);
+        assert!(capture_now_playing_with_store(
+            &test_now_playing("Live", "Stream", true, None),
+            &cfg,
+            &mut state,
+            &store,
+            now + ChronoDuration::seconds(120),
+        )
+        .is_none());
+        assert_eq!(store.load_all().unwrap().len(), 1);
+
+        // A genuine stop resets the marker, so starting the same stream again
+        // records as a new play.
+        capture_stopped(&mut state);
+        assert!(capture_now_playing_with_store(
+            &test_now_playing("Live", "Stream", true, None),
+            &cfg,
+            &mut state,
+            &store,
+            now + ChronoDuration::seconds(180),
+        )
+        .is_some());
+        assert_eq!(store.load_all().unwrap().len(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 
