@@ -461,17 +461,50 @@ mod tests {
         );
     }
 
+    /// Environment flag for the child half of
+    /// [`starting_without_a_bus_degrades_quietly_and_is_idempotent`].
+    const NO_BUS_CHILD_ENV: &str = "PJ_MPRIS_NO_BUS_CHILD";
+
     /// Without a session bus the worker must give up quietly and report
-    /// itself stopped — this is the fallback the source depends on, exercised
-    /// on the CI host (which has no `DBUS_SESSION_BUS_ADDRESS`). It must also
-    /// be idempotent: a second call never spawns a second worker.
+    /// itself stopped — this is the fallback the source depends on — and it
+    /// must be idempotent: a second call never spawns a second worker.
+    ///
+    /// The real path runs in a child copy of this test binary with
+    /// `DBUS_SESSION_BUS_ADDRESS` pointed at a path that cannot exist. An
+    /// unset variable is not a no-bus host: zbus 4 falls back to
+    /// `$XDG_RUNTIME_DIR/bus`, which exists on CI runners (and many developer
+    /// desktops), so the worker legitimately becomes `Live` and a parent-side
+    /// wait for `Stopped` would time out on a healthy host. Forcing the
+    /// variable keeps the scenario host-independent.
     #[test]
     fn starting_without_a_bus_degrades_quietly_and_is_idempotent() {
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
-            // A developer desktop may have a real bus; the assertion below is
-            // about the no-bus path, so there is nothing deterministic to pin.
+        if std::env::var_os(NO_BUS_CHILD_ENV).is_none() {
+            let exe = std::env::current_exe().expect("current test executable");
+            let phantom =
+                std::env::temp_dir().join(format!("pj-mpris-no-such-bus-{}", std::process::id()));
+            let output = std::process::Command::new(exe)
+                .args([
+                    "--exact",
+                    "sources::mpris::events::tests::starting_without_a_bus_degrades_quietly_and_is_idempotent",
+                    "--nocapture",
+                ])
+                .env(NO_BUS_CHILD_ENV, "1")
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={}", phantom.display()),
+                )
+                .output()
+                .expect("spawn the no-bus child test process");
+            assert!(
+                output.status.success(),
+                "no-bus child test failed (status {:?})\nstdout:\n{}\nstderr:\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
             return;
         }
+
         ensure_started();
         ensure_started();
         // Give the bounded worker room to fail all its attempts.
@@ -483,8 +516,8 @@ mod tests {
                 assert_eq!(recency_of(":1.1"), None);
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(50));
         }
-        panic!("MPRIS event relay never gave up without a session bus");
+        panic!("MPRIS event relay never gave up with an unreachable session bus");
     }
 }
