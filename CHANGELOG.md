@@ -23,6 +23,7 @@ renamed to the released version and a fresh empty one is opened on top (see
 
 ### Changed
 
+- **Studio Settings shell + Connections/Presence (V6-05).** Settings is now a keyboard-accessible five-section shell (Connections, Presence, Rules, Appearance, Advanced) with one active panel, preserved unsaved drafts across section switches, and the existing Save/Save-and-leave/Discard/Stay/Revert semantics. Connections rebuilds Teams (required) and Spotify (optional) as Studio cards with live connection state, scope warnings and reconnect/manage flows. Presence rebuilds the status-format editor around an exact, live Teams status preview, one-line presence switches, presence profiles, and Windows-only presentation/idle rows disabled with a visible reason off Windows.
 - **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**
   `@sveltejs/kit` 3.5, `@sveltejs/adapter-static` 4.0, `@sveltejs/vite-plugin-svelte` 7.3,
   Vite 8.4, TypeScript 6.0, `svelte-check` 4.8 and the `@opentelemetry/api` peer. SvelteKit 3

@@ -189,7 +189,7 @@ describe('Settings credential row (#560)', () => {
   function mountSettings() {
     const result = render(Settings);
     return waitFor(() => {
-      expect(result.container.querySelector('.badge.success')).not.toBeNull();
+      expect(result.container.querySelector('.ui-badge--success')).not.toBeNull();
     }).then(() => result);
   }
 

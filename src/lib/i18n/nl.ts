@@ -110,6 +110,17 @@ export const nl: Dict = {
   'settings.sectionPolling': 'Synchronisatiefrequentie',
   'settings.sectionNotifications': 'Meldingen',
   'settings.sectionAppearance': 'Weergave',
+  'settings.sectionConnections': 'Verbindingen',
+  'settings.sectionRules': 'Regels',
+  'settings.sectionAdvanced': 'Geavanceerd',
+  'settings.sectionsAria': 'Instellingensecties',
+  'settings.connectionRequired': 'Vereist',
+  'settings.connectionOptional': 'Optioneel',
+  'settings.teamsRequiredHint':
+    'Vereist. Verbind uw Microsoft 365-account zodat PresenceJam uw Teams-status kan instellen.',
+  'settings.spotifyOptionalHint':
+    'Optioneel. Verbind Spotify zodat PresenceJam kan tonen waar u naar luistert.',
+  'settings.platformWindowsOnly': 'Alleen beschikbaar op Windows.',
   'settings.clientId': 'Client-ID',
   'settings.clientIdPlaceholder': 'Spotify Client-ID invoeren',
   'settings.clientSecret': 'Clientgeheim',

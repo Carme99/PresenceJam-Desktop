@@ -493,6 +493,10 @@ describe('Now page connection and health states', () => {
 
 describe('Now page history-off prompt feature check', () => {
   it('omits the prompt when no history config section exists', async () => {
+    const cfg = structuredClone(defaultConfig);
+    delete (cfg as unknown as Record<string, unknown>).history;
+    configStore.set(cfg);
+    loadConfigResult = structuredClone(cfg);
     const { container } = render(Dashboard);
     await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
     expect(container.textContent).not.toContain(t('now.historyOffTitle'));
@@ -513,10 +517,12 @@ describe('Now page history-off prompt feature check', () => {
   });
 
   it('hides the prompt when the history section is enabled', async () => {
-    configStore.set({
+    const cfg = {
       ...structuredClone(defaultConfig),
       history: { enabled: true }
-    } as unknown as AppConfig);
+    } as unknown as AppConfig;
+    configStore.set(cfg);
+    loadConfigResult = structuredClone(cfg);
     const { container } = render(Dashboard);
     await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
     expect(container.textContent).not.toContain(t('now.historyOffTitle'));

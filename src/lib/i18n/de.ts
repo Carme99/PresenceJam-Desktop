@@ -114,6 +114,17 @@ export const de: Dict = {
   'settings.sectionPolling': 'Sync-Häufigkeit',
   'settings.sectionNotifications': 'Benachrichtigungen',
   'settings.sectionAppearance': 'Erscheinungsbild',
+  'settings.sectionConnections': 'Verbindungen',
+  'settings.sectionRules': 'Regeln',
+  'settings.sectionAdvanced': 'Erweitert',
+  'settings.sectionsAria': 'Einstellungsbereiche',
+  'settings.connectionRequired': 'Erforderlich',
+  'settings.connectionOptional': 'Optional',
+  'settings.teamsRequiredHint':
+    'Erforderlich. Verbinde dein Microsoft-365-Konto, damit PresenceJam deinen Teams-Status setzen kann.',
+  'settings.spotifyOptionalHint':
+    'Optional. Verbinde Spotify, damit PresenceJam anzeigen kann, was du hörst.',
+  'settings.platformWindowsOnly': 'Nur unter Windows verfügbar.',
   'settings.clientId': 'Client-ID',
   'settings.clientIdPlaceholder': 'Spotify-Client-ID eingeben',
   'settings.clientSecret': 'Client-Secret',

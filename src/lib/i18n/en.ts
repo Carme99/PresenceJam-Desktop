@@ -120,6 +120,17 @@ export const en = {
   'settings.sectionPolling': 'Sync frequency',
   'settings.sectionNotifications': 'Notifications',
   'settings.sectionAppearance': 'Appearance',
+  'settings.sectionConnections': 'Connections',
+  'settings.sectionRules': 'Rules',
+  'settings.sectionAdvanced': 'Advanced',
+  'settings.sectionsAria': 'Settings sections',
+  'settings.connectionRequired': 'Required',
+  'settings.connectionOptional': 'Optional',
+  'settings.teamsRequiredHint':
+    'Required. Connect your Microsoft 365 account so PresenceJam can set your Teams status.',
+  'settings.spotifyOptionalHint':
+    'Optional. Connect Spotify so PresenceJam can show what you are listening to.',
+  'settings.platformWindowsOnly': 'Only available on Windows.',
   'settings.clientId': 'Client ID',
   'settings.clientIdPlaceholder': 'Enter Spotify Client ID',
   'settings.clientSecret': 'Client secret',
