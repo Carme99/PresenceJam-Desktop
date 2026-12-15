@@ -1,13 +1,18 @@
 <svelte:options css="injected" />
-<!-- Issue #434 scope: snapshot-copy ONLY — the Copy-snapshot button
-  emits the backend redacted tail + version/platform. Virtualization is
-  deferred (the RENDER_WINDOW tail cap below is the pre-existing #399
-  fix, untouched here); jumpToLatest pre-exists for the #400 stickiness
-  path.
-  Issue #595 added one more command: the pane also reads the on-disk log
-  tail through `get_recent_logs` to seed its buffer on mount. That read is
-  raw and local-only (the redacted, paste-able artifact is still the
-  snapshot above); no new OAuth scopes are involved. -->
+<!--
+  Studio Logs view (V6-09).
+
+  The pane keeps the long-standing data contract: a bounded 500-row buffer
+  (#399/#887), a keyed render window of the tail, live-tail stickiness
+  (#400/#600) and the on-disk backfill (#595/#958). What changed is the
+  presentation: a Studio toolbar with one search field, a level strip that
+  stays reachable when it overflows, and a copy/clear/refresh action group.
+
+  Copy snapshot remains the redacted support artifact (backend
+  `get_diagnostics_snapshot`). Copy visible copies exactly the rows on screen;
+  it is labelled with that distinction because the live buffer is the local
+  file (`get_recent_logs`), not the redacted snapshot.
+-->
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
@@ -16,9 +21,9 @@
   import { currentView } from '#lib/stores/app';
   import { t, tCount, i18n, type TKey } from '#lib/i18n';
   import type { LogPayload } from '#lib/types';
-  // C7 multi-window detach: pop-out/pop-back controls.
   import { popOut, popIn } from '#lib/stores/detach';
   import { useListenerTeardown } from '#lib/utils/useAuthListeners';
+  import { Banner, Button, Icon, IconButton } from '#lib/ui';
 
   // When rendered in the detached `logs-detached` window, "Back" pops the
   // pane back into the main window (closes this one) instead of navigating
@@ -32,6 +37,7 @@
     timestamp: string;
     date?: string;
     level: string;
+    module?: string;
     message: string;
   }
 
@@ -63,6 +69,11 @@
   // #400: true while the list is pinned to the bottom.
   let atBottom = $state(true);
   let logs = $state<LogEntry[]>([]);
+  // Studio search: one query across module, message, level and timestamp.
+  let query = $state('');
+  // Initial history read and the explicit Refresh action share this state.
+  let seeding = $state(true);
+  let seedError = $state('');
 
   // Filter buttons show canonical English level values (compared against
   // the backend's level strings) with translated labels.
@@ -75,9 +86,8 @@
     Error: 'logs.level.error'
   };
   // Backend level strings -> i18n keys; unknown levels render raw.
-  // #401: Trace is kept — the listener levelMap (~:112) produces Trace
-  // entries, so LEVEL_LABELS must match LEVEL_KEYS or Trace logs are
-  // unfilterable.
+  // #401: Trace is kept — the listener levelMap produces Trace entries, so
+  // LEVEL_LABELS must match LEVEL_KEYS or Trace logs are unfilterable.
   const LEVEL_LABELS: Record<string, TKey> = {
     All: LEVEL_KEYS.All,
     Trace: LEVEL_KEYS.Trace,
@@ -88,10 +98,7 @@
   };
   let filter = $state('All');
   // #692: `listen()` resolves asynchronously, so a pane that unmounts while
-  // the registration is still in flight used to leak that subscription (the
-  // unlisten landed in an array nobody swept again) — one leak per visit.
-  // `useListenerTeardown` releases a registration that settles after
-  // disposal, which is what every sibling component already uses.
+  // the registration is still in flight used to leak that subscription.
   const teardown = useListenerTeardown();
   let logContainer: HTMLDivElement;
 
@@ -106,7 +113,6 @@
   // row from the top and the text would otherwise slide upward one row per
   // event — continuous at Trace level. Anchor on a row that survives the
   // eviction, then re-apply its content-space delta once the DOM updated.
-  // The pinned path below is untouched.
   let anchorSeq = -1;
   let anchorOffset = 0;
 
@@ -128,19 +134,14 @@
     if (anchorSeq < 0 || !logContainer) return;
     const seq = anchorSeq;
     anchorSeq = -1;
-    // The reader re-pinned between capture and this frame (Jump to latest,
-    // or a scroll back to the bottom): the pinned path owns the scroll now.
     if (atBottom) return;
     const row = logContainer.querySelector<HTMLElement>(`.log-entry[data-seq="${seq}"]`);
-    // Evicted by a burst — nothing to hold on to; leave the browser alone.
     if (!row) return;
     logContainer.scrollTop += row.offsetTop - anchorOffset;
   }
 
   // #887: one geometry read and one animation frame per frame, whatever
-  // the log rate. The push path calls `scheduleFrameWork`; a burst of N
-  // records inside one frame therefore costs ONE forced layout read and
-  // ONE queued rAF instead of one of each per line.
+  // the log rate.
   function scheduleFrameWork() {
     if (framePending) return;
     framePending = true;
@@ -149,48 +150,27 @@
 
   function runFrameWork() {
     framePending = false;
-    // #887: this frame's sample is now spent. Clearing it here — rather than
-    // relying on the `scroll` event that a `restoreScrollAnchor` write would
-    // fire — matters on the unpinned burst path: when the anchor row has been
-    // evicted by the time the frame runs, no write happens, no scroll event
-    // fires, and a latch left set would stop `captureScrollAnchor` running for
-    // every later frame. The reader's place would then slide one row per
-    // frame, which is exactly the #600 bug this whole path exists to prevent.
     geometrySampled = false;
     const el = logContainer;
     if (!el) return;
-    // The single geometry read of this frame. Everything below reuses
-    // these three numbers instead of re-reading them — the old shape
-    // read scrollHeight/clientHeight in the call, `isAtBottom()` twice
-    // more, and then all three AGAIN inside its nested rAF.
     const scrollHeight = el.scrollHeight;
     const clientHeight = el.clientHeight;
     const scrollTop = el.scrollTop;
     const distance = scrollHeight - scrollTop - clientHeight;
 
-    // Content that fits entirely in view is pinned by definition, and so
-    // is a pane the reader has not scrolled away from.
     if (scrollHeight <= clientHeight + SCROLL_THRESHOLD || distance < SCROLL_THRESHOLD) {
       atBottom = true;
     }
 
     if (!atBottom) {
-      // #600: unpinned — hold the reader's place instead of snapping.
-      // Same frame as the pinned path, so both land together.
       restoreScrollAnchor();
       return;
     }
 
-    // Snap from the geometry read at the top of THIS frame. Because the
-    // read and the write share a frame with nothing in between, a
-    // mid-frame scroll-up is already reflected in `distance` above and
-    // took the unpinned branch — it cannot be yanked back here.
     el.scrollTop = scrollHeight;
   }
 
   // #887: sample the pre-push geometry at most once per animation frame.
-  // The reader's position cannot change between two records in the same
-  // frame, so re-reading it per line was pure forced-layout cost.
   function sampleGeometry() {
     if (geometrySampled) return;
     geometrySampled = true;
@@ -198,46 +178,29 @@
     captureScrollAnchor();
   }
 
-  // #887: amortised eviction. One splice per EVICT_BATCH overshoot
-  // instead of an O(n) `shift()` per record: the buffer stays bounded by
-  // MAX_BUFFER + EVICT_BATCH and the per-record cost is O(1).
+  // #887: amortised eviction.
   function evictOverflow() {
     if (logs.length > MAX_BUFFER + EVICT_BATCH) {
       logs.splice(0, logs.length - MAX_BUFFER);
     }
   }
 
-  // Filter tabs swap the visible list: wait a tick for the DOM, then
-  // recompute stickiness (pinned stays pinned and snaps).
   function selectFilter(f: string) {
     filter = f;
     void tick().then(() => scheduleFrameWork());
   }
 
-  // Three-way count label without a nested template ternary.
   function describeCount(shown: number, total: number): string {
     if (shown < total) return t('logs.showingOf', { shown, total });
     return tCount('logs.count', total);
   }
 
-  // #595: seed the buffer from the on-disk tail. The pane used to open empty
-  // and stay that way until the next live event, while PresenceJam.log already
-  // held the session's history — and "Copy snapshot" pasted that same history,
-  // so the two surfaces contradicted each other.
-  //
-  // The backend read is raw (no redaction): it feeds the local viewer showing
-  // the very file the user can open from the toolbar, not the paste-able
-  // support artifact (#434/#487) — that one still comes solely from
-  // `get_diagnostics_snapshot`.
-  //
-  // On-disk line format (tauri-plugin-log desktop default, written in UTC):
+  // #595: on-disk line format (tauri-plugin-log desktop default, UTC):
   //   [YYYY-MM-DD][HH:MM:SS][target][LEVEL] message
   const LOG_LINE_RE =
     /^\[(\d{4}-\d{2}-\d{2})\]\[(\d{2}:\d{2}:\d{2})\]\[([^\]]*)\]\[(\w+)\]\s?(.*)$/;
-  // The backend clamps `limit` to this same ceiling.
   const BACKFILL_LINES = MAX_BUFFER;
 
-  /** Backend level word (`WARN`) -> the canonical name the filter buttons use. */
   function canonicalLevel(raw: string): string {
     const l = raw.toUpperCase();
     if (l === 'TRACE') return 'Trace';
@@ -247,85 +210,69 @@
     return 'Info';
   }
 
-  /** YYYY-MM-DD in the system timezone, used to compare a row's day to today. */
   function localDateKey(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  /** One on-disk log line -> the shape the list renders. */
   function parseLogLine(line: string): Omit<LogEntry, 'seq'> {
     const m = LOG_LINE_RE.exec(line);
     if (!m) {
-      // Not a plugin-formatted record (verbatim write, rotated fragment):
-      // keep the text rather than dropping the line.
       return { timestamp: '', level: 'Info', message: line };
     }
-    // The file is UTC; the live rows below are local, so convert — otherwise
-    // one instant would print as two different times in the same column.
     const at = new Date(`${m[1]}T${m[2]}Z`);
     const locale = i18n.locale;
     if (Number.isNaN(at.getTime())) {
-      return { date: m[1], timestamp: m[2], level: canonicalLevel(m[4]), message: `[${m[3]}] ${m[5]}` };
+      return { date: m[1], timestamp: m[2], level: canonicalLevel(m[4]), module: `[${m[3]}]`, message: m[5] };
     }
-    // #969: keep the date on rows whose local day differs from today, so up
-    // to 500 backfilled lines from a multi-day PresenceJam.log are
-    // distinguishable ("09:14:02 today" vs "09:14:02 yesterday"). Today's
-    // rows stay uncluttered (no date span, no layout shift).
     const date =
       localDateKey(at) === localDateKey(new Date()) ? undefined : at.toLocaleDateString(locale);
     return {
       date,
       timestamp: at.toLocaleTimeString(locale),
       level: canonicalLevel(m[4]),
-      message: `[${m[3]}] ${m[5]}`
+      module: `[${m[3]}]`,
+      message: m[5]
     };
   }
 
-  // #595: Clear is an instruction to empty the pane — a tail that lands after
-  // it must not resurrect what the user just wiped.
+  // #595: Clear is an instruction to empty the pane.
   let seedCancelled = false;
+  // A Refresh supersedes an older read; a late answer must not replace it.
+  let seedGeneration = 0;
 
-  // #958: composite key for the seed-vs-live dedupe. A record logged in the
-  // backfill window can land twice — once in the file tail the
-  // `get_recent_logs` read returns, and once as a `log://log` event the
-  // listener pushes to `logs` before the read resolves. The pre-#958
-  // merge `[...seeded, ...logs].slice(-MAX_BUFFER)` therefore rendered
-  // the row twice and counted it twice. We dedupe by
-  // `(timestamp, level, message)` at merge time: drop any seeded entry
-  // whose key already lives in `logs`. The file tail is the older copy,
-  // so keeping the seeded entry at its position preserves chronological
-  // order; the live counterpart collapses. Live events continue to push
-  // straight to `logs` so the stream renders live and the #400/#600
-  // stickiness behaviour stays intact.
-  function dedupeKey(entry: { timestamp: string; level: string; message: string }): string {
-    return `${entry.timestamp}|${entry.level}|${entry.message}`;
+  // #958: composite key for the seed-vs-live dedupe.
+  function dedupeKey(entry: { timestamp: string; level: string; module?: string; message: string }): string {
+    // Seeded rows split the backend's `[target]` prefix into `module`, while a
+    // live record carries the whole `[target] message` string. Joining them
+    // the same way is what lets the #958 collision collapse.
+    const combined = entry.module ? `${entry.module} ${entry.message}` : entry.message;
+    return `${entry.timestamp}|${entry.level}|${combined}`;
   }
 
-  /**
-   * Prepend the on-disk history to whatever the live stream has already
-   * delivered. A pane the user has scrolled away from keeps its exact scroll
-   * position: only a pane still pinned to the bottom follows the content.
-   */
-  async function seedHistory() {
+  async function seedHistory(): Promise<void> {
+    const generation = ++seedGeneration;
+    seeding = true;
+    seedError = '';
     let lines: unknown;
     try {
       lines = await invoke<unknown>('get_recent_logs', { limit: BACKFILL_LINES });
     } catch (e) {
-      // Backfill is an enhancement — the live stream keeps working without it.
       console.warn('[LOGVIEWER] get_recent_logs failed:', e);
+      if (generation === seedGeneration) {
+        seeding = false;
+        seedError = t('logs.loadError');
+      }
       return;
     }
+    if (generation !== seedGeneration) return;
+    seeding = false;
     if (!Array.isArray(lines) || lines.length === 0 || seedCancelled) return;
     const seeded: LogEntry[] = (lines as string[]).map(line => ({
       seq: seqCounter++,
       ...parseLogLine(line)
     }));
 
-    // #958: drop any seeded entry whose key already lives in `logs`. The
-    // listener has already pushed the live events that landed during the
-    // read into `logs`, so the union we want is `seeded ∪ logs` with the
-    // duplicate collapsed to one row. `slice(-MAX_BUFFER)` runs AFTER the
-    // dedupe so the size invariant survives the merge.
+    // #958: drop any seeded entry whose key already lives in `logs`.
     const liveKeys = new Set(logs.map(dedupeKey));
     const dedupedSeeded = seeded.filter((s) => !liveKeys.has(dedupeKey(s)));
     logs = [...dedupedSeeded, ...logs].slice(-MAX_BUFFER);
@@ -334,16 +281,18 @@
     scheduleFrameWork();
   }
 
+  /** Re-read the on-disk tail without discarding the live listener. */
+  async function refreshLogs(): Promise<void> {
+    seedCancelled = false;
+    seedError = '';
+    // Empty first so the refreshed tail is exactly what the file holds now;
+    // live records that land during the read are preserved by the merge.
+    logs = [];
+    await seedHistory();
+  }
+
   onMount(async () => {
-    // Register the live stream FIRST: the disk read below is slower than the
-    // first events, and `log://log` stays authoritative for everything from
-    // here on — the seed only prepends what already happened. The
-    // registration is handed to the teardown rather than awaited, so an
-    // unmount before it resolves still releases it (#692).
     teardown.add(listen<LogPayload>('log://log', (event) => {
-      // #887: sample stickiness and the scroll anchor ONCE per animation
-      // frame, before the first push of that frame changes the content
-      // height. #400 needs the pre-push sample; #600 needs the anchor.
       sampleGeometry();
       // Map numeric level (1=Trace, 2=Debug, 3=Info, 4=Warning, 5=Error) to string
       const levelMap: Record<number, string> = { 1: 'Trace', 2: 'Debug', 3: 'Info', 4: 'Warning', 5: 'Error' };
@@ -355,8 +304,6 @@
         level: levelStr,
         message: event.payload?.message || ''
       });
-      // #887: amortised batch eviction, then ONE coalesced frame of
-      // layout work for every record that landed inside it.
       evictOverflow();
       scheduleFrameWork();
     }));
@@ -364,32 +311,33 @@
     await seedHistory();
   });
 
-  // #692: releasing an in-flight registration is the teardown's job, so
-  // there is nothing to await here.
   onDestroy(() => {
     void teardown.dispose();
   });
 
-  let filteredLogs = $derived(
-    filter === 'All' ? logs : logs.filter(l => l.level === filter)
-  );
+  let filteredLogs = $derived.by(() => {
+    const needle = query.trim().toLocaleLowerCase(i18n.locale);
+    return logs.filter((entry) => {
+      if (filter !== 'All' && entry.level !== filter) return false;
+      if (needle === '') return true;
+      const haystack = `${entry.date ?? ''} ${entry.timestamp} ${entry.level} ${entry.module ?? ''} ${entry.message}`
+        .toLocaleLowerCase(i18n.locale);
+      return haystack.includes(needle);
+    });
+  });
 
   // #399: render-window over the tail — buffer keeps 500, DOM renders <= 100.
   let visibleLogs = $derived(filteredLogs.slice(-RENDER_WINDOW));
 
-  // Issue #979: a failed open must be visible in the pane, not just in
-  // the developer console. Reuse `snapshotFeedback` so the user sees
-  // a localised toast the same way they see copy-success / copy-fail.
-  // Auto-clears on the next open attempt.
-  let openFolderFeedback = $state('');
-
   // Count label as a derived string (cases live in describeCount).
   let countLabel = $derived(describeCount(visibleLogs.length, filteredLogs.length));
+  let searchActive = $derived(query.trim() !== '');
+  let searchCount = $derived(searchActive ? tCount('logs.matches', filteredLogs.length) : '');
+
+  let feedback = $state('');
+  let openFolderFeedback = $state('');
 
   function handleScroll() {
-    // A real scroll is fresh input: clear the frame's sample latch so the
-    // next streamed record re-reads geometry instead of reusing the
-    // pre-scroll sample (#887).
     geometrySampled = false;
     atBottom = isAtBottom();
   }
@@ -407,23 +355,14 @@
     try {
       await invoke('open_logs_folder');
     } catch (e) {
-      // Issue #979: surface in-pane; the backend now returns a non-empty
-      // error string instead of silently dispatching a no-op spawn.
       console.warn('[LOGVIEWER] open_logs_folder failed:', e);
       const msg = String((e as Error)?.message ?? e).slice(0, 180);
       openFolderFeedback = msg || t('logs.openFolderError');
     }
   }
-  // Issue #434: one-click redacted support snapshot. Clipboard text comes
-  // SOLELY from the backend `get_diagnostics_snapshot` — its `recent_logs`
-  // already passed through `redact_sensitive` (no tokens/emails/absolute
-  // paths; #487 allowlist) — plus app version + platform for triage. The
-  // live in-memory `logs` buffer is deliberately NOT included: it never
-  // passes the redactor, so pasting it would leak exactly what #434
-  // forbids. Clipboard-only, no new commands, no new OAuth scopes.
-  let snapshotFeedback = $state('');
+
   async function copySnapshot() {
-    snapshotFeedback = '';
+    feedback = '';
     try {
       const snap = await invoke<{
         app_version: string;
@@ -437,30 +376,52 @@
         `Log source: ${snap.log_source_status} (redacted)`
       ].join('\n');
       await navigator.clipboard.writeText(`${header}\n\n${snap.recent_logs.join('\n')}`);
-      snapshotFeedback = t('logs.snapshotCopied');
+      feedback = t('logs.snapshotCopied');
     } catch (e) {
       console.warn('[LOGVIEWER] copySnapshot failed:', e);
-      snapshotFeedback = t('logs.snapshotCopyFailed');
+      feedback = t('logs.snapshotCopyFailed');
     }
   }
 
-  // #403: catch-and-surface — WebviewWindow creation/focus can reject;
-  // never leave the promise floating from an inline onclick.
+  /**
+   * Copy the rows the user is looking at. This is deliberately separate from
+   * the redacted snapshot: the visible buffer is the local log tail, so the
+   * action is named for it and the UI states which copy is which.
+   */
+  async function copyVisible() {
+    feedback = '';
+    if (visibleLogs.length === 0) return;
+    const text = visibleLogs
+      .map((entry) => {
+        const time = entry.date ? `${entry.date} ${entry.timestamp}` : entry.timestamp;
+        const module = entry.module ? `${entry.module} ` : '';
+        return `${time} [${entry.level}] ${module}${entry.message}`.trim();
+      })
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      feedback = tCount('logs.visibleCopied', visibleLogs.length);
+    } catch (e) {
+      console.warn('[LOGVIEWER] copyVisible failed:', e);
+      feedback = t('logs.visibleCopyFailed');
+    }
+  }
+
   function handlePopOut() {
     popOut('logs').catch((e: unknown) => console.warn('[LOGVIEWER] popOut failed:', e));
   }
 
   function clearLogs() {
-    // #595: drop a tail still in flight — Clear must empty the pane, not
-    // have history reappear in it a moment later.
     seedCancelled = true;
+    seedGeneration += 1;
+    seeding = false;
+    seedError = '';
     logs = [];
+    feedback = '';
   }
 
   function goBack() {
     if (detached) {
-      // #403: catch-and-surface — a detached window close can reject
-      // (e.g. the window was already closed); never leave it floating.
       popIn('logs').catch((e: unknown) => console.warn('[LOGVIEWER] popIn failed:', e));
       return;
     }
@@ -469,8 +430,6 @@
 
   function getLevelClass(level: string): string {
     const l = level.toLowerCase();
-    // #401: Trace shares the muted debug badge until it gets its own
-    // accent; must not silently fall through to level-info.
     if (l === 'trace') return 'level-debug';
     if (l === 'debug') return 'level-debug';
     if (l === 'info') return 'level-info';
@@ -487,53 +446,90 @@
   <div class="toolbar">
     <div class="seg" role="group" aria-label={t('logs.filterAria')}>
       {#each (Object.keys(LEVEL_LABELS) as (keyof typeof LEVEL_LABELS)[]) as f}
-        <button type="button" class="seg-btn btn-secondary"
+        <button type="button" class="seg-btn"
           class:is-active={filter === f}
           onclick={() => selectFilter(f)}
           aria-pressed={filter === f}>{t(LEVEL_LABELS[f])}</button>
       {/each}
     </div>
+
+    <label class="search-field">
+      <span class="search-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
+      <input
+        type="search"
+        class="search-input"
+        bind:value={query}
+        placeholder={t('logs.searchPlaceholder')}
+        aria-label={t('logs.searchAria')}
+      />
+      {#if searchActive}
+        <IconButton icon="close" size="sm" label={t('logs.clearSearch')} onclick={() => (query = '')} />
+      {/if}
+    </label>
+
     <span class="count">{countLabel}</span>
-    {#if !detached}
-      <button class="btn-secondary" onclick={handlePopOut}>{t('logs.popOut')}</button>
+    {#if searchActive}
+      <span class="match-count" aria-live="polite">{searchCount}</span>
     {/if}
-    <button class="btn-secondary" onclick={clearLogs}>{t('logs.clear')}</button>
-    <button class="btn-secondary" onclick={openFolder}>{t('logs.openFolder')}</button>
-    <button class="btn-secondary" onclick={copySnapshot}>{t('logs.copySnapshot')}</button>
+
+    <div class="toolbar-actions">
+      {#if !detached}
+        <Button variant="ghost" size="sm" onclick={handlePopOut}>{t('logs.popOut')}</Button>
+      {/if}
+      <Button variant="outline" size="sm" icon="refresh" loading={seeding} onclick={() => void refreshLogs()}>
+        {seeding ? t('logs.refreshing') : t('logs.refresh')}
+      </Button>
+      <Button variant="ghost" size="sm" icon="copy" onclick={() => void copyVisible()} disabled={visibleLogs.length === 0}>
+        {t('logs.copyVisible')}
+      </Button>
+      <Button variant="ghost" size="sm" onclick={() => void copySnapshot()}>{t('logs.copySnapshot')}</Button>
+      <Button variant="ghost" size="sm" onclick={clearLogs}>{t('logs.clear')}</Button>
+      <Button variant="ghost" size="sm" onclick={() => void openFolder()}>{t('logs.openFolder')}</Button>
+    </div>
   </div>
-  {#if snapshotFeedback}
-    <p class="snapshot-feedback" role="status" aria-live="polite">{snapshotFeedback}</p>
+
+  {#if feedback}
+    <p class="snapshot-feedback" role="status" aria-live="polite">{feedback}</p>
   {/if}
   {#if openFolderFeedback}
     <p class="snapshot-feedback" role="status" aria-live="polite">{openFolderFeedback}</p>
   {/if}
+  {#if feedback || openFolderFeedback}
+    <p class="hint copy-hint">{t('logs.copyVisibleHint')}</p>
+  {/if}
+  {#if seedError && logs.length > 0}
+    <Banner tone="warning" title={seedError}>
+      <span>{t('logs.loadErrorHint')}</span>
+    </Banner>
+  {/if}
 
-  <!-- #742: the skip link's target (main window only). It used to sit on
-       `.app-container` in +page.svelte, which wraps this view *and* the
-       PageHeader and toolbar above it, so "Skip to main content" landed on
-       the very chrome the link promises to bypass. `.log-wrap` is the first
-       region below the header and toolbar, so one Tab from here reaches the
-       log list — itself a `tabindex="0"` region — rather than a filter
-       button. `tabindex="-1"` keeps the target focusable without putting it
-       in the tab order. The id is main-window-only: a detached pane mounts
-       this view inside the detached route's own `#main-content` (#743), so
-       carrying it here too would duplicate the id in that document. Only one
-       view is mounted at a time, so the id stays unique per document. -->
   <div class="log-wrap" id={detached ? undefined : 'main-content'} tabindex="-1">
-    <!-- The list is a scroll container, so a keyboard-only user has to be able
-         to reach it to scroll it (WCAG 2.1.1). `role="region"` + `tabindex="0"`
-         is the documented pattern for that; svelte's a11y rule only knows the
-         role is non-interactive and does not model "scrollable, therefore
-         focusable". `tests/browser/logviewer.spec.ts` drives focus onto this
-         element and scrolls it with PageUp/PageDown in Chromium and WebKit, so
-         the reachability is asserted rather than assumed. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="log-list" bind:this={logContainer} onscroll={handleScroll}
       tabindex="0" role="region" aria-label={t('logs.title')}>
-      {#if filteredLogs.length === 0}
+      {#if logs.length === 0 && seeding}
         <div class="empty-state">
-          <p>{t('logs.empty')}</p>
-          <p class="hint">{t('logs.emptyHint')}</p>
+          <div class="spinner" aria-hidden="true"></div>
+          <p>{t('logs.loading')}</p>
+        </div>
+      {:else if logs.length === 0 && seedError}
+        <div class="empty-state" role="alert">
+          <p>{seedError}</p>
+          <p class="hint">{t('logs.loadErrorHint')}</p>
+          <Button variant="outline" size="sm" onclick={() => void refreshLogs()}>{t('common.retry')}</Button>
+        </div>
+      {:else if filteredLogs.length === 0}
+        <div class="empty-state">
+          {#if logs.length === 0}
+            <p>{t('logs.empty')}</p>
+            <p class="hint">{t('logs.emptyHint')}</p>
+          {:else}
+            <p>{t('logs.noMatches')}</p>
+            <p class="hint">{t('logs.noMatchesHint')}</p>
+            <Button variant="outline" size="sm" onclick={() => { query = ''; selectFilter('All'); }}>
+              {t('logs.clearFilters')}
+            </Button>
+          {/if}
         </div>
       {:else}
         {#each visibleLogs as log (log.seq)}
@@ -543,7 +539,9 @@
               {log.timestamp}
             </span>
             <span class="level-badge {getLevelClass(log.level)}">{LEVEL_KEYS[log.level] ? t(LEVEL_KEYS[log.level]) : log.level}</span>
-            <span class="message">{log.message}</span>
+            <span class="message">
+              {#if log.module}<span class="module">{log.module}</span>{/if}{log.message}
+            </span>
           </div>
         {/each}
       {/if}
@@ -564,41 +562,43 @@
     padding: var(--sp-5);
     max-width: 980px;
     margin: 0 auto;
-    gap: var(--sp-4);
+    gap: var(--sp-3);
   }
 
-  /* #948: this row overflowed the pane at the shipped 600x750 default because
-     nothing was allowed to wrap and nothing could yield space. `flex-wrap`
-     breaks it; the explicit `row-gap` keeps the wrapped rows on the same rhythm
-     as the items' `column-gap`. Mirrors Diagnostics' toolbar. */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
     row-gap: var(--sp-2);
+    min-width: 0;
   }
   .count {
-    margin-right: auto;
     min-width: 0;
     font-size: var(--fs-xs);
     font-weight: 600;
     color: var(--fg-subtle);
     text-transform: uppercase;
     letter-spacing: 0.08em;
+    white-space: nowrap;
   }
-  .toolbar .btn-secondary {
-    width: auto;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
+  .match-count {
+    font-size: var(--fs-xs);
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1);
+    row-gap: var(--sp-1);
+    margin-left: auto;
+    min-width: 0;
   }
 
-  /* #948: the level strip is the one toolbar child that cannot shrink — six
-     buttons, wider than the pane at the 400px declared minimum. Without this
-     the whole toolbar overflows instead of wrapping, because the strip is
-     incompressible. Let it shrink and scroll its own overflow instead: the
-     contract #948 chose over a duplicate overflow menu. `inScrollableStrip`
-     exempts these buttons from the pane-edge assertions for the same reason. */
+  /* The level strip is incompressible; it scrolls its own overflow rather
+     than pushing the toolbar past the pane edge (#948). */
   .seg {
     display: inline-flex;
     min-width: 0;
@@ -618,6 +618,8 @@
     font-size: var(--fs-sm);
     border-radius: var(--r-sm);
     width: auto;
+    min-height: var(--ctl-h-sm);
+    cursor: pointer;
     transition: background-color var(--dur-fast) var(--ease-out),
                 color var(--dur-fast) var(--ease-out);
   }
@@ -627,6 +629,40 @@
     color: var(--fg);
     box-shadow: var(--shadow-1);
   }
+  .seg-btn:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
+  }
+
+  .search-field {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    flex: 1 1 180px;
+    min-width: 120px;
+    max-width: 280px;
+    padding: 0 var(--sp-2);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-input);
+    border-radius: var(--r-md);
+  }
+  .search-field:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .search-icon { display: inline-flex; color: var(--fg-subtle); flex-shrink: 0; }
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: var(--sp-2) 0;
+    font-size: var(--fs-sm);
+    color: var(--fg);
+  }
+  .search-input:focus { border: 0; background: transparent; box-shadow: none; }
+  .search-input::-webkit-search-cancel-button { display: none; }
+
   .log-wrap {
     position: relative;
     flex: 1;
@@ -636,17 +672,16 @@
   .log-list {
     flex: 1;
     overflow-y: auto;
-    /* #600: the anchoring below is the single source of truth. Chromium's
-     * own scroll anchoring (WebView2 on Windows) already compensates for
-     * rows evicted above the viewport, so leaving it on would apply the
-     * correction twice and shove the reader the other way. WebKit has no
-     * anchoring and ignores this. */
     overflow-anchor: none;
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     padding: var(--sp-2);
     font-family: var(--font-mono);
+  }
+  .log-list:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
   }
   .jump-latest {
     position: absolute;
@@ -657,7 +692,7 @@
     font-size: var(--fs-sm);
     background: var(--bg-elevated);
     color: var(--fg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-1);
     cursor: pointer;
@@ -665,11 +700,9 @@
   .snapshot-feedback {
     margin: 0;
     font-size: var(--fs-xs);
-    color: var(--fg-subtle);
+    color: var(--fg-muted);
   }
-  /* #961: `.empty-state` and its `p` / `.hint` modifiers are the shared
-     app.css primitive now. Only the placement stays local: the block fills
-     its scroll area, so it takes the full height too. */
+  .copy-hint { margin: 0; }
   .log-list .empty-state { height: 100%; }
 
   .log-entry {
@@ -687,18 +720,14 @@
     color: var(--fg-subtle);
     font-variant-numeric: tabular-nums;
     font-size: var(--fs-xs);
+    white-space: nowrap;
   }
-  /* #969: a non-today row carries its date in front of the time. Smaller and
-   * dimmer than the timestamp so the common (today) row keeps its visual
-   * weight — the criterion is distinguishability, not prominence. */
   .date {
     color: var(--fg-subtle);
     opacity: 0.7;
     font-size: var(--fs-xs);
     margin-right: var(--sp-2);
   }
-  /* #960: the badge size is its own token, so compact density shrinks the
-     glyph without touching the density type scale. */
   .level-badge {
     justify-self: start;
     padding: 2px 8px;
@@ -728,5 +757,9 @@
     color: var(--fg);
     word-break: break-all;
     line-height: 1.5;
+  }
+  .module {
+    color: var(--fg-subtle);
+    margin-right: var(--sp-1);
   }
 </style>

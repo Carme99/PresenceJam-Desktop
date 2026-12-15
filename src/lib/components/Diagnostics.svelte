@@ -6,44 +6,27 @@
   import { t } from '#lib/i18n';
   import type { DiagnosticsSnapshot } from '#lib/types';
   import { devLog } from '#lib/utils/dev';
+  import { Button, IconButton } from '#lib/ui';
 
   let { inShell = false }: { inShell?: boolean } = $props();
 
   /**
-   * Telemetry-free local diagnostics page (scope-3.3 candidate C5).
+   * Studio Diagnostics (V6-09).
    *
-   * Collects a support snapshot via the `get_diagnostics_snapshot`
-   * command — app/OS versions, sanitized config summary, token metadata
-   * only (expiry timestamps, presence flags; never token values),
-   * keychain presence flags, and the redacted tail of the on-disk log.
-   * "Copy diagnostics" puts the JSON on the clipboard and "Save to file"
-   * asks the backend to write it into the downloads folder, so the user
-   * can attach it to a GitHub issue.
-   * No network calls anywhere — matches SECURITY.md "No Telemetry".
+   * Four groups — Connections, Configuration, Sync, Logs — each with its own
+   * copy action, plus one copy-all. The snapshot still comes solely from
+   * `get_diagnostics_snapshot`, which redacts before returning; this view
+   * never assembles a credential-shaped string. The privacy block states
+   * exactly what leaves the machine and what never does.
    */
-
   let snapshot = $state<DiagnosticsSnapshot | null>(null);
   let loadError = $state('');
   let feedback = $state('');
-  /** Guard so a double click cannot start two saves (issue #598). */
   let saving = $state(false);
-  /**
-   * #537: Dismiss only hides the banner for this session. Unlike the
-   * #244 failed-install record — which `dismissFailedInstall` deletes,
-   * because the payload it describes is disposable — the quarantine is the
-   * user's only pointer to the settings they lost, so nothing on disk is
-   * touched and the snapshot fields stay truthful in "Copy diagnostics".
-   */
+  let refreshBusy = $state(false);
   let quarantineDismissed = $state(false);
-  let loading = $derived(snapshot === null && loadError === '');
+  let loading = $derived(snapshot === null && loadError === '' && !refreshBusy);
 
-  // #537: the config file was unreadable, so every value in the summary
-  // below is a factory default rather than the user's. Two independent
-  // facts drive this: `config_quarantined` (this process did the
-  // quarantine) and `config_quarantine_backup` (the `.bak` is still there,
-  // possibly from an earlier launch — the flag is per-process, so without
-  // the second the banner would vanish on the first restart, which is
-  // exactly when the user notices their settings are gone).
   const quarantineBackup = $derived(
     snapshot?.config.config_quarantine_backup ?? null
   );
@@ -71,24 +54,37 @@
     return JSON.stringify(snap, null, 2);
   }
 
-  async function copyDiagnostics() {
-    if (!snapshot) return;
+  async function copyText(text: string, success: string, failure: string) {
     try {
-      await navigator.clipboard.writeText(formatText(snapshot));
-      feedback = t('diagnostics.copied');
+      await navigator.clipboard.writeText(text);
+      feedback = success;
     } catch (e) {
       console.warn('[DIAGNOSTICS] clipboard write failed:', e);
-      feedback = t('diagnostics.copyFailed');
+      feedback = failure;
     }
   }
 
+  async function copyDiagnostics() {
+    if (!snapshot) return;
+    feedback = '';
+    await copyText(formatText(snapshot), t('diagnostics.copied'), t('diagnostics.copyFailed'));
+  }
+
   /**
-   * Issue #921: ask Rust to collect and save its own typed snapshot. The
-   * webview deliberately supplies neither JSON nor a destination, so a
-   * compromised component cannot turn this command into an arbitrary-content
-   * file-write primitive. The existing in-memory snapshot remains available
-   * for Copy diagnostics if the save fails.
+   * Copy one group. The JSON shape is stable and namespaced so a maintainer
+   * can paste a single section into an issue without the rest of the
+   * snapshot, while copy-all remains the full redacted artifact.
    */
+  async function copyGroup(group: string, data: unknown) {
+    feedback = '';
+    const text = JSON.stringify({ [group]: data }, null, 2);
+    await copyText(
+      text,
+      t('diagnostics.groupCopied', { group }),
+      t('diagnostics.groupCopyFailed', { group })
+    );
+  }
+
   async function saveToFile() {
     if (!snapshot || saving) return;
     saving = true;
@@ -103,14 +99,7 @@
       saving = false;
     }
   }
-  /**
-   * Issue #766: corrupt-key recovery affordance, next to the connections
-   * card that shows the stored key/secret presence. The two-step shape
-   * (arm, then confirm — never a single destructive click) names what is
-   * deleted and the re-sign-in that follows; `resetting` serialises the
-   * invoke, and after a success the snapshot is reloaded so the rows below
-   * read the emptied state instead of the stale one.
-   */
+
   let resetArmed = $state(false);
   let resetting = $state(false);
 
@@ -147,13 +136,6 @@
     return value === undefined || value === null ? t('diagnostics.unknown') : String(value);
   }
 
-  /**
-   * Issue #244: exit-time update installs happen after the event loop
-   * ends, so a failure cannot be shown in that session. It is recorded
-   * on disk and surfaced here (via the snapshot) on the next launch;
-   * Dismiss discards the record both on disk and in the snapshot, so
-   * "Copy diagnostics"/"Save to file" agree with the UI.
-   */
   async function dismissFailedInstall() {
     try {
       await invoke('clear_failed_update_install');
@@ -175,28 +157,51 @@
     }
   }
 
+  async function refreshSnapshot() {
+    if (refreshBusy) return;
+    refreshBusy = true;
+    feedback = '';
+    loadError = '';
+    try {
+      snapshot = await invoke<DiagnosticsSnapshot>('get_diagnostics_snapshot');
+    } catch (e) {
+      console.warn('[DIAGNOSTICS] get_diagnostics_snapshot failed:', e);
+      loadError = String(e);
+    } finally {
+      refreshBusy = false;
+    }
+  }
+
   onMount(() => {
     void loadSnapshot();
   });
-
 </script>
 
 <div class="diagnostics">
   <PageHeader title={t('diagnostics.title')} onBack={goBack} hideBack={inShell} showLogo={false} showThemeToggle={false} />
 
+  <!-- Sticky action header: the privacy hint and the two whole-snapshot
+       actions stay visible while a long snapshot scrolls underneath. -->
   <div class="toolbar">
-    <span class="hint">{t('diagnostics.localOnlyHint')}</span>
-    <button class="btn-secondary" onclick={copyDiagnostics} disabled={!snapshot}>{t('diagnostics.copy')}</button>
-    <button class="btn-secondary" onclick={saveToFile} disabled={!snapshot || saving}>{t('diagnostics.saveToFile')}</button>
+    <span class="hint toolbar-hint">{t('diagnostics.localOnlyHint')}</span>
+    <IconButton
+      icon="refresh"
+      label={t('diagnostics.refresh')}
+      size="sm"
+      variant="outline"
+      loading={refreshBusy}
+      onclick={() => void refreshSnapshot()}
+    />
+    <Button variant="outline" size="sm" icon="copy" onclick={() => void copyDiagnostics()} disabled={!snapshot}>
+      {t('diagnostics.copy')}
+    </Button>
+    <Button variant="outline" size="sm" onclick={() => void saveToFile()} disabled={!snapshot || saving} loading={saving}>
+      {t('diagnostics.saveToFile')}
+    </Button>
   </div>
 
-  <p class="feedback" role="status">{feedback}</p>
+  <p class="feedback" role="status" aria-live="polite">{feedback}</p>
 
-  <!-- #742: the skip link's target — the view body BELOW this view's header
-    bar, so activating the link bypasses the repeated Back/theme chrome rather
-    than landing on it. `tabindex="-1"` keeps it focusable programmatically
-    without adding a tab stop, and only one view mounts at a time so the id
-    stays unique per document. -->
   <div class="content" id="main-content" tabindex="-1">
     {#if loading}
       <div class="empty-state">
@@ -207,47 +212,77 @@
       <div class="empty-state" role="alert">
         <p>{t('diagnostics.collectFailed')}</p>
         <p class="hint">{loadError}</p>
-        <button class="btn-secondary" onclick={loadSnapshot}>{t('common.retry')}</button>
+        <Button variant="outline" size="sm" onclick={() => void loadSnapshot()}>{t('common.retry')}</Button>
       </div>
     {:else if snapshot}
       {#if quarantineNotice}
         <section class="quarantine" role="alert" aria-label={t('diagnostics.quarantineTitle')}>
-          <h2>{t('diagnostics.quarantineTitle')}</h2>
+          <div class="section-head">
+            <h2>{t('diagnostics.quarantineTitle')}</h2>
+          </div>
           <p>{quarantineBody}</p>
           <p>{quarantineBackupBody}</p>
           <p class="hint">{t('diagnostics.quarantineWhere')}</p>
-          <div class="quarantine-actions">
-            <button class="btn-secondary" onclick={() => (quarantineDismissed = true)}>{t('common.dismiss')}</button>
+          <div class="section-actions">
+            <Button variant="outline" size="sm" onclick={() => (quarantineDismissed = true)}>{t('common.dismiss')}</Button>
           </div>
         </section>
       {/if}
 
-      <section aria-label={t('diagnostics.versions')}>
-        <h2>{t('diagnostics.versions')}</h2>
+      <section class="group" aria-label={t('diagnostics.connections')}>
+        <div class="section-head">
+          <h2>{t('diagnostics.connections')}</h2>
+          <IconButton
+            icon="copy"
+            size="sm"
+            label={t('diagnostics.copyGroup', { group: t('diagnostics.connections') })}
+            title={t('diagnostics.copyGroup', { group: t('diagnostics.connections') })}
+            onclick={() => void copyGroup('connections', { tokens: snapshot?.tokens, keychain: snapshot?.keychain })}
+          />
+        </div>
+        <dl>
+          <dt>{t('diagnostics.spotifyConnected')}</dt><dd>{boolLabel(snapshot.tokens.spotify_connected)}</dd>
+          <dt>{t('diagnostics.spotifyTokenExpires')}</dt><dd>{snapshot.tokens.spotify_expires_at ?? '—'}{snapshot.tokens.spotify_expired ? t('diagnostics.expired') : ''}</dd>
+          <dt>{t('diagnostics.teamsConnected')}</dt><dd>{boolLabel(snapshot.tokens.teams_connected)}</dd>
+          <dt>{t('diagnostics.teamsTokenExpires')}</dt><dd>{snapshot.tokens.teams_expires_at ?? '—'}{snapshot.tokens.teams_expired ? t('diagnostics.expired') : ''}</dd>
+          <dt>{t('diagnostics.teamsRefreshTokenPresent')}</dt><dd>{boolLabel(snapshot.tokens.teams_refresh_token_present)}</dd>
+          <dt>{t('diagnostics.keychainSpotifySecret')}</dt><dd>{boolLabel(snapshot.keychain.spotify_client_secret_present)}</dd>
+          <dt>{t('diagnostics.keychainEncryptionKey')}</dt><dd>{boolLabel(snapshot.keychain.tokens_encryption_key_present)}</dd>
+        </dl>
+        <p class="hint">{t('diagnostics.tokensNeverIncluded')}</p>
+        {#if !resetArmed}
+          <div class="section-actions">
+            <Button variant="destructive" size="sm" onclick={armTokenReset}>{t('diagnostics.resetTokenStorage')}</Button>
+          </div>
+        {:else}
+          <div class="reset-confirm" role="alert">
+            <span class="hint">{t('diagnostics.resetTokenConfirm')}</span>
+            <div class="reset-actions">
+              <Button variant="destructive" size="sm" onclick={() => void confirmTokenReset()} disabled={resetting} loading={resetting}>{t('diagnostics.resetTokenStorage')}</Button>
+              <Button variant="outline" size="sm" onclick={cancelTokenReset} disabled={resetting}>{t('common.dismiss')}</Button>
+            </div>
+          </div>
+        {/if}
+      </section>
+
+      <section class="group" aria-label={t('diagnostics.configuration')}>
+        <div class="section-head">
+          <h2>{t('diagnostics.configuration')}</h2>
+          <IconButton
+            icon="copy"
+            size="sm"
+            label={t('diagnostics.copyGroup', { group: t('diagnostics.configuration') })}
+            title={t('diagnostics.copyGroup', { group: t('diagnostics.configuration') })}
+            onclick={() => void copyGroup('configuration', { app_version: snapshot?.app_version, tauri_version: snapshot?.tauri_version, os: snapshot?.os, config: snapshot?.config })}
+          />
+        </div>
+        <h3 class="subhead">{t('diagnostics.versions')}</h3>
         <dl>
           <dt>{t('diagnostics.app')}</dt><dd>{snapshot.app_version}</dd>
           <dt>{t('diagnostics.tauri')}</dt><dd>{snapshot.tauri_version}</dd>
           <dt>{t('diagnostics.os')}</dt><dd>{snapshot.os.platform} ({snapshot.os.arch}, {snapshot.os.family}); {t('diagnostics.osRelease')}: {metadataLabel(snapshot.os.os_version)}; {t('diagnostics.installFlavor')}: {metadataLabel(snapshot.os.install_flavor?.toLowerCase())}</dd>
         </dl>
-      </section>
-
-      {#if snapshot.failed_update_install}
-        {@const failedInstall = snapshot.failed_update_install}
-        <section class="failed-install" aria-label={t('diagnostics.failedInstallTitle')}>
-          <h2>{t('diagnostics.failedInstallTitle')}</h2>
-          <dl>
-            <dt>{t('diagnostics.failedInstallVersion')}</dt><dd>{failedInstall.version}</dd>
-            <dt>{t('diagnostics.failedInstallError')}</dt><dd class="mono">{failedInstall.error}</dd>
-            <dt>{t('diagnostics.failedInstallTimestamp')}</dt><dd>{failedInstall.timestamp}</dd>
-          </dl>
-          <div class="failed-install-actions">
-            <button class="btn-secondary" onclick={dismissFailedInstall}>{t('common.dismiss')}</button>
-          </div>
-        </section>
-      {/if}
-
-      <section aria-label={t('diagnostics.configuration')}>
-        <h2>{t('diagnostics.configuration')}</h2>
+        <h3 class="subhead">{t('diagnostics.settings')}</h3>
         <dl>
           <dt>{t('diagnostics.spotifyClientId')}</dt><dd class="mono">{snapshot.config.spotify_client_id || t('diagnostics.notSet')}</dd>
           <dt>{t('diagnostics.redirectUri')}</dt><dd class="mono">{snapshot.config.redirect_uri}</dd>
@@ -271,18 +306,34 @@
           <dt>{t('diagnostics.launchAtLogin')}</dt><dd>{boolLabel(snapshot.config.autostart)}</dd>
           <dt>{t('diagnostics.statusRules')}</dt><dd>{t('diagnostics.statusRulesValue', { quiet: snapshot.config.quiet_hours_enabled_count, quietTotal: snapshot.config.quiet_hours_count, rules: snapshot.config.track_rules_enabled_count, rulesTotal: snapshot.config.track_rules_count })}</dd>
         </dl>
+        {#if snapshot.failed_update_install}
+          {@const failedInstall = snapshot.failed_update_install}
+          <div class="failed-install" aria-label={t('diagnostics.failedInstallTitle')}>
+            <h3 class="subhead danger-text">{t('diagnostics.failedInstallTitle')}</h3>
+            <dl>
+              <dt>{t('diagnostics.failedInstallVersion')}</dt><dd>{failedInstall.version}</dd>
+              <dt>{t('diagnostics.failedInstallError')}</dt><dd class="mono">{failedInstall.error}</dd>
+              <dt>{t('diagnostics.failedInstallTimestamp')}</dt><dd>{failedInstall.timestamp}</dd>
+            </dl>
+            <div class="section-actions">
+              <Button variant="outline" size="sm" onclick={() => void dismissFailedInstall()}>{t('common.dismiss')}</Button>
+            </div>
+          </div>
+        {/if}
       </section>
 
-      <section aria-label={t('diagnostics.connections')}>
-        <h2>{t('diagnostics.connections')}</h2>
+      <section class="group" aria-label={t('diagnostics.sync')}>
+        <div class="section-head">
+          <h2>{t('diagnostics.sync')}</h2>
+          <IconButton
+            icon="copy"
+            size="sm"
+            label={t('diagnostics.copyGroup', { group: t('diagnostics.sync') })}
+            title={t('diagnostics.copyGroup', { group: t('diagnostics.sync') })}
+            onclick={() => void copyGroup('sync', snapshot?.sync_state)}
+          />
+        </div>
         <dl>
-          <dt>{t('diagnostics.spotifyConnected')}</dt><dd>{boolLabel(snapshot.tokens.spotify_connected)}</dd>
-          <dt>{t('diagnostics.spotifyTokenExpires')}</dt><dd>{snapshot.tokens.spotify_expires_at ?? '—'}{snapshot.tokens.spotify_expired ? t('diagnostics.expired') : ''}</dd>
-          <dt>{t('diagnostics.teamsConnected')}</dt><dd>{boolLabel(snapshot.tokens.teams_connected)}</dd>
-          <dt>{t('diagnostics.teamsTokenExpires')}</dt><dd>{snapshot.tokens.teams_expires_at ?? '—'}{snapshot.tokens.teams_expired ? t('diagnostics.expired') : ''}</dd>
-          <dt>{t('diagnostics.teamsRefreshTokenPresent')}</dt><dd>{boolLabel(snapshot.tokens.teams_refresh_token_present)}</dd>
-          <dt>{t('diagnostics.keychainSpotifySecret')}</dt><dd>{boolLabel(snapshot.keychain.spotify_client_secret_present)}</dd>
-          <dt>{t('diagnostics.keychainEncryptionKey')}</dt><dd>{boolLabel(snapshot.keychain.tokens_encryption_key_present)}</dd>
           <dt>{t('diagnostics.syncRunning')}</dt><dd>{boolLabel(snapshot.sync_state.is_syncing)}</dd>
           <dt>{t('diagnostics.syncSnoozed')}</dt><dd>{snapshot.sync_state.snoozed ? t('diagnostics.syncSnoozeMinutes', { minutes: Number(snapshot.sync_state.snooze_minutes_left ?? 0) }) : boolLabel(false)}</dd>
           <dt>{t('diagnostics.syncManualStatusBlocks')}</dt><dd>{boolLabel(snapshot.sync_state.manual_status_blocks)}</dd>
@@ -290,24 +341,19 @@
           <dt>{t('diagnostics.syncTransientFailures')}</dt><dd>{snapshot.sync_state.transient_failure_count}</dd>
           <dt>{t('diagnostics.syncNetworkFailures')}</dt><dd>{snapshot.sync_state.consecutive_network_failures}</dd>
         </dl>
-        <p class="hint">{t('diagnostics.tokensNeverIncluded')}</p>
-        {#if !resetArmed}
-          <div class="reset-actions">
-            <button class="btn-secondary" onclick={armTokenReset}>{t('diagnostics.resetTokenStorage')}</button>
-          </div>
-        {:else}
-          <div class="reset-confirm" role="alert">
-            <span class="hint">{t('diagnostics.resetTokenConfirm')}</span>
-            <div class="reset-actions">
-              <button class="btn-secondary" onclick={confirmTokenReset} disabled={resetting}>{t('diagnostics.resetTokenStorage')}</button>
-              <button class="btn-secondary" onclick={cancelTokenReset} disabled={resetting}>{t('common.dismiss')}</button>
-            </div>
-          </div>
-        {/if}
       </section>
 
-      <section aria-label={t('diagnostics.recentLogLines')}>
-        <h2>{t('diagnostics.recentLogLines')}</h2>
+      <section class="group" aria-label={t('diagnostics.recentLogLines')}>
+        <div class="section-head">
+          <h2>{t('diagnostics.recentLogLines')}</h2>
+          <IconButton
+            icon="copy"
+            size="sm"
+            label={t('diagnostics.copyGroup', { group: t('diagnostics.recentLogLines') })}
+            title={t('diagnostics.copyGroup', { group: t('diagnostics.recentLogLines') })}
+            onclick={() => void copyGroup('logs', { source: snapshot?.log_source_status, lines: snapshot?.recent_logs })}
+          />
+        </div>
         <p class="hint">{snapshot.log_source_status}</p>
         {#if snapshot.recent_logs.length === 0}
           <div class="empty-state small">
@@ -320,6 +366,14 @@
             {/each}
           </div>
         {/if}
+        <div class="privacy">
+          <div class="privacy-card">
+            <h3>{t('diagnostics.privacyTitle')}</h3>
+            <p>{t('diagnostics.privacyIncluded')}</p>
+            <p>{t('diagnostics.privacyExcluded')}</p>
+            <p>{t('diagnostics.privacyRedaction')}</p>
+          </div>
+        </div>
       </section>
     {/if}
   </div>
@@ -335,37 +389,23 @@
     padding: var(--sp-5);
     max-width: 980px;
     margin: 0 auto;
-    gap: var(--sp-4);
+    gap: var(--sp-3);
   }
 
-  /* #948: same wrap + overflow contract as the LogViewer toolbar — the
-     German/French hint and action labels are longer than the English ones,
-     so at the shipped 600x750 default this row overflowed the pane too.
-     `flex-wrap` breaks it and the explicit `row-gap` keeps the broken rows on
-     the same rhythm as the items' `column-gap`. */
   .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
     row-gap: var(--sp-2);
+    padding-bottom: var(--sp-2);
+    background: var(--bg-base);
+    border-bottom: 1px solid var(--border);
   }
-  .toolbar .btn-secondary {
-    width: auto;
-    flex-shrink: 0;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
-  }
-  /* #751: `.hint` is global now. Only its toolbar placement is local — the
-     hint is the flexible item in that flex row, so it absorbs the slack and
-     keeps the two action buttons on the right. #948 adds `min-width: 0` so it
-     yields space (and wraps its own text) before the buttons are pushed past
-     the pane edge. */
-  .toolbar .hint { margin-right: auto; min-width: 0; }
-  /* The load-error hint sits in the centred empty-state column, where the
-     auto margin is what pinned it left; the other hints are in block
-     containers, where it never had an effect. */
-  .empty-state .hint { margin-right: auto; }
+  .toolbar-hint { flex: 1 1 200px; min-width: 0; margin-right: auto; }
 
   .feedback {
     min-height: 1.2em;
@@ -380,20 +420,39 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);
+    padding-bottom: var(--sp-4);
   }
 
-  section {
+  .group,
+  .quarantine {
     background: var(--bg-surface);
     border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: var(--sp-3);
+    border-radius: var(--r-lg);
+    padding: var(--sp-4);
+    min-width: 0;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-2);
   }
   h2 {
-    margin: 0 0 var(--sp-2);
-    font-size: var(--fs-base);
-    font-weight: 700;
+    margin: 0;
+    font-size: var(--fs-md);
+    font-weight: 600;
     color: var(--fg);
   }
+  .subhead {
+    margin: var(--sp-3) 0 var(--sp-1);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-subtle);
+  }
+  .subhead:first-of-type { margin-top: 0; }
 
   dl {
     display: grid;
@@ -411,71 +470,34 @@
     font-size: var(--fs-sm);
     word-break: break-all;
   }
-  dd.mono {
-    font-family: var(--font-mono);
-  }
+  dd.mono { font-family: var(--font-mono); }
 
-  /* #537: a settings-loss warning, not an error — the app is fine, the
-     user's configured values are not. Amber reads as "needs attention"
-     without competing with the red failed-install card (#244). */
-  .quarantine {
-    border-color: var(--warning);
-  }
-  .quarantine h2 {
-    color: var(--warning);
-  }
+  .quarantine { border-color: var(--warning); }
+  .quarantine h2 { color: var(--warning); }
   .quarantine p {
     margin: 0 0 var(--sp-1);
     font-size: var(--fs-sm);
     color: var(--fg);
   }
-  .quarantine .hint {
-    margin-right: 0;
-  }
-  .quarantine-actions {
+  .section-actions {
     display: flex;
     justify-content: flex-end;
-    margin-top: var(--sp-2);
+    gap: var(--sp-2);
+    margin-top: var(--sp-3);
   }
-  .quarantine-actions .btn-secondary {
-    width: auto;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
-  }
+  .reset-confirm { margin-top: var(--sp-3); }
   .reset-actions {
     display: flex;
     justify-content: flex-end;
     gap: var(--sp-2);
     margin-top: var(--sp-2);
   }
-  .reset-actions .btn-secondary {
-    width: auto;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
-  }
-  .reset-confirm {
-    margin-top: var(--sp-2);
-  }
-  .reset-confirm .hint {
-    margin-right: 0;
-  }
-
   .failed-install {
-    border-color: var(--danger);
+    margin-top: var(--sp-4);
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--danger);
   }
-  .failed-install h2 {
-    color: var(--danger);
-  }
-  .failed-install-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: var(--sp-2);
-  }
-  .failed-install-actions .btn-secondary {
-    width: auto;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
-  }
+  .danger-text { color: var(--danger); }
 
   .log-list {
     background: var(--bg-elevated);
@@ -494,7 +516,21 @@
     word-break: break-all;
     line-height: 1.5;
   }
-  /* #961: `.empty-state` (and `.small` / `p` / `.hint`) is the shared app.css
-     primitive now. The load-error hint keeps its own placement — centred
-     column, left-pinned text — everything else comes from the primitive. */
+  .privacy { margin-top: var(--sp-3); }
+  /* Load-error hint placement: the centred empty-state column left-pins its
+     diagnostic text (same override the pre-V6 pane documented). */
+  .empty-state .hint { margin-right: auto; text-align: left; }
+  .privacy-card {
+    padding: var(--sp-3);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--info);
+    border-radius: var(--r-md);
+    background: var(--info-soft);
+  }
+  .privacy-card h3 {
+    margin: 0 0 var(--sp-1);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+  .privacy p { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); color: var(--fg-muted); }
 </style>

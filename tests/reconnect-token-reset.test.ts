@@ -104,7 +104,7 @@ describe('Reconnect corrupt-key reset (#766)', () => {
     let armButton: HTMLButtonElement | undefined;
     await waitFor(() => {
       armButton = [...container.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Reset local token storage'
+        (b) => b.textContent?.trim() === 'Reset local token storage'
       ) as HTMLButtonElement | undefined;
       expect(armButton).toBeTruthy();
     });
@@ -112,7 +112,7 @@ describe('Reconnect corrupt-key reset (#766)', () => {
     await waitFor(() => expect(container.textContent).toContain('tokens.json'));
     const confirm = [...container.querySelectorAll('.info-box button')].find(
       (b) =>
-        b.textContent === 'Reset local token storage' &&
+        b.textContent?.trim() === 'Reset local token storage' &&
         !(b as HTMLButtonElement).disabled
     );
     await fireEvent.click(confirm!);

@@ -6,6 +6,7 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { t } from '#lib/i18n';
+  import { Badge, Button, IconButton } from '#lib/ui';
   import { configHydrated, configStore, loadConfig } from '#lib/stores/config';
   // Issue #782: every updater payload below is generated from
   // `src-tauri/src/updater_bg.rs` by `#[ts(export)]` and re-exported from
@@ -113,6 +114,9 @@
   // stable-only JS path on a Beta install.
   let channelResolved = $state(false);
   const isBeta = $derived($configStore.updates.channel === 'beta');
+  const channelLabel = $derived(
+    isBeta ? t('update.channelBeta') : t('update.channelStable')
+  );
 
   // #977: the channel the banner's current candidate was resolved with.
   // `check_for_update` reads `config.updates.channel` from disk on every
@@ -241,6 +245,9 @@
     //    and never rejects (it falls back to the defaults and logs).
     if (get(configHydrated)) channelResolved = true;
     else loadConfig().finally(() => (channelResolved = true));
+    // Best-effort running version for the visible version pair; the banner
+    // still works version-agnostically if this fails.
+    getVersion().then((v) => (currentVersion = v)).catch(() => {});
     checkForUpdate();
     // #940: the tick goes through the `periodic` source so it steps over a
     // check that is still in flight instead of stacking another one.
@@ -518,11 +525,7 @@
   >
     <div class="update-info" role="status">
       <span class="update-title">{t('update.available', { version: update.version })}</span>
-      <!-- #737: only the discrete stage transitions live here — staged,
-           declined as stale, failed. The per-tick byte position is the
-           progressbar below, outside this live region, so the polite queue
-           is not rewritten on every emitted tick; the discrete rows stay
-           suppressed while a position is on screen. -->
+      <!-- #737: only discrete stage transitions live in the live region. -->
       {#if stagedVersion && !stageProgress}
         <span class="update-staged">
           {currentVersion
@@ -536,9 +539,6 @@
             : t('update.confirmQuitInstallUnknown', { staged: update.version })}
         </span>
       {:else if packageManaged}
-        <!-- #894: the apt/rpm line replaces the whole install-choice chain for
-             a package-manager install — there is nothing here to install,
-             confirm, skip or stage. -->
         <span class="update-package-note">
           {packageManaged.kind === 'deb'
             ? t('update.packageManagedDeb', { version: update.version })
@@ -553,10 +553,27 @@
       {:else if error && !stageProgress && !downloadProgress}
         <span class="update-error">{t('update.downloadFailed', { error })}</span>
       {/if}
+    </div>
+
+    <!-- Meta stays outside the live region: a version pair and channel are
+         stable facts, not announcements. -->
+    <div class="update-meta">
+      <Badge tone={isBeta ? 'warning' : 'neutral'}>{channelLabel}</Badge>
       {#if isBeta}
         <span class="update-beta">{t('update.betaOnQuitOnly')}</span>
       {/if}
+      {#if currentVersion}
+        <span class="update-versions">{t('update.versionPair', { current: currentVersion, next: update.version })}</span>
+      {/if}
     </div>
+
+    {#if update.notes}
+      <details class="update-details">
+        <summary>{t('update.releaseNotes')}</summary>
+        <p>{update.notes}</p>
+      </details>
+    {/if}
+
     {#if stageProgress}
       <span
         class="update-progress"
@@ -571,10 +588,6 @@
           : t('update.stagingProgress', { percent: stagePercent })}
       </span>
     {:else if downloadProgress}
-      <!-- #982: without a `Content-Length` there is no position to report, so
-           the row says so instead of holding a frozen "0%" for the whole
-           download — the rule `stagePercent` already follows for the
-           deferred path. -->
       <span
         class="update-progress"
         role="progressbar"
@@ -588,12 +601,7 @@
           : t('update.preparing')}
       </span>
     {/if}
-    <!-- #894: a package-manager install has no in-app update path. The
-         manifest offers the AppImage payload, which `install_deb` rejects as
-         `invalid updater binary format` (and which the AppImage fallback
-         cannot write under /usr), so the strip shows the package command and
-         the download link and hides both install buttons — offering either
-         would download the whole AppImage and then fail. -->
+
     {#if packageManaged}
       <div class="update-package">
         <a
@@ -614,85 +622,95 @@
     {:else}
       <div class="update-actions">
         {#if channelResolved && !isBeta}
-          <button
-            type="button"
-            class="btn-secondary btn-sm"
+          <Button
+            variant="outline"
+            size="sm"
+            class="update-action"
             onclick={downloadAndInstall}
             disabled={downloading || staging}
+            loading={downloading}
           >
             {downloading ? t('update.downloading') : t('update.downloadAndInstall')}
-          </button>
+          </Button>
         {/if}
         {#if staging || stagedVersion}
-          <button
-            type="button"
-            class="btn-quiet btn-sm"
+          <Button
+            variant="ghost"
+            size="sm"
+            class="update-action"
             onclick={cancelStage}
             disabled={cancelling || stageAborted}
           >
             {t('update.cancelStage')}
-          </button>
+          </Button>
         {:else if confirming}
-          <button
-            type="button"
-            class="btn-quiet btn-sm"
+          <Button
+            variant="ghost"
+            size="sm"
+            class="update-action"
             onclick={confirmQuitInstall}
             disabled={downloading}
           >
             {t('update.installOnQuit')}
-          </button>
-          <button
-            type="button"
-            class="btn-quiet btn-sm"
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="update-action"
             onclick={cancelQuitConfirm}
             disabled={downloading}
           >
             {t('common.dismiss')}
-          </button>
+          </Button>
         {:else if isStaleSkipped}
-          <button
-            type="button"
-            class="btn-quiet btn-sm"
+          <Button
+            variant="ghost"
+            size="sm"
+            class="update-action"
             onclick={installStaleAnyway}
             disabled={downloading}
           >
             {t('update.installAnyway')}
-          </button>
+          </Button>
         {:else}
-          <button
-            type="button"
-            class="btn-quiet btn-sm"
+          <Button
+            variant="ghost"
+            size="sm"
+            class="update-action"
             onclick={openQuitConfirm}
             disabled={downloading}
           >
             {t('update.installOnQuit')}
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
-    <button
-      type="button"
-      class="icon-btn dismiss-btn"
-      onclick={dismissPrompt}
-      aria-label={t('update.dismissAria')}
-      title={t('common.dismiss')}
-      disabled={downloading || staging || Boolean(stagedVersion)}
-    >
-      ×
-    </button>
+
+    <span class="dismiss-wrap">
+      <IconButton
+        icon="close"
+        size="sm"
+        label={t('update.dismissAria')}
+        title={t('common.dismiss')}
+        onclick={dismissPrompt}
+        disabled={downloading || staging || Boolean(stagedVersion)}
+      />
+    </span>
   </div>
 {/if}
 
 <style>
   .update-banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--sp-4);
+    gap: var(--sp-3);
+    row-gap: var(--sp-1);
     max-width: calc(100% - var(--sp-6));
     padding: var(--sp-2) var(--sp-3);
     background: var(--bg-elevated);
     border: 1px solid var(--accent);
-    border-radius: var(--r-md);
+    border-radius: var(--r-lg);
     box-shadow: var(--shadow-update-banner);
   }
   /* #951: the banner is docked, never floating over the top chrome. Centred
@@ -724,11 +742,39 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-1);
-    /* #950: the column owns the free space in the strip, and `min-width: 0`
-       is what lets the ellipsis rules below cut a long title instead of
-       letting it paint underneath the buttons. */
     flex: 1 1 auto;
     min-width: 0;
+  }
+  .update-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .update-versions {
+    font-size: var(--fs-xs);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .update-details {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: var(--fs-xs);
+    color: var(--fg-muted);
+  }
+  .update-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--fg-subtle);
+    min-height: 24px;
+  }
+  .update-details p {
+    margin: var(--sp-1) 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .update-title {
     font-size: var(--fs-sm);
@@ -802,9 +848,11 @@
     align-items: center;
     gap: var(--sp-2);
     row-gap: var(--sp-1);
-    /* #950: the group yields to the strip instead of pushing the flex line
-       past its border — its automatic minimum size keeps every button whole
-       and wraps them onto a second row when the window is too narrow. */
+  }
+  /* The banner sits over content, so its actions get the larger 44px target
+     required by the platform guidance; the dismiss control keeps 32px. */
+  .update-actions :global(.update-action) {
+    min-height: 44px;
   }
   /* #903: the banner's actions take their box from `.btn-sm` and their look
      from `.btn-secondary` / `.btn-quiet` in `app.css`. `.download-btn` and
@@ -819,10 +867,13 @@
   }
   /* #960: the dismiss target rides the small-control token, so it keeps a
      32px hit target in both densities. */
-  .dismiss-btn {
+  .dismiss-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .dismiss-wrap :global(.ui-icon-btn) {
     width: var(--ctl-h-sm);
     height: var(--ctl-h-sm);
-    font-size: var(--fs-lg);
-    line-height: 1;
   }
 </style>
