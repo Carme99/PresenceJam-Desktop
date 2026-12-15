@@ -44,6 +44,8 @@
 //!   - `listening_history` — `get_listening_history`,
 //!     `clear_listening_history`, `export_listening_history` (V6-11 opt-in
 //!     local listening-history store)
+//!   - `sources` — `get_source_health`, `test_status` (V6-07 PR 1:
+//!     read-only source-health probe and Test-my-status dry run)
 //!   - `lib.rs` (crate root) — `detach_pane`
 
 pub mod config;
@@ -55,6 +57,7 @@ pub mod playback;
 pub mod rules;
 pub mod shortcut_reason;
 pub mod shortcuts;
+pub mod sources;
 pub mod spotify_auth;
 pub mod status;
 pub mod sync;
@@ -121,7 +124,12 @@ pub fn require_main_window(window: &tauri::Window) -> Result<(), String> {
 /// `export_listening_history` (commands/listening_history.rs, V6-11: the
 /// opt-in local listening-history store is private user data; the History UI
 /// lands in the main window in V6-08, and clear/export are side-effecting, so
-/// all three take `window` and reject detached callers first).
+/// all three take `window` and reject detached callers first),
+/// `get_source_health`, `test_status` (commands/sources.rs, V6-07 PR 1: both
+/// read config/token presence and probe the local playback source; the
+/// onboarding/Test-my-status surface is main-window-only, and the token
+/// presence check makes them sensitive enough to reject detached callers
+/// first even though both are read-only).
 ///
 /// MAIN-ONLY BY CALLER LOCATION (no `window` param, so the guard cannot
 /// run; every `invoke()` call site lives in a main-window-only view):
@@ -248,6 +256,7 @@ mod tests {
             "status",
             "rules",
             "listening_history",
+            "sources",
         ] {
             let needle_pub = format!("pub mod {};", group);
             let needle_priv = format!("mod {};", group);
@@ -296,6 +305,7 @@ mod tests {
         check(include_str!("onboarding.rs"), "onboarding.rs");
         check(include_str!("misc.rs"), "misc.rs");
         check(include_str!("shortcuts.rs"), "shortcuts.rs");
+        check(include_str!("sources.rs"), "sources.rs");
     }
 
     /// Detached-window guard predicate (issue #241): only exactly `"main"`
@@ -665,8 +675,8 @@ mod tests {
         // pinned so a quiet add/remove cannot slip past review.
         assert_eq!(
             registered.len(),
-            57,
-            "generate_handler! must register exactly 57 commands -- if this \
+            59,
+            "generate_handler! must register exactly 59 commands -- if this \
              changed, update the matrix, the submodule map, and this count \
              together (issue #771)"
         );
