@@ -397,3 +397,35 @@ holes (#74, #580).
   `teams.episode_status_format` config key** — the constant *is* the template, and
   the Settings page renders a fixed hint saying so. Adding the key is the
   documented follow-up in the source comments.
+
+### Source health and Test my status (V6-07 PR 1)
+
+Two read-only backend commands support the local-first onboarding check:
+
+- **`get_source_health`** returns a `SourceHealthReport` with the current
+  platform, whether the OS media-session source is supported (SMTC on Windows,
+  MPRIS on Linux; **unsupported on macOS — never faked**), a bounded live
+  probe state (`Ready` / `NoSession` / `Unsupported` / `Error`, with a
+  short safe detail), Spotify's local configuration state (`Ready` /
+  `NotConfigured` / `Error`, reporting only client-id and token presence —
+  no network call and no token values), the configured `playback.source`,
+  and what `Auto` consults first on this platform (`smtc` / `mpris` /
+  `spotify`). The live probe runs the platform source on a dedicated thread
+  and waits at most 1.5 s, so a missing or wedged D-Bus/SMTC session cannot
+  hang the command or the test suite.
+- **`test_status`** is a dry run of the status pipeline. It reads now-playing
+  through the configured source (honouring Auto/Spotify/System and the
+  existing Auto fallback order), renders the exact Teams status string
+  through `format_status_with_context` + rule replacement + the profanity
+  filter (locale and extra lexicon included), and reports `ok`,
+  `status_text`, `source_id` (`spotify` / `smtc` / `mpris` or null),
+  `track`, `teams_ready`, a `code` (`ok` / `no_track` /
+  `source_unavailable` / `teams_not_connected` / `error`) and a safe
+  `message`. It never posts to Teams, never writes presence/history/poll
+  state, never mutates config or tokens, and never calls the write path or
+  playback-control endpoints.
+
+Both commands are main-window-guarded and offload their blocking probes via
+`spawn_blocking`. Source probe seams (`probe_with_source`, `AutoSource` with
+injected sources) let the unit tests cover every state deterministically
+without real D-Bus, SMTC or network IO.

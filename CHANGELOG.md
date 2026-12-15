@@ -13,6 +13,15 @@ renamed to the released version and a fresh empty one is opened on top (see
 
 ### Added
 
+- **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
+  `get_source_health` (platform OS media-session support with a bounded live
+  SMTC/MPRIS probe, local-only Spotify configuration state, configured
+  `playback.source`, and what `Auto` consults first) and `test_status` (a
+  read-only dry run that reads the configured source, renders the exact Teams
+  status via the formatter/profanity pipeline and reports whether Teams
+  credentials are present). Neither command writes to Teams, mutates state or
+  config, or calls playback controls; exported ts-rs types are ready for the
+  onboarding UI in PR 2.
 - **Opt-in local listening history (V6-11).** Adds `history.enabled` (default **off**),
   `history.retention_days` (default 365, clamped 7–3650; 0 disables time pruning) and
   `history.max_entries` (default 50,000, clamped 100–500,000), backed by a bounded

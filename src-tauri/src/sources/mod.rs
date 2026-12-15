@@ -280,8 +280,216 @@ fn build_system_source() -> Option<Box<dyn PlaybackSource>> {
     None
 }
 
+/// Stable name of the running platform for the source-health report.
+pub fn platform_name() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "linux"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        "other"
+    }
+}
+
+/// Whether this platform has an OS media-session playback source
+/// (SMTC on Windows, MPRIS on Linux). macOS has no public API for
+/// another app's now-playing, so it truthfully reports unsupported.
+pub fn system_source_supported() -> bool {
+    cfg!(any(target_os = "windows", target_os = "linux"))
+}
+
+/// Diagnostic id of the OS source this platform would use, or `None`
+/// when the platform has no supported one.
+pub fn system_source_id() -> Option<PlaybackSourceId> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(PlaybackSourceId::Smtc)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(PlaybackSourceId::Mpris)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Which source `Auto` consults first on this platform: the OS source
+/// when supported, otherwise Spotify (the documented macOS terminal
+/// source).
+pub fn auto_consults_first() -> PlaybackSourceId {
+    system_source_id().unwrap_or(PlaybackSourceId::Spotify)
+}
+
+/// Result state of a read-only source probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemProbeState {
+    Ready,
+    NoSession,
+    Unsupported,
+    Error,
+}
+
+/// Outcome of probing one source without mutating app/poll state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemProbeOutcome {
+    pub state: SystemProbeState,
+    pub detail: Option<String>,
+}
+
+/// Timeout for the live OS media-session probe. The poll itself runs on
+/// a dedicated thread and the caller waits at most this long, so a
+/// wedged D-Bus/SMTC call cannot hang the command or the test suite.
+pub const SYSTEM_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Keep probe details safe and bounded: no huge raw error dumps, no
+/// control characters that could break a log line or JSON surface.
+pub fn safe_probe_detail(detail: &str) -> String {
+    const MAX_CHARS: usize = 160;
+    let mut out = String::new();
+    for ch in detail.chars() {
+        if out.chars().count() >= MAX_CHARS {
+            out.push('…');
+            break;
+        }
+        if ch.is_control() || ch.is_whitespace() {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim().to_string();
+    if trimmed.chars().count() > MAX_CHARS {
+        let mut cut: String = trimmed.chars().take(MAX_CHARS).collect();
+        cut.push('…');
+        cut
+    } else {
+        trimmed
+    }
+}
+
+/// Probe the platform OS media-session source with one bounded,
+/// read-only poll. On an unsupported platform (macOS) this reports
+/// `Unsupported` without attempting any read — never faked.
+pub fn probe_system_source() -> SystemProbeOutcome {
+    probe_optional_system_source(build_system_source(), SYSTEM_PROBE_TIMEOUT)
+}
+
+/// Seam behind [`probe_system_source`]: `None` is the unsupported-platform
+/// answer (macOS), `Some(source)` gets one bounded poll.
+pub(crate) fn probe_optional_system_source(
+    source: Option<Box<dyn PlaybackSource>>,
+    timeout: std::time::Duration,
+) -> SystemProbeOutcome {
+    match source {
+        None => SystemProbeOutcome {
+            state: SystemProbeState::Unsupported,
+            detail: Some("OS media-session source is not available on this platform".into()),
+        },
+        Some(source) => probe_with_source(source, timeout),
+    }
+}
+
+/// Probe an already-constructed source with a bounded wait. Kept as a
+/// seam so unit tests can drive every state with a fake source and no
+/// real D-Bus/SMTC/network.
+pub(crate) fn probe_with_source(
+    mut source: Box<dyn PlaybackSource>,
+    timeout: std::time::Duration,
+) -> SystemProbeOutcome {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("source-probe".to_string())
+        .spawn(move || {
+            let outcome =
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.poll())) {
+                    Ok(Ok(Some(_))) => SystemProbeOutcome {
+                        state: SystemProbeState::Ready,
+                        detail: None,
+                    },
+                    Ok(Ok(None)) => SystemProbeOutcome {
+                        state: SystemProbeState::NoSession,
+                        detail: Some("no active media session".to_string()),
+                    },
+                    Ok(Err(err)) => SystemProbeOutcome {
+                        state: SystemProbeState::Error,
+                        detail: Some(safe_probe_detail(&err.to_string())),
+                    },
+                    Err(_) => SystemProbeOutcome {
+                        state: SystemProbeState::Error,
+                        detail: Some("source probe panicked".to_string()),
+                    },
+                };
+            let _ = tx.send(outcome);
+        });
+    if spawned.is_err() {
+        return SystemProbeOutcome {
+            state: SystemProbeState::Error,
+            detail: Some("could not start source probe thread".to_string()),
+        };
+    }
+    match rx.recv_timeout(timeout) {
+        Ok(outcome) => outcome,
+        Err(_) => SystemProbeOutcome {
+            state: SystemProbeState::Error,
+            detail: Some(format!(
+                "source probe timed out after {} ms",
+                timeout.as_millis()
+            )),
+        },
+    }
+}
+
+/// Poll `source` once and report which concrete source produced a
+/// track. `None` when nothing was playing or the read errored. For
+/// `AutoSource` the answered id comes from its last-poll record; every
+/// other source reports its stable id.
+pub fn poll_with_answered_id(
+    source: &mut dyn PlaybackSource,
+) -> (
+    Result<Option<NowPlaying>, SourceError>,
+    Option<PlaybackSourceId>,
+) {
+    let result = source.poll();
+    let answered = match &result {
+        Ok(Some(_)) => {
+            if let Some(auto) = source.as_any_mut().downcast_ref::<AutoSource>() {
+                auto.last_answered_id()
+            } else {
+                Some(source.id())
+            }
+        }
+        _ => None,
+    };
+    (result, answered)
+}
+
+/// Push a Spotify access token into whichever source kind embeds a
+/// Spotify source. System sources ignore it. Used by the dry-run
+/// command; the live poll loop has the same downcast shape in
+/// `polling/iteration.rs`.
+pub fn set_spotify_access_token(source: &mut dyn PlaybackSource, token: Option<String>) {
+    if let Some(spotify_src) = source.as_any_mut().downcast_mut::<spotify::SpotifySource>() {
+        spotify_src.set_access_token(token);
+    } else if let Some(auto_src) = source.as_any_mut().downcast_mut::<AutoSource>() {
+        auto_src.set_spotify_access_token(token);
+    }
+}
+
 /// `AutoSource` — the `Auto` mode wrapper. Holds the OS source (when
-/// the platform has one) and a `SpotifySource`, prefers the OS source
+/// the platform has one) and a Spotify source, prefers the OS source
 /// per the documented runtime fallback rules.
 ///
 /// The trait object carries both inner sources so the poll loop can
@@ -289,7 +497,12 @@ fn build_system_source() -> Option<Box<dyn PlaybackSource>> {
 /// push the latest access token into it before each poll.
 pub struct AutoSource {
     system: Option<Box<dyn PlaybackSource>>,
-    spotify: Box<spotify::SpotifySource>,
+    spotify: Box<dyn PlaybackSource>,
+    /// Which inner source answered the most recent poll with a track.
+    /// `None` after "no track" or an error. Drives the read-only
+    /// Test-my-status `source_id`; `id()` stays the documented Spotify
+    /// diagnostic id.
+    last_answered_id: Option<PlaybackSourceId>,
 }
 
 impl AutoSource {
@@ -297,6 +510,21 @@ impl AutoSource {
         Self {
             system: build_system_source(),
             spotify: Box::new(spotify::SpotifySource::new()),
+            last_answered_id: None,
+        }
+    }
+
+    /// Test seam: construct an `AutoSource` from injected sources so
+    /// the Auto fallback order can be driven deterministically.
+    #[cfg(test)]
+    pub(crate) fn with_sources(
+        system: Option<Box<dyn PlaybackSource>>,
+        spotify: Box<dyn PlaybackSource>,
+    ) -> Self {
+        Self {
+            system,
+            spotify,
+            last_answered_id: None,
         }
     }
 
@@ -304,7 +532,18 @@ impl AutoSource {
     /// source. The poll loop calls this before every iteration; system
     /// sources do not need it.
     pub fn set_spotify_access_token(&mut self, token: Option<String>) {
-        self.spotify.set_access_token(token);
+        if let Some(spotify_src) = self
+            .spotify
+            .as_any_mut()
+            .downcast_mut::<spotify::SpotifySource>()
+        {
+            spotify_src.set_access_token(token);
+        }
+    }
+
+    /// Which inner source answered the most recent poll with a track.
+    pub fn last_answered_id(&self) -> Option<PlaybackSourceId> {
+        self.last_answered_id
     }
 }
 
@@ -321,9 +560,13 @@ impl PlaybackSource for AutoSource {
         // OS reports. `Ok(None)` ("no session") and any error fall
         // through to the Spotify source, which has its own auth and
         // error surface.
+        self.last_answered_id = None;
         if let Some(system) = self.system.as_mut() {
             match system.poll() {
-                Ok(Some(np)) => return Ok(Some(np)),
+                Ok(Some(np)) => {
+                    self.last_answered_id = Some(system.id());
+                    return Ok(Some(np));
+                }
                 Ok(None) => {
                     log::debug!(
                         "[SOURCES] AutoSource: system returned no track, falling back to Spotify"
@@ -337,7 +580,11 @@ impl PlaybackSource for AutoSource {
                 }
             }
         }
-        self.spotify.poll()
+        let result = self.spotify.poll();
+        if matches!(result, Ok(Some(_))) {
+            self.last_answered_id = Some(self.spotify.id());
+        }
+        result
     }
 
     fn capabilities(&self) -> SourceCaps {
@@ -375,6 +622,7 @@ impl PlaybackSource for AutoSource {
             system.invalidate();
         }
         self.spotify.invalidate();
+        self.last_answered_id = None;
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
