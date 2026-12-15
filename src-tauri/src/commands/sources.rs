@@ -595,6 +595,13 @@ mod tests {
     use crate::state::AppState;
     use std::time::{Duration, Instant};
 
+    /// Serialises the two tests that touch the process-global
+    /// `SYSTEM_PROBE_IN_FLIGHT` flag: the single-flight test holds it while a
+    /// slow worker outlives its timeout, and the live-probe test needs it free
+    /// (on macOS a concurrent call would see "already in progress" instead of
+    /// the expected Unsupported).
+    static PROBE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn np(title: &str, artist: &str) -> NowPlaying {
         NowPlaying {
             title: title.to_string(),
@@ -757,6 +764,7 @@ mod tests {
 
     #[test]
     fn live_system_probe_returns_a_valid_bounded_report() {
+        let _probe_guard = PROBE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let started = Instant::now();
         let outcome = sources::probe_system_source();
         assert!(
@@ -1071,14 +1079,22 @@ mod tests {
         );
         assert!(result.ok);
         assert_eq!(result.code, TestStatusCode::Paused);
-        assert_eq!(
-            result.status_text,
-            crate::polling::status_text::paused_status_placeholder(&Some(Arc::new(
-                AppConfig::default()
-            )))
-        );
+        // Default paused text, literal — a regression in the placeholder
+        // helper itself fails this assertion.
+        assert_eq!(result.status_text, "🎵 Paused");
         assert!(!result.suppressed);
         assert!(result.teams_ready);
+
+        // A custom paused text renders through the same helper.
+        let mut named_cfg = AppConfig::default();
+        named_cfg.teams.paused_status_format = "BRB".to_string();
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(paused_np())));
+        let result = test_status_with_builder(Some(Arc::new(named_cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert_eq!(result.code, TestStatusCode::Paused);
+        assert_eq!(result.status_text, "🎵 BRB");
 
         // clear_on_pause off: nothing would be posted while paused.
         let mut cfg = AppConfig::default();
@@ -1129,6 +1145,7 @@ mod tests {
 
     #[test]
     fn probe_system_source_is_single_flight_and_releases_its_flag() {
+        let _probe_guard = PROBE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         struct BlockingSource {
             delay: Duration,
         }
@@ -1228,6 +1245,23 @@ mod tests {
             Some(Box::new(source))
         });
         assert_eq!(after.state, SystemProbeState::Ready);
+
+        // A panicking builder also releases the flag (its panic is caught).
+        let builder_panic = sources::probe_system_source_with(
+            || -> Option<Box<dyn PlaybackSource>> { panic!("builder exploded") },
+            Duration::from_millis(50),
+        );
+        assert_eq!(builder_panic.state, SystemProbeState::Error);
+        assert_eq!(
+            builder_panic.detail.as_deref(),
+            Some("source probe builder panicked")
+        );
+        let after_panic = probe_when_free(|| {
+            let source = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+            source.push(Ok(Some(np("Song", "Artist"))));
+            Some(Box::new(source))
+        });
+        assert_eq!(after_panic.state, SystemProbeState::Ready);
     }
 
     #[test]

@@ -418,7 +418,17 @@ where
             detail: Some("a system source probe is already in progress".to_string()),
         };
     }
-    match build() {
+    let built = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(build)) {
+        Ok(built) => built,
+        Err(_) => {
+            SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
+            return SystemProbeOutcome {
+                state: SystemProbeState::Error,
+                detail: Some("source probe builder panicked".to_string()),
+            };
+        }
+    };
+    match built {
         None => {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
             SystemProbeOutcome {
