@@ -4,7 +4,7 @@ Get PresenceJam running on your machine.
 
 ## Prerequisites
 
-- **Windows 10/11** (64-bit), **macOS** (Apple Silicon), or **Linux** (64-bit, glibc) — the full matrix, including what is *not* supported, is in [`docs/PLATFORMS.md`](./docs/PLATFORMS.md)
+- **Windows 10/11** (64-bit) or **Linux** (64-bit, glibc) — the full matrix, including what is *not* supported (macOS is **not** shipped in V6), is in [`docs/PLATFORMS.md`](./docs/PLATFORMS.md)
 - On **Linux**, a running Secret Service keyring daemon is required — see
   **Linux: System Keyring Required** below
 - A **Spotify Premium** account (required for the Web API)
@@ -19,9 +19,10 @@ Download the latest release from the [GitHub Releases page](https://github.com/C
 |----|------|-------|
 | Windows | see [Releases page](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) | Run the installer, follow the prompts |
 | Linux | `PresenceJam-linux-amd64.deb` / `.AppImage` | Install the `.deb` with `sudo apt install ./PresenceJam-linux-amd64.deb`, or run the `.AppImage` directly; requires a running keyring daemon (see **Linux: System Keyring Required** below) |
-| macOS | see [Releases page](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) | Drag PresenceJam to Applications |
 | Windows (winget) | `winget install PresenceJam.PresenceJam` | Windows 10/11 package-manager install |
-| macOS (Homebrew) | `brew install carme99/tap/presence-jam` | Apple Silicon only — the formula refuses an Intel install |
+
+**macOS is not shipped in V6:** no `.dmg` and no Homebrew cask are published —
+see [docs/PLATFORMS.md](./docs/PLATFORMS.md#macos--not-shipped-in-v6).
 
 #### AppImage launcher entry (Linux, optional)
 
@@ -52,7 +53,7 @@ installing a package, so the "no install required" description still holds.
 **Launch at Login does not need this** — the autostart plugin writes its own
 `~/.config/autostart/PresenceJam.desktop` pointing at the AppImage.
 
-Windows and macOS filenames carry the version (`PresenceJam-<version>.msi`, `PresenceJam-<version>.app.tar.gz`); the Linux artifacts do not (`PresenceJam-linux-amd64.deb` / `.AppImage`). See the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) for the current values.
+Windows filenames carry the version (`PresenceJam-<version>.msi`, `PresenceJam-<version>-setup.exe`); the Linux artifacts do not (`PresenceJam-linux-amd64.deb` / `.AppImage`). See the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) for the current values.
 
 The installer will create:
 - The app in your Applications/start menu

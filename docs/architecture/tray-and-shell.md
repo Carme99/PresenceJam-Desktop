@@ -126,7 +126,6 @@ followed by the stable URL, so a missing or non-newer beta manifest falls throug
 to stable. The manifest is hand-assembled by `release.yml` and maps each platform
 to its signed updater artifact on the GitHub Release:
 
-- `darwin-aarch64` → `PresenceJam-<tag>.app.tar.gz` (+ `.sig`)
 - `windows-x86_64` → `PresenceJam-<tag>-setup.exe` (+ `.sig`); the `.msi` is
   also published for managed installations (+ `.msi.sig`)
 - `linux-x86_64` → `PresenceJam-linux-amd64.AppImage` (+ `.AppImage.sig`); the
@@ -166,8 +165,8 @@ endpoint, signature mismatch) is silent — never blocks the UI.
   graceful-shutdown — `request_graceful_shutdown` emits `app-shutdown`, waits up to an 8 s
   drain acknowledgement, then exits unconditionally — and `app_exit` funnels into
   `AppHandle::exit`), the staged update is applied during exit. The
-  Windows installer relaunches automatically; macOS/Linux pick up the replaced
-  bundle/AppImage on next launch.
+  Windows installer relaunches automatically; Linux picks up the replaced
+  AppImage on next launch.
 
 - *Progress + cancel (4.6):* staging is no longer a black box. The download
   streams throttled `update-stage-progress` events carrying
@@ -203,10 +202,12 @@ endpoint, signature mismatch) is silent — never blocks the UI.
   than creating untracked cancellation state.
 
 Payload signing is independent of OS code signing: the updater works on
-unsigned builds, and the macOS unsigned/Gatekeeper story (README
-"macOS first-run note") applies to updated `.app` builds too. The release
-matrix builds **aarch64 macOS only** — Intel Macs never receive updates
-(known gap, see [`docs/archive/3.0-release-research.md`](../archive/3.0-release-research.md)).
+unsigned builds, so an unsigned Windows `setup.exe` updates itself through a
+minisign-verified payload. The release matrix is **Windows + Linux only** since
+V6: macOS was dropped (no `.dmg`, no `darwin-*` manifest key, no Homebrew
+channel — see [`docs/PLATFORMS.md`](../PLATFORMS.md#macos--not-shipped-in-v6)),
+so this page's macOS references describe dormant `cfg`-gated code, not a
+supported target.
 
 ## System Tray (v4.6)
 

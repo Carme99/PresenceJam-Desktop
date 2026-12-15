@@ -85,6 +85,16 @@ renamed to the released version and a fresh empty one is opened on top (see
   that disagree would bounce a Teams-only install straight back into the wizard,
   so a test walks every (source, platform, session) combination and asserts they
   agree.
+- **macOS removed from the V6 release matrix.** V6 ships **Windows and Linux
+  only**: `release.yml` no longer builds a `macos-latest` leg or publishes a
+  `.dmg`/`.app.tar.gz`, `latest.json` drops the `darwin-aarch64` key, the
+  Homebrew tap job and cask template are gone, the `packaging/launchd` unit is
+  retired, and `ci.yml`'s cross-platform job keeps only its Windows `cargo
+  check` leg. A usable macOS build needs paid Apple Developer signing and
+  notarisation, which is out of scope (#90). The `cfg`-gated macOS Rust modules
+  (`menu.rs`, `macos_deeplink.rs`, the dock badge) stay dormant: they cost
+  Windows/Linux nothing and keep the tree compilable if macOS is ever
+  reinstated, but macOS is unsupported and receives no builds or updates.
 - **Studio Settings Rules, Appearance and Advanced (V6-06).** Rules are rebuilt as compact RuleCard summaries with a focus-trapped editor Sheet for quiet hours and track rules (preserving every field, working-hours import, rule tester, undoable removal and validation), Appearance keeps the theme/density/language controls and follow-system language in Studio rows, and Advanced groups Polling, Notifications, Logging, Backup, Shortcuts and Updates with Logs/Diagnostics links and a confirmed Restore defaults action.
 - **Studio Settings shell + Connections/Presence (V6-05).** Settings is now a keyboard-accessible five-section shell (Connections, Presence, Rules, Appearance, Advanced) with one active panel, preserved unsaved drafts across section switches, and the existing Save/Save-and-leave/Discard/Stay/Revert semantics. Connections rebuilds Teams (required) and Spotify (optional) as Studio cards with live connection state, scope warnings and reconnect/manage flows. Presence rebuilds the status-format editor around an exact, live Teams status preview, one-line presence switches, presence profiles, and Windows-only presentation/idle rows disabled with a visible reason off Windows.
 - **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**

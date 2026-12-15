@@ -89,10 +89,6 @@ attributes `service=presencejam` and
 the wrong service and matched nothing:
 
 ```bash
-# macOS — the token is in the login keychain
-security find-generic-password -s presencejam \
-  -a 'serve_token:com.presencejam.app' -w
-
 # Linux (Secret Service), via secret-tool
 secret-tool lookup service presencejam \
   username 'serve_token:com.presencejam.app'
@@ -123,18 +119,21 @@ deep-link registration, no single-instance lock.
 The supervisor (`src-tauri/src/polling/daemon.rs`) installs SIGTERM/SIGINT
 handlers on Unix, starts the poller, and blocks on either a stop signal or a
 self-exiting poller. **SIGTERM produces exit 0** — this is the contract
-systemd's `ExecStop=` and launchd's `Stop` signal depend on.
+systemd's `ExecStop=` depends on.
 
 A locked or missing keychain at boot retries with exponential backoff
 (`token_io::read_or_create_serve_token_with_backoff`, 6 attempts, 1–30 s)
 rather than exiting 1, so a desktop session that has not unlocked the
 keychain yet does not kill the service on first start.
 
-### The three packaging units
+### The packaging units
 
-Three units ship in [`packaging/`](../packaging/). All three assume the
-binary is installed at `/usr/local/bin/presencejam`; adjust `ExecStart` /
-`ProgramArguments` to your layout.
+Two units ship in [`packaging/`](../packaging/): systemd (Linux) and Task
+Scheduler (Windows). Both assume the binary is installed at
+`/usr/local/bin/presencejam`; adjust `ExecStart` / `ProgramArguments` to your
+layout. The macOS launchd unit was **retired with the V6 release matrix**
+(macOS is no longer a shipped target — see
+[PLATFORMS.md](./PLATFORMS.md#macos--not-shipped-in-v6)).
 
 #### systemd — `packaging/systemd/presencejam.service`
 
@@ -157,30 +156,6 @@ supervising. The unit also ships hardening: `NoNewPrivileges`,
 Adjust `User=` / `Group=`. The default assumes a `presencejam` service user
 created at install time.
 
-#### launchd — `packaging/launchd/com.presencejam.daemon.plist`
-
-```xml
-<key>ProgramArguments</key>
-<array>
-    <string>/usr/local/bin/presencejam</string>
-    <string>--daemon</string>
-</array>
-<key>RunAtLoad</key><true/>
-<key>KeepAlive</key>
-<dict>
-    <key>SuccessfulExit</key><false/>
-    <key>Crashed</key><true/>
-</dict>
-<key>ThrottleInterval</key><integer>10</integer>
-```
-
-`KeepAlive.SuccessfulExit=false` means launchd restarts only on a non-zero
-exit — a clean SIGTERM stop does not loop, a panic or keychain boot failure
-does. Install as a per-user LaunchAgent
-(`~/Library/LaunchAgents/com.presencejam.daemon.plist`) so the keychain is
-reachable; the system-wide `/Library/LaunchDaemons` path needs a
-`UserName`/`GroupName` plus a keychain ACL grant.
-
 #### Windows Task Scheduler — `packaging/windows/presencejam-task.xml`
 
 `RunAtLogon` with a `PT30S` delay and `HighestAvailable`, so the daemon
@@ -191,13 +166,11 @@ starts after login settles. Import with `schtasks /Create /XML`.
 Every mode writes to the same `tauri-plugin-log` file the GUI uses:
 
 - Windows — `%LOCALAPPDATA%\com.presencejam.app\logs\PresenceJam.log`
-- macOS — `~/Library/Logs/com.presencejam.app/PresenceJam.log`
 - Linux — `~/.local/share/com.presencejam.app/logs/PresenceJam.log`
 
 The systemd unit also redirects stdout/stderr to
-`/var/log/presencejam/daemon.log` (`StandardOutput=append:`), and the
-launchd plist to `/usr/local/var/log/presencejam/`. Both are additive to the
-plugin's own file.
+`/var/log/presencejam/daemon.log` (`StandardOutput=append:`), which is additive
+to the plugin's own file.
 
 ---
 
@@ -240,28 +213,13 @@ A CLI-only machine therefore cannot accidentally upgrade a plaintext
 > The repository is `github.com/Carme99/PresenceJam-Desktop`. The lowercase
 > `presencejam` org is not this project.
 
-### launchd — `packaging/launchd/com.presencejam.daemon.plist`
+### macOS (launchd) — retired
 
-```bash
-cp packaging/launchd/com.presencejam.daemon.plist \
-   ~/Library/LaunchAgents/com.presencejam.daemon.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.presencejam.daemon.plist
-```
-
-Per-user agents are the practical choice on macOS: the daemon must run in the
-user's GUI session to reach the Keychain. A system-wide `LaunchDaemon` needs a
-different `UserName`/`GroupName` and an explicit keychain ACL grant — see
-[`../SETUP.md`](../SETUP.md).
-
-`KeepAlive` is a dict with `SuccessfulExit=false` and `Crashed=true`, which is
-the correct policy for this contract: a clean `SIGTERM` → exit 0 does **not**
-trigger a restart, while a panic or keychain boot failure does. The
-surrounding comment describes the key as "`SuccessfulExit` (true)", which is
-the inverse of the value beneath it — the value is right, the comment reads
-backwards.
-
-Update `StandardOutPath` / `StandardErrorPath`; the defaults point into
-`/usr/local/var/log/`, which most macOS installs will not have.
+The launchd plist (`packaging/launchd/com.presencejam.daemon.plist`) was
+removed with the macOS release target in V6: there is no shipped macOS build
+for a LaunchAgent to supervise, so no install instructions are kept here. The
+`--daemon` contract it relied on (SIGTERM → exit 0) is unchanged and is still
+what the Linux systemd unit's `ExecStop=` uses.
 
 ### Windows — `packaging/windows/presencejam-task.xml`
 
@@ -300,7 +258,6 @@ well as whatever the supervisor captures.
 | Platform | Log file |
 | --- | --- |
 | Linux | `~/.local/share/com.presencejam.app/logs/` |
-| macOS | `~/Library/Logs/com.presencejam.app/` |
 | Windows | `%LOCALAPPDATA%\com.presencejam.app\logs\` |
 
 Look for `[DAEMON]` lines. The common failures in order of likelihood:
