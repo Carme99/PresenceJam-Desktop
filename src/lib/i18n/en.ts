@@ -332,7 +332,7 @@ export const en = {
   'onboarding.getCredentials': 'Get your Spotify credentials',
   'onboarding.instruction1':
     'Open the Spotify developer dashboard and create an app.',
-  'onboarding.instruction2': 'Under Redirect URIs, add presencejam://callback (this tells Spotify where to send you back).',
+  'onboarding.instruction2': 'Under Redirect URIs, add http://127.0.0.1:8899/callback (this tells Spotify where to send you back).',
   'onboarding.instruction3':
     "Copy the Client ID and Client Secret from the app's settings.",
   'onboarding.clientIdPlaceholder': '32-character Spotify Client ID',
@@ -342,7 +342,7 @@ export const en = {
   'onboarding.manualUrlHint':
     'Finish signing in with Spotify in your browser, then paste the full address from the address bar below.',
   'onboarding.manualUrlLabel': 'Spotify redirect URL',
-  'onboarding.manualUrlPlaceholder': 'presencejam://callback?code=…',
+  'onboarding.manualUrlPlaceholder': 'http://127.0.0.1:8899/callback?code=…',
   'onboarding.submitCode': 'Submit code',
   'onboarding.connectedToSpotify': 'Connected to Spotify',
   'onboarding.continue': 'Continue →',

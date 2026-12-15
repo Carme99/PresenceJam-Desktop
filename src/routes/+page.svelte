@@ -18,7 +18,7 @@
   import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
   import Reconnect from '#lib/components/Reconnect.svelte';
   import { bootView } from '#lib/utils/boot';
-  import { clientSecretStateOf, loadConfig } from '#lib/stores/config';
+  import { loadConfig } from '#lib/stores/config';
   import { t, type TKey } from '#lib/i18n';
 
   // Build info — injected at build time via vite.config.js define
@@ -126,14 +126,9 @@
   async function hasStoredSpotifyCredentials(): Promise<boolean> {
     try {
       const cfg = await loadConfig();
-      if (!cfg.spotify.client_id?.trim()) return false;
-      // #560: only a *positively absent* secret means there is nothing to
-      // reuse. `is_spotify_client_secret_set` is the `Present`-only projection
-      // of a tri-state, so it answers `false` both for "no credential" and for
-      // "the keychain could not answer" (locked Secret Service, no daemon) —
-      // and this gate then re-onboarded a user whose secret was still stored.
-      // The config carries the state, so no extra probe is needed.
-      return clientSecretStateOf(cfg) !== 'absent';
+      // V6-13: a fresh reconnect is public-client PKCE and needs only the
+      // client id; a missing legacy client secret must not force onboarding.
+      return !!cfg.spotify.client_id?.trim();
     } catch (e) {
       console.warn('[PAGE] boot: credential probe failed:', e);
       return false;

@@ -26,7 +26,7 @@
   import UpdatesCard from './settings/UpdatesCard.svelte';
   import AdvancedCard from './settings/AdvancedCard.svelte';
   import { shortcutReasonLabel } from '#lib/utils/shortcuts';
-  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER } from '#lib/stores/config';
+  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER, redirectUriFor } from '#lib/stores/config';
   import type { AppConfig, SyncStatus } from '#lib/types';
   import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
@@ -641,7 +641,7 @@
       // through the onboarding wizard to re-enter their Client ID/Secret.
       await invoke('reconnect_spotify_session', {
         clientId: localConfig.spotify.client_id,
-        redirectUri: 'presencejam://callback'
+        redirectUri: redirectUriFor($configStore)
       });
     } catch (e) {
       console.error('[SETTINGS] reconnect_spotify_session failed:', e);

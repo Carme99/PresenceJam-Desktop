@@ -318,11 +318,12 @@ pub(crate) fn restore_pending_after_failed_exchange(state: &AppState, pending: P
 /// Prepare the loopback redirect listener for a public-client flow (V6-13).
 ///
 /// Returns the effective redirect URI plus `Some(listener)` when the requested
-/// URI is a loopback callback and the port bound; the effective URI carries the
-/// actual port when the caller asked for `:0` (ephemeral). A bind failure is not
-/// fatal: the flow falls back to `presencejam://callback`, which the existing
-/// deep-link plumbing already handles, so a port collision can never make
-/// Spotify sign-in impossible.
+/// URI is a loopback callback and a port bound; the effective URI carries the
+/// actual port when the caller asked for `:0` (ephemeral) or when the requested
+/// non-zero port was busy and we retried on an ephemeral port. A busy port must
+/// not switch schemes: public-client Spotify apps register the loopback URI, so
+/// `presencejam://callback` is only a fallback when loopback itself cannot be
+/// bound (or the caller explicitly supplied the deep-link URI).
 fn prepare_loopback_listener(redirect_uri: &str) -> (String, Option<std::net::TcpListener>) {
     if !is_loopback_callback_uri(redirect_uri) {
         return (redirect_uri.to_string(), None);
@@ -332,53 +333,117 @@ fn prepare_loopback_listener(redirect_uri: &str) -> (String, Option<std::net::Tc
         Err(_) => return (DEEP_LINK_REDIRECT_URI.to_string(), None),
     };
     let requested_port = parsed.port().unwrap_or(8899);
+    let bind_effective = |listener: std::net::TcpListener, fallback_port: u16| {
+        let actual_port = listener
+            .local_addr()
+            .map(|addr| addr.port())
+            .unwrap_or(fallback_port);
+        let effective = format!("http://127.0.0.1:{actual_port}/callback");
+        log::info!(
+            "{CMD} prepare_loopback_listener: listening on 127.0.0.1:{actual_port}/callback"
+        );
+        (effective, Some(listener))
+    };
     match std::net::TcpListener::bind(("127.0.0.1", requested_port)) {
-        Ok(listener) => {
-            let actual_port = listener
-                .local_addr()
-                .map(|addr| addr.port())
-                .unwrap_or(requested_port);
-            let effective = format!("http://127.0.0.1:{actual_port}/callback");
-            log::info!(
-                "{CMD} prepare_loopback_listener: listening on 127.0.0.1:{actual_port}/callback"
-            );
-            (effective, Some(listener))
-        }
+        Ok(listener) => bind_effective(listener, requested_port),
         Err(e) => {
             log::warn!(
-                "{CMD} prepare_loopback_listener: could not bind 127.0.0.1:{requested_port} ({e}); \
-                 falling back to {DEEP_LINK_REDIRECT_URI}"
+                "{CMD} prepare_loopback_listener: could not bind 127.0.0.1:{requested_port} ({e})"
+            );
+            // A busy fixed port retries on an ephemeral loopback port and
+            // uses that effective URI instead of switching schemes.
+            if requested_port != 0 {
+                match std::net::TcpListener::bind(("127.0.0.1", 0)) {
+                    Ok(listener) => {
+                        log::info!(
+                            "{CMD} prepare_loopback_listener: retrying on an ephemeral loopback port"
+                        );
+                        return bind_effective(listener, 0);
+                    }
+                    Err(retry_err) => {
+                        log::warn!(
+                            "{CMD} prepare_loopback_listener: ephemeral loopback bind failed ({retry_err})"
+                        );
+                    }
+                }
+            }
+            log::warn!(
+                "{CMD} prepare_loopback_listener: loopback unavailable; falling back to {DEEP_LINK_REDIRECT_URI}"
             );
             (DEEP_LINK_REDIRECT_URI.to_string(), None)
         }
     }
 }
 
-/// Parse one loopback callback request (V6-13).
-///
-/// Returns `(code, state)` when the request line is `GET /callback?...` with a
-/// `code`; `None` for any other method/path or a missing code. Split out so the
-/// parser is unit-testable without a socket or a Tauri runtime.
-fn parse_loopback_request(head: &str) -> Option<(String, Option<String>)> {
-    let request_line = head.lines().next()?;
+/// Parsed loopback callback request (V6-13).
+#[derive(Debug, PartialEq, Eq)]
+enum LoopbackRequest {
+    /// `GET /callback?code=...&state=...` — the success redirect.
+    Callback { code: String, state: Option<String> },
+    /// `GET /callback?error=...&error_description=...` — Spotify refused
+    /// consent (for example `access_denied`). Terminal, with a failure page.
+    Error {
+        error: String,
+        description: Option<String>,
+    },
+    /// Stray request (favicon, pre-connect probe, wrong path/method). The
+    /// listener keeps waiting for the real callback.
+    Invalid,
+}
+
+/// Parse one loopback callback request head (V6-13). Split out so the parser
+/// is unit-testable without a socket or a Tauri runtime.
+fn parse_loopback_head(head: &str) -> LoopbackRequest {
+    let request_line = match head.lines().next() {
+        Some(line) => line,
+        None => return LoopbackRequest::Invalid,
+    };
     let mut parts = request_line.split_whitespace();
-    if parts.next()? != "GET" {
-        return None;
+    if parts.next() != Some("GET") {
+        return LoopbackRequest::Invalid;
     }
-    let target = parts.next()?;
-    let parsed = url::Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
+    let target = match parts.next() {
+        Some(target) => target,
+        None => return LoopbackRequest::Invalid,
+    };
+    let parsed = match url::Url::parse(&format!("http://127.0.0.1{target}")) {
+        Ok(parsed) => parsed,
+        Err(_) => return LoopbackRequest::Invalid,
+    };
     if parsed.path() != "/callback" {
-        return None;
+        return LoopbackRequest::Invalid;
     }
-    let code = parsed
-        .query_pairs()
-        .find(|(key, _)| key == "code")
-        .map(|(_, value)| value.to_string())?;
-    let state = parsed
-        .query_pairs()
-        .find(|(key, _)| key == "state")
-        .map(|(_, value)| value.to_string());
-    Some((code, state))
+    let query = |name: &str| {
+        parsed
+            .query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.to_string())
+    };
+    if let Some(code) = query("code") {
+        return LoopbackRequest::Callback {
+            code,
+            state: query("state"),
+        };
+    }
+    if let Some(error) = query("error") {
+        return LoopbackRequest::Error {
+            error,
+            description: query("error_description"),
+        };
+    }
+    LoopbackRequest::Invalid
+}
+
+/// Parse one loopback callback request, returning `(code, state)` only for a
+/// valid callback. Kept for the existing unit tests; production uses
+/// [`parse_loopback_head`] so an `error=` redirect is distinguished from a
+/// stray request.
+#[cfg(test)]
+fn parse_loopback_request(head: &str) -> Option<(String, Option<String>)> {
+    match parse_loopback_head(head) {
+        LoopbackRequest::Callback { code, state } => Some((code, state)),
+        _ => None,
+    }
 }
 
 /// The HTML the loopback listener returns so the user knows the browser tab can
@@ -388,12 +453,17 @@ const LOOPBACK_SUCCESS_HTML: &str =
      <body style=\"font-family:system-ui;padding:2rem\">\
      <h1>PresenceJam is connected</h1><p>You can close this tab and return to the app.</p>";
 
+const LOOPBACK_FAILURE_HTML: &str =
+    "<!doctype html><meta charset=\"utf-8\"><title>PresenceJam</title>\
+     <body style=\"font-family:system-ui;padding:2rem\">\
+     <h1>PresenceJam could not sign in</h1><p>Return to the app and try again.</p>";
+
 /// Write a minimal HTTP response and close the socket. Best-effort: the browser
 /// disconnecting first is not an error worth surfacing.
-fn write_loopback_response(stream: &mut std::net::TcpStream, body: &str) {
+fn write_loopback_response(stream: &mut std::net::TcpStream, status: &str, body: &str) {
     use std::io::Write as _;
     let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     );
@@ -401,92 +471,145 @@ fn write_loopback_response(stream: &mut std::net::TcpStream, body: &str) {
     let _ = stream.flush();
 }
 
-/// Wait for exactly one callback on the loopback listener and redeem it
-/// (V6-13), then stop. Bounded to five minutes so a user who abandons the
-/// browser does not leave a listening socket alive for the process lifetime.
+/// Core accept loop for the loopback redirect listener. A stray request (a
+/// favicon, a pre-connect probe, an HTML comment) gets a 400 and is ignored so
+/// the listener keeps waiting for the real callback until the deadline. An
+/// `error=` redirect is terminal: failure page + error callback. A valid
+/// `code=` callback hands the stream to `on_callback` (which responds only
+/// after the exchange outcome is known) and stops.
+fn serve_loopback_listener<F, G>(
+    listener: std::net::TcpListener,
+    deadline: std::time::Instant,
+    mut on_callback: F,
+    mut on_error: G,
+) where
+    F: FnMut(String, Option<String>, std::net::TcpStream),
+    G: FnMut(String, Option<String>),
+{
+    use std::io::Read as _;
+    if listener.set_nonblocking(true).is_err() {
+        log::warn!("{CMD} loopback listener could not be made non-blocking; stopping");
+        return;
+    }
+    loop {
+        if std::time::Instant::now() >= deadline {
+            log::info!("{CMD} loopback listener timed out waiting for a callback");
+            return;
+        }
+        match listener.accept() {
+            Ok((mut stream, _addr)) => {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+                let mut buffer = [0u8; 8192];
+                let mut head = Vec::new();
+                // One read is normally the whole request head; loop only
+                // until the terminator or the bound is hit.
+                while head.len() < buffer.len() {
+                    match stream.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            head.extend_from_slice(&buffer[..n]);
+                            if head.windows(4).any(|w| w == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let head = String::from_utf8_lossy(&head);
+                match parse_loopback_head(&head) {
+                    LoopbackRequest::Callback { code, state } => {
+                        log::info!(
+                            "{CMD} loopback listener received a callback; redeeming on the async runtime"
+                        );
+                        on_callback(code, state, stream);
+                        return;
+                    }
+                    LoopbackRequest::Error { error, description } => {
+                        write_loopback_response(&mut stream, "200 OK", LOOPBACK_FAILURE_HTML);
+                        log::warn!(
+                            "{CMD} loopback listener received a Spotify error redirect (error len={})",
+                            error.len()
+                        );
+                        on_error(error, description);
+                        return;
+                    }
+                    LoopbackRequest::Invalid => {
+                        write_loopback_response(
+                            &mut stream,
+                            "400 Bad Request",
+                            "<!doctype html><meta charset=\"utf-8\"><p>PresenceJam: invalid callback.</p>",
+                        );
+                        log::warn!("{CMD} loopback listener ignored a request without a code");
+                        // Keep waiting for the real callback until the deadline.
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                log::warn!("{CMD} loopback listener accept failed: {e}");
+                return;
+            }
+        }
+    }
+}
+
+/// Wait for the callback on the loopback listener and redeem it (V6-13), then
+/// stop. Bounded to five minutes so a user who abandons the browser does not
+/// leave a listening socket alive for the process lifetime.
 fn spawn_loopback_listener(listener: std::net::TcpListener, app: tauri::AppHandle) {
     let spawn = std::thread::Builder::new()
         .name("spotify-loopback".to_string())
         .spawn(move || {
-            use std::io::Read as _;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
-            if listener.set_nonblocking(true).is_err() {
-                log::warn!("{CMD} loopback listener could not be made non-blocking; stopping");
-                return;
-            }
-            loop {
-                if std::time::Instant::now() >= deadline {
-                    log::info!("{CMD} loopback listener timed out waiting for a callback");
-                    return;
-                }
-                match listener.accept() {
-                    Ok((mut stream, _addr)) => {
-                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
-                        let mut buffer = [0u8; 8192];
-                        let mut head = Vec::new();
-                        // One read is normally the whole request head; loop only
-                        // until the terminator or the bound is hit.
-                        while head.len() < buffer.len() {
-                            match stream.read(&mut buffer) {
-                                Ok(0) => break,
-                                Ok(n) => {
-                                    head.extend_from_slice(&buffer[..n]);
-                                    if head.windows(4).any(|w| w == b"\r\n\r\n") {
-                                        break;
-                                    }
-                                }
-                                Err(_) => break,
-                            }
-                        }
-                        let head = String::from_utf8_lossy(&head);
-                        match parse_loopback_request(&head) {
-                            Some((code, state)) => {
-                                write_loopback_response(&mut stream, LOOPBACK_SUCCESS_HTML);
-                                log::info!(
-                                    "{CMD} loopback listener received a callback; redeeming on the async runtime"
-                                );
-                                let app_handle = app.clone();
-                                tauri::async_runtime::spawn(async move {
-                                    if let Err(e) = crate::deep_link::handle_spotify_callback(
-                                        &code,
-                                        state.as_deref(),
-                                        &app_handle,
-                                    )
-                                    .await
-                                    {
-                                        log::error!(
-                                            "{CMD} loopback callback failed: {}",
-                                            e
-                                        );
-                                        let _ = tauri::Emitter::emit(
-                                            &app_handle,
-                                            "spotify-auth-failed",
-                                            e,
-                                        );
-                                    }
-                                });
-                            }
-                            None => {
+            let app_for_callback = app.clone();
+            let app_for_error = app.clone();
+            serve_loopback_listener(
+                listener,
+                deadline,
+                move |code, state, mut stream| {
+                    let app_handle = app_for_callback.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match crate::deep_link::handle_spotify_callback(
+                            &code,
+                            state.as_deref(),
+                            &app_handle,
+                        )
+                        .await
+                        {
+                            Ok(()) => {
                                 write_loopback_response(
                                     &mut stream,
-                                    "<!doctype html><meta charset=\"utf-8\"><p>PresenceJam: invalid callback.</p>",
+                                    "200 OK",
+                                    LOOPBACK_SUCCESS_HTML,
                                 );
-                                log::warn!(
-                                    "{CMD} loopback listener rejected a request without a code"
+                                log::info!("{CMD} loopback callback succeeded");
+                            }
+                            Err(e) => {
+                                log::error!("{CMD} loopback callback failed: {}", e);
+                                write_loopback_response(
+                                    &mut stream,
+                                    "200 OK",
+                                    LOOPBACK_FAILURE_HTML,
                                 );
+                                let _ = tauri::Emitter::emit(&app_handle, "spotify-auth-failed", e);
                             }
                         }
-                        return;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                    }
-                    Err(e) => {
-                        log::warn!("{CMD} loopback listener accept failed: {e}");
-                        return;
-                    }
-                }
-            }
+                    });
+                },
+                move |error, description| {
+                    let detail = match description {
+                        Some(desc) if !desc.is_empty() => format!("{error}: {desc}"),
+                        _ => error,
+                    };
+                    let _ = tauri::Emitter::emit(
+                        &app_for_error,
+                        "spotify-auth-failed",
+                        format!("Spotify authorization failed: {detail}"),
+                    );
+                },
+            );
         });
     if let Err(e) = spawn {
         log::warn!("{CMD} loopback listener thread could not be spawned: {e}");
@@ -636,20 +759,16 @@ pub async fn start_spotify_auth(
     // boundary — a devtools-pasted invoke() with arbitrary strings was
     // accepted before this check.
     validate_spotify_client_id(&client_id)?;
-    // V6-13: the client secret is optional. A public-client PKCE flow needs
-    // none; the parameter is retained only so the pre-V6-13 onboarding UI keeps
-    // working until PR 2 removes the field. A supplied secret is validated and
-    // kept in the keychain for legacy refreshes, but it is never sent on this
-    // flow's token exchange.
+    // V6-13: the client secret is optional and **ignored** — the fresh flow is
+    // public-client PKCE and never sends or stores a secret (the
+    // `SpotifyAuthMethod::Pkce` contract). The parameter stays only so the
+    // pre-V6-13 onboarding UI does not break; a supplied value is still
+    // shape-validated for old-UI compatibility, then explicitly not stored.
     if let Some(secret) = client_secret.as_deref().filter(|s| !s.trim().is_empty()) {
         validate_spotify_client_secret(secret)?;
-        let secret_clone = secret.to_string();
-        tauri::async_runtime::spawn_blocking(move || {
-            crate::keychain::store_spotify_client_secret(&secret_clone)
-        })
-        .await
-        .map_err(|e| format!("start_spotify_auth keychain task failed: {}", e))??;
-        log::info!("{CMD} start_spotify_auth: optional legacy client_secret stored in keychain");
+        log::info!(
+            "{CMD} start_spotify_auth: legacy-UI client_secret accepted for compatibility but not stored (public-client PKCE)"
+        );
     } else {
         log::info!("{CMD} start_spotify_auth: no client_secret supplied (public-client PKCE)");
     }
@@ -665,27 +784,13 @@ pub async fn start_spotify_auth(
     Ok(())
 }
 
-/// Reconnect Spotify by reading the existing `client_secret` from the
-/// OS keychain (set during Onboarding). The frontend already verifies
-/// the keychain entry via `is_spotify_client_secret_set` before calling
-/// this; if it's missing the user is redirected to Onboarding instead.
+/// Reconnect Spotify by starting a fresh public-client PKCE flow (V6-13).
 ///
-/// Replaces the previous pattern of calling `start_spotify_auth` with
-/// `clientSecret: ''`, which the #67 validator correctly rejected
-/// (and which would have overwritten the existing keychain entry with
-/// an empty string). See issues #9, #67, and the v2.6.4 verifier report.
-/// Whether the stored Spotify session still needs the keychain secret to
-/// refresh (V6-13). A public-client PKCE session does not; a legacy
-/// confidential session does. `false` when no session is stored — there is
-/// nothing to refresh, so reconnect may proceed without a credential.
-fn stored_spotify_requires_secret(state: &AppState) -> bool {
-    state
-        .tokens
-        .spotify()
-        .as_ref()
-        .is_some_and(|tokens| tokens.auth_method == crate::spotify::SpotifyAuthMethod::LegacySecret)
-}
-
+/// The flow needs only the `client_id` + `redirect_uri`; no keychain secret is
+/// read or required. Legacy confidential sessions still need their secret for
+/// *refresh*, and a failed legacy refresh routes here into the existing
+/// reconnect prompt — where the fresh PKCE flow replaces it without the
+/// missing/locked keychain entry.
 #[tauri::command]
 pub async fn start_spotify_reconnect(
     window: tauri::Window,
@@ -711,21 +816,15 @@ pub async fn start_spotify_reconnect(
     // locked keyring (the D-Bus timeout on Linux) and the flow's browser
     // hand-off shells out — neither may run inline on the IPC thread.
     let flow_state = Arc::clone(state.inner());
-    let require_secret = stored_spotify_requires_secret(state.inner());
     let flow_app = app.clone();
-    start_spotify_reconnect_offloaded(
-        require_secret,
-        crate::keychain::get_spotify_client_secret,
-        move || {
-            // #67 validation: client_id format only — we never validate the
-            // secret here because it's already in the keychain (validated at
-            // Onboarding time).
-            validate_spotify_client_id(&client_id)?;
-            // Issue #349: same IPC-boundary pin as start_spotify_auth.
-            validate_spotify_redirect_uri(&redirect_uri)?;
-            run_spotify_oauth_flow(client_id, redirect_uri, &flow_state, &flow_app)
-        },
-    )
+    start_spotify_reconnect_offloaded(crate::keychain::get_spotify_client_secret, move || {
+        // #67 validation: client_id format only — a fresh PKCE flow sends
+        // no secret, so there is no keychain value to validate or require.
+        validate_spotify_client_id(&client_id)?;
+        // Issue #349: same IPC-boundary pin as start_spotify_auth.
+        validate_spotify_redirect_uri(&redirect_uri)?;
+        run_spotify_oauth_flow(client_id, redirect_uri, &flow_state, &flow_app)
+    })
     .await?;
 
     log::info!("{CMD} start_spotify_reconnect: SUCCESS - Spotify reconnect started");
@@ -733,18 +832,13 @@ pub async fn start_spotify_reconnect(
 }
 
 /// Blocking body of [`start_spotify_reconnect`], run on the blocking pool
-/// (issue #928).
-///
-/// The order is the pre-#928 order and is load-bearing: the stored
-/// credential is proved to exist *first*. A missing entry (the user
-/// cleared the keychain after Onboarding) is what routes the frontend
-/// back to Onboarding rather than retrying, so `read_secret` runs before
-/// `start_flow` and a failure short-circuits the flow entirely. The two
-/// steps are injected so a unit test can drive this without the OS
-/// keychain or a browser hand-off.
+/// (issue #928). V6-13: the fresh PKCE flow needs no client secret, so the
+/// keychain read seam is deliberately not called (kept as an injected
+/// parameter for tests proving a LegacySecret session with a failing keychain
+/// read can still start the fresh PKCE flow). The browser hand-off shells out,
+/// so it still rides the blocking pool.
 async fn start_spotify_reconnect_offloaded<S, F>(
-    require_secret: bool,
-    read_secret: S,
+    _read_secret: S,
     start_flow: F,
 ) -> Result<(), String>
 where
@@ -752,21 +846,12 @@ where
     F: FnOnce() -> Result<(), String> + Send + 'static,
 {
     offload_blocking("start_spotify_reconnect", move || {
-        // Read the existing secret from the keychain only when the stored
-        // session is legacy. An error there must abort before the flow starts.
-        // A public-client PKCE session has no secret to prove; the value is
-        // deliberately discarded either way.
-        if require_secret {
-            let _client_secret = read_secret()?;
-            log::info!("{CMD} start_spotify_reconnect: legacy client_secret loaded from keychain");
-        } else {
-            log::info!(
-                "{CMD} start_spotify_reconnect: no stored secret required for this session (public-client PKCE)"
-            );
-        }
-
-        // The flow itself opens the browser, which shells out — so it rides
-        // the same blocking hop rather than stalling the IPC thread.
+        // Reconnect starts a fresh public-client PKCE flow; it must never
+        // require, probe, or fail on the legacy keychain secret.
+        let _ = _read_secret;
+        log::info!(
+            "{CMD} start_spotify_reconnect: starting public-client PKCE flow without requiring a keychain secret"
+        );
         start_flow()
     })
     .await?
@@ -848,9 +933,7 @@ pub async fn reconnect_spotify_session(
     let clear_state = Arc::clone(state.inner());
     let flow_state = Arc::clone(state.inner());
     let flow_app = app.clone();
-    let require_secret = stored_spotify_requires_secret(state.inner());
     reconnect_spotify_session_offloaded(
-        require_secret,
         crate::keychain::get_spotify_client_secret,
         move || clear_spotify_session(&clear_state, &app),
         move || run_spotify_oauth_flow(client_id, redirect_uri, &flow_state, &flow_app),
@@ -862,18 +945,12 @@ pub async fn reconnect_spotify_session(
 }
 
 /// Blocking body of [`reconnect_spotify_session`], run on the blocking pool
-/// (issue #928): the keychain probe, the atomic `tokens.json` rewrite and the
-/// browser hand-off.
-///
-/// Order is the pre-#928 order and is load-bearing. The credential probe runs
-/// first: a missing entry means re-onboarding is the only way forward, and
-/// the error must propagate **without** having cleared the live session (the
-/// user would otherwise lose a working sign-in to a keychain read that failed
-/// for an unrelated reason). The steps are injected so a unit test can drive
-/// this without the OS keychain, a real filesystem or a browser.
+/// (issue #928): the atomic `tokens.json` rewrite and the browser hand-off.
+/// V6-13: no keychain secret is read or required — the fresh PKCE flow needs
+/// only the client id; the read seam is retained for tests that prove a
+/// LegacySecret session with a failing keychain read still reconnects.
 async fn reconnect_spotify_session_offloaded<S, C, F>(
-    require_secret: bool,
-    read_secret: S,
+    _read_secret: S,
     clear_session: C,
     start_flow: F,
 ) -> Result<(), String>
@@ -883,18 +960,12 @@ where
     F: FnOnce() -> Result<(), String> + Send + 'static,
 {
     offload_blocking("reconnect_spotify_session", move || {
-        // Presence check only for a legacy session — the value is never stored
-        // back. A public-client PKCE session has no secret to prove, so the
-        // re-authorize path works without one.
-        if require_secret {
-            let _client_secret = read_secret()?;
-            log::info!("{CMD} reconnect_spotify_session: legacy client_secret present in keychain");
-        } else {
-            log::info!(
-                "{CMD} reconnect_spotify_session: no stored secret required (public-client PKCE)"
-            );
-        }
-
+        // Re-authorization starts a fresh public-client PKCE flow; a locked or
+        // missing legacy keychain secret must not strand the user.
+        let _ = _read_secret;
+        log::info!(
+            "{CMD} reconnect_spotify_session: starting public-client PKCE flow without requiring a keychain secret"
+        );
         clear_session();
         start_flow()
     })
@@ -1653,20 +1724,19 @@ mod tests {
     }
 
     #[test]
-    fn start_spotify_reconnect_probes_the_keychain_off_thread() {
+    fn start_spotify_reconnect_starts_the_flow_without_a_keychain_secret() {
         let awaiting = std::thread::current().id();
         let log = std::sync::Arc::new(ThreadLog::default());
         let flowed = std::sync::Arc::new(parking_lot::Mutex::new(false));
 
-        let log_secret = std::sync::Arc::clone(&log);
         let log_flow = std::sync::Arc::clone(&log);
+        let log_secret = std::sync::Arc::clone(&log);
         let started = std::sync::Arc::clone(&flowed);
 
         let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
-            true,
             move || {
                 log_secret.record("keychain-read");
-                Ok("client-secret".to_string())
+                Err("keychain unavailable".to_string())
             },
             move || {
                 log_flow.record("oauth-flow");
@@ -1676,43 +1746,53 @@ mod tests {
         ));
 
         assert_eq!(result, Ok(()));
-        assert!(*flowed.lock(), "the OAuth flow must still start");
+        assert!(
+            *flowed.lock(),
+            "the fresh PKCE flow must start even when the legacy keychain read fails"
+        );
+        assert_eq!(
+            log.0.lock().len(),
+            1,
+            "the keychain read seam must not be called on the PKCE reconnect path"
+        );
+        assert_eq!(log.0.lock()[0].0, "oauth-flow");
         log.assert_all_off_thread(awaiting, "start_spotify_reconnect");
     }
 
-    /// The credential probe must stay *first*: a missing keychain entry is
-    /// the "you must re-onboard" signal, and the flow must not start (nor the
-    /// session be cleared) when the keyring could not be read.
+    /// V6-13: a LegacySecret session whose keychain secret cannot be read must
+    /// still be able to start a fresh public-client PKCE flow (which replaces
+    /// the legacy session and needs no secret).
     #[test]
-    fn start_spotify_reconnect_does_not_start_the_flow_without_a_credential() {
-        let awaiting = std::thread::current().id();
-        let log = std::sync::Arc::new(ThreadLog::default());
-        let flowed = std::sync::Arc::new(parking_lot::Mutex::new(false));
-
-        let log_secret = std::sync::Arc::clone(&log);
-        let started = std::sync::Arc::clone(&flowed);
-
-        let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
-            true,
-            move || {
-                log_secret.record("keychain-read");
-                Err("Spotify client_secret not found in keychain".to_string())
+    fn legacy_session_with_failing_read_secret_can_start_fresh_pkce_flow() {
+        let state = AppState::new();
+        state.tokens_load.commit_spotify(
+            &state.tokens,
+            SpotifyTokens {
+                access_token: "legacy-access".to_string(),
+                refresh_token: "legacy-refresh".to_string(),
+                expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                auth_method: crate::spotify::SpotifyAuthMethod::LegacySecret,
+                authorized_at: None,
             },
+        );
+        assert_eq!(
+            state.tokens.spotify().as_ref().unwrap().auth_method,
+            crate::spotify::SpotifyAuthMethod::LegacySecret
+        );
+        let flowed = std::sync::Arc::new(parking_lot::Mutex::new(false));
+        let started = std::sync::Arc::clone(&flowed);
+        let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
+            || Err("keychain is locked".to_string()),
             move || {
                 *started.lock() = true;
                 Ok(())
             },
         ));
-
+        assert_eq!(result, Ok(()));
         assert!(
-            result.is_err(),
-            "a missing credential must fail the command"
+            *flowed.lock(),
+            "a LegacySecret session with a failing keychain read must still start PKCE reconnect"
         );
-        assert!(
-            !*flowed.lock(),
-            "the OAuth flow must not start when the credential is absent"
-        );
-        log.assert_all_off_thread(awaiting, "start_spotify_reconnect (no credential)");
     }
 
     #[test]
@@ -1732,18 +1812,13 @@ mod tests {
             },
         );
 
-        let log_secret = std::sync::Arc::clone(&log);
         let log_clear = std::sync::Arc::clone(&log);
         let log_flow = std::sync::Arc::clone(&log);
         let clear_state = std::sync::Arc::new(state);
         let observed = std::sync::Arc::new(parking_lot::Mutex::new(None));
 
         let result = tauri::async_runtime::block_on(reconnect_spotify_session_offloaded(
-            true,
-            move || {
-                log_secret.record("keychain-read");
-                Ok("client-secret".to_string())
-            },
+            || panic!("a fresh PKCE reconnect must not read the legacy client secret"),
             {
                 let observed = std::sync::Arc::clone(&observed);
                 move || {
@@ -1767,11 +1842,11 @@ mod tests {
         log.assert_all_off_thread(awaiting, "reconnect_spotify_session");
     }
 
-    /// A keyring that cannot be read must not cost the user their live
-    /// session: the probe short-circuits before the clear, and it does so
-    /// off the calling thread.
+    /// A LegacySecret session whose keyring is locked/missing must not be
+    /// stranded: re-authorization clears it and starts the fresh PKCE flow
+    /// without touching the secret, off the calling thread.
     #[test]
-    fn reconnect_spotify_session_keeps_the_session_when_the_keyring_is_locked() {
+    fn reconnect_spotify_session_with_locked_keyring_still_starts_pkce_flow() {
         let awaiting = std::thread::current().id();
         let log = std::sync::Arc::new(ThreadLog::default());
 
@@ -1782,43 +1857,40 @@ mod tests {
                 access_token: "live".to_string(),
                 refresh_token: "refresh".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
-
-                ..crate::spotify::SpotifyTokens::default()
+                auth_method: crate::spotify::SpotifyAuthMethod::LegacySecret,
+                authorized_at: None,
             },
         );
 
-        let log_secret = std::sync::Arc::clone(&log);
         let cleared = std::sync::Arc::new(parking_lot::Mutex::new(false));
+        let flow_started = std::sync::Arc::new(parking_lot::Mutex::new(false));
         let clear_flag = std::sync::Arc::clone(&cleared);
+        let flow_flag = std::sync::Arc::clone(&flow_started);
         let clear_state = std::sync::Arc::clone(&state);
+        let log_clear = std::sync::Arc::clone(&log);
+        let log_flow = std::sync::Arc::clone(&log);
 
         let result = tauri::async_runtime::block_on(reconnect_spotify_session_offloaded(
-            true,
+            || Err("keychain unavailable".to_string()),
             move || {
-                log_secret.record("keychain-read");
-                Err("keychain unavailable".to_string())
-            },
-            move || {
+                log_clear.record("session-clear");
                 *clear_flag.lock() = true;
                 clear_spotify_session_state(&clear_state);
             },
-            || Ok(()),
+            move || {
+                log_flow.record("oauth-flow");
+                *flow_flag.lock() = true;
+                Ok(())
+            },
         ));
 
-        assert_eq!(result, Err("keychain unavailable".to_string()));
+        assert_eq!(result, Ok(()));
+        assert!(*cleared.lock(), "the stale legacy session must be cleared");
         assert!(
-            !*cleared.lock(),
-            "a failed keychain probe must not clear the live session"
+            *flow_started.lock(),
+            "a locked keyring must not block the fresh PKCE re-authorization"
         );
-        assert_eq!(
-            state
-                .tokens
-                .spotify()
-                .as_ref()
-                .map(|t| t.access_token.as_str()),
-            Some("live"),
-            "the session must survive a locked keyring"
-        );
+        assert!(state.tokens.spotify().is_none());
         log.assert_all_off_thread(awaiting, "reconnect_spotify_session (locked keyring)");
     }
 
@@ -2371,10 +2443,9 @@ mod tests {
             body.contains("clear_spotify_session(") && body.contains("run_spotify_oauth_flow("),
             "reconnect_spotify_session must clear the session and then start the flow"
         );
-        // The credential is only ever read, and its absence is the "you must
-        // re-onboard" signal the frontend already routes on. Issue #928 moved
-        // that read onto the blocking pool, so it now lives in the offloaded
-        // body rather than the command body.
+        // V6-13: reconnect starts a public-client PKCE flow and must not gate
+        // on (or read) the legacy keychain secret. Issue #928 moved the body
+        // onto the blocking pool.
         // Anchor without the trailing `(`: the body takes generic parameters
         // today, and the scanner finds the marker by substring.
         let offloaded = crate::token_io::test_scan::fn_body(
@@ -2382,9 +2453,9 @@ mod tests {
             "async fn reconnect_spotify_session_offloaded",
         );
         assert!(
-            offloaded.contains("read_secret()?") && offloaded.contains("clear_session()"),
-            "reconnect_spotify_session must prove the credential exists before \
-             clearing the session and starting the flow (issue #928)"
+            !offloaded.contains("read_secret()") && offloaded.contains("clear_session()"),
+            "reconnect_spotify_session must clear the session and start the fresh PKCE flow \
+             without requiring or reading the legacy keychain secret"
         );
     }
 
@@ -2568,14 +2639,11 @@ mod tests {
         assert_eq!(status.warning_code, None);
     }
 
-    /// V6-13: a PKCE reconnect must not touch the keychain. The read closure
-    /// panics if called, and the flow still starts.
     #[test]
     fn pkce_reconnect_does_not_read_the_keychain_secret() {
         let flowed = std::sync::Arc::new(parking_lot::Mutex::new(false));
         let started = std::sync::Arc::clone(&flowed);
         let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
-            false,
             || panic!("a PKCE session must not read the client secret"),
             move || {
                 *started.lock() = true;
@@ -2584,5 +2652,99 @@ mod tests {
         ));
         assert_eq!(result, Ok(()));
         assert!(*flowed.lock(), "the OAuth flow must start without a secret");
+    }
+
+    #[test]
+    fn loopback_parser_distinguishes_callback_error_and_stray_requests() {
+        assert_eq!(
+            parse_loopback_head("GET /callback?code=the-code&state=csrf.secret HTTP/1.1\r\n\r\n"),
+            LoopbackRequest::Callback {
+                code: "the-code".to_string(),
+                state: Some("csrf.secret".to_string())
+            }
+        );
+        assert_eq!(
+            parse_loopback_head(
+                "GET /callback?error=access_denied&error_description=User%20denied%20access HTTP/1.1\r\n\r\n"
+            ),
+            LoopbackRequest::Error {
+                error: "access_denied".to_string(),
+                description: Some("User denied access".to_string())
+            }
+        );
+        assert_eq!(
+            parse_loopback_head("GET /favicon.ico HTTP/1.1\r\n\r\n"),
+            LoopbackRequest::Invalid
+        );
+        assert_eq!(
+            parse_loopback_head("GET /callback?state=only HTTP/1.1\r\n\r\n"),
+            LoopbackRequest::Invalid
+        );
+    }
+
+    /// V6-13: a stray request (favicon, pre-connect probe) must not stop the
+    /// loopback listener while the OAuth flow is still pending.
+    #[test]
+    fn invalid_loopback_request_does_not_stop_the_listener() {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("local addr");
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Option<String>)>();
+        let handle = std::thread::spawn(move || {
+            serve_loopback_listener(
+                listener,
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+                move |code, state, _stream| {
+                    let _ = tx.send((code, state));
+                },
+                |_, _| panic!("an invalid request must not be reported as an error redirect"),
+            );
+        });
+        // Stray request first.
+        let mut stray = std::net::TcpStream::connect(addr).expect("connect stray");
+        let _ = stray.write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        // Then the real callback on the same still-alive listener.
+        let mut real = std::net::TcpStream::connect(addr).expect("connect callback");
+        let _ = real.write_all(
+            b"GET /callback?code=code-after-stray&state=csrf.secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        let (code, state) = rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("valid callback after a stray request must still be accepted");
+        assert_eq!(code, "code-after-stray");
+        assert_eq!(state.as_deref(), Some("csrf.secret"));
+        handle.join().expect("listener thread must finish");
+    }
+
+    /// V6-13: a busy fixed loopback port retries on an ephemeral loopback port
+    /// and keeps the loopback scheme instead of switching to presencejam://.
+    #[test]
+    fn busy_loopback_port_retries_ephemeral_and_keeps_loopback_scheme() {
+        let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("occupy port");
+        let busy_port = occupied.local_addr().expect("occupied addr").port();
+        let requested = format!("http://127.0.0.1:{busy_port}/callback");
+        let (effective, listener) = prepare_loopback_listener(&requested);
+        let listener =
+            listener.expect("must bind an ephemeral loopback port instead of falling back");
+        let actual_port = listener.local_addr().expect("effective addr").port();
+        assert_ne!(actual_port, busy_port, "must pick a different port");
+        assert_eq!(
+            effective,
+            format!("http://127.0.0.1:{actual_port}/callback"),
+            "effective redirect URI must keep the loopback scheme and carry the actual port"
+        );
+    }
+
+    /// V6-13: the PKCE flow must not store the optional legacy-UI client_secret
+    /// in the keychain (`SpotifyAuthMethod::Pkce`: no secret is read, stored or
+    /// sent).
+    #[test]
+    fn start_spotify_auth_does_not_store_a_client_secret() {
+        let src = include_str!("spotify_auth.rs");
+        let body = crate::token_io::test_scan::fn_body(src, "pub async fn start_spotify_auth(");
+        assert!(
+            !body.contains("store_spotify_client_secret"),
+            "start_spotify_auth must not store a client secret on the public-client PKCE flow"
+        );
     }
 }

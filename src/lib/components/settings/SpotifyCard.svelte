@@ -158,15 +158,11 @@
             <p class="error-message" role="alert">{manualUrlError}</p>
           {/if}
         </div>
-      {:else if secretState === 'absent'}
-        <!-- #965: a reconnect cannot succeed without a stored client secret
-             (the flow starts from the one in the keychain), so the card
-             points at onboarding instead of a button that cannot work. -->
+      {:else if !spotify.client_id?.trim()}
         <Button variant="outline" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</Button>
       {:else}
-        <!-- #965: disconnected with no flow running had no action at all —
-             the card said "Not connected" and offered nothing, while the
-             Teams row beside it falls through to its own reconnect. -->
+        <!-- V6-13: reconnect starts a fresh public-client PKCE flow and needs
+             only the client id; a missing legacy secret is not a blocker. -->
         <Button variant="outline" onclick={onReconnect} disabled={waiting}>{t('settings.reconnectSpotify')}</Button>
       {/if}
     </div>

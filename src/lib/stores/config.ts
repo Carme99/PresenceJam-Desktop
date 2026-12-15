@@ -21,6 +21,16 @@ export const DEFAULT_SHORTCUTS = {
   toggle_sync: 'CmdOrCtrl+Alt+S'
 } as const;
 
+/** Rust `config::schema::default_redirect_uri()` — must stay in lock-step. */
+export const DEFAULT_REDIRECT_URI = 'http://127.0.0.1:8899/callback';
+
+/** The redirect URI the backend will actually use for this config: the stored
+ * `spotify.redirect_uri`, falling back to the Rust loopback default. */
+export function redirectUriFor(cfg: Pick<AppConfig, 'spotify'> | null | undefined): string {
+  const configured = cfg?.spotify?.redirect_uri?.trim();
+  return configured || DEFAULT_REDIRECT_URI;
+}
+
 /**
  * Frontend mirror of the Rust `AppConfig` defaults.
  *
@@ -41,7 +51,7 @@ export const defaultConfig: AppConfig = {
     // by field, so a binding that has not been regenerated yet cannot break
     // type-check. See that helper for why `absent` is the safe default.
     client_secret_state: 'absent',
-    redirect_uri: 'presencejam://callback'
+    redirect_uri: DEFAULT_REDIRECT_URI
   },
   teams: {
     status_format: '🎵 {artist} - {track} 🎧',

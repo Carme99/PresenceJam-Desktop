@@ -672,6 +672,12 @@ pub fn set_spotify_access_token(source: &mut dyn PlaybackSource, token: Option<S
 pub struct AutoSource {
     system: Option<Box<dyn PlaybackSource>>,
     spotify: Box<dyn PlaybackSource>,
+    /// True when the poll loop has pushed a non-empty Spotify access token.
+    /// V6-13: Spotify is optional, so when there is no session the Auto
+    /// wrapper must report `Ok(None)` (nothing playing) after an OS `Ok(None)`
+    /// instead of falling into `SpotifySource`'s `Unauthenticated` error on
+    /// every idle poll.
+    spotify_token_available: bool,
     /// Which inner source answered the most recent poll with a track.
     /// `None` after "no track" or an error. Drives the read-only
     /// Test-my-status `source_id`; `id()` stays the documented Spotify
@@ -684,6 +690,7 @@ impl AutoSource {
         Self {
             system: build_system_source(),
             spotify: Box::new(spotify::SpotifySource::new()),
+            spotify_token_available: false,
             last_answered_id: None,
         }
     }
@@ -698,14 +705,18 @@ impl AutoSource {
         Self {
             system,
             spotify,
+            spotify_token_available: false,
             last_answered_id: None,
         }
     }
 
     /// Push the latest Spotify access token into the embedded Spotify
     /// source. The poll loop calls this before every iteration; system
-    /// sources do not need it.
+    /// sources do not need it. Passing `None` (or an empty token) records
+    /// that there is no Spotify session, so `poll` short-circuits the Spotify
+    /// fallback to `Ok(None)`.
     pub fn set_spotify_access_token(&mut self, token: Option<String>) {
+        self.spotify_token_available = token.as_deref().is_some_and(|t| !t.is_empty());
         if let Some(spotify_src) = self
             .spotify
             .as_any_mut()
@@ -754,11 +765,22 @@ impl PlaybackSource for AutoSource {
                 }
             }
         }
-        let result = self.spotify.poll();
-        if matches!(result, Ok(Some(_))) {
-            self.last_answered_id = Some(self.spotify.id());
+        if !self.spotify_token_available {
+            log::debug!(
+                "[SOURCES] AutoSource: no Spotify session/token, returning no track instead of Unauthenticated"
+            );
+            return Ok(None);
         }
-        result
+        match self.spotify.poll() {
+            Ok(Some(np)) => {
+                self.last_answered_id = Some(self.spotify.id());
+                Ok(Some(np))
+            }
+            // Defensive: if the token disappeared between polls, the Spotify
+            // fallback is a missing optional provider — not a failed poll.
+            Err(SourceError::Unauthenticated) => Ok(None),
+            other => other,
+        }
     }
 
     fn capabilities(&self) -> SourceCaps {
@@ -894,6 +916,33 @@ pub(crate) mod tests {
     /// The fake's `NowPlaying` must serialise back into a `TrackInfo`
     /// field-for-field — the whole point of the flat shape. This is the
     /// small unit-level proof the larger poll-loop test relies on.
+    /// V6-13: a Teams-only install (no Spotify tokens) in Auto mode with an
+    /// OS source answering `Ok(None)` must treat that as "nothing playing",
+    /// not as a Spotify `Unauthenticated` failure that warns every poll.
+    #[test]
+    fn auto_source_without_spotify_session_returns_no_track_when_os_has_none() {
+        let sys = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        sys.push(Ok(None));
+        let mut auto =
+            AutoSource::with_sources(Some(Box::new(sys)), Box::new(spotify::SpotifySource::new()));
+        auto.set_spotify_access_token(None);
+        assert!(
+            matches!(auto.poll(), Ok(None)),
+            "no Spotify session + OS idle must be Ok(None), not Unauthenticated"
+        );
+
+        // Empty token (the old placeholder shape) must behave the same.
+        let sys = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        sys.push(Ok(None));
+        let mut auto =
+            AutoSource::with_sources(Some(Box::new(sys)), Box::new(spotify::SpotifySource::new()));
+        auto.set_spotify_access_token(Some(String::new()));
+        assert!(
+            matches!(auto.poll(), Ok(None)),
+            "an empty Spotify token must be treated as no session"
+        );
+    }
+
     #[test]
     fn now_playing_maps_one_to_one_onto_track_info() {
         use crate::spotify::TrackInfo;

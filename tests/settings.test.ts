@@ -335,7 +335,7 @@ describe('Settings detached reconnect guard (#550)', () => {
     const call = invokeMock.mock.calls.find(([cmd]) => cmd === 'reconnect_spotify_session');
     expect(call?.[1]).toEqual({
       clientId: 'test-client-id',
-      redirectUri: 'presencejam://callback'
+      redirectUri: 'http://127.0.0.1:8899/callback'
     });
   });
 
@@ -1581,7 +1581,7 @@ describe('Settings disconnected Spotify card (#965)', () => {
     );
   });
 
-  it('points at onboarding instead when no client secret is stored', async () => {
+  it('still offers reconnect when no legacy client secret is stored', async () => {
     const cfg = configuredConfig();
     cfg.spotify.client_secret_state = 'absent';
     configStore.set(cfg);
@@ -1595,15 +1595,16 @@ describe('Settings disconnected Spotify card (#965)', () => {
     ) as HTMLElement;
     const row = spotifyCard.querySelector('.connection-row') as HTMLElement;
     const action = [...row.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === t('settings.runOnboarding')
+      (button) => button.textContent?.trim() === t('settings.reconnectSpotify')
     ) as HTMLButtonElement;
-    // A reconnect would open a browser flow that cannot finish: the secret it
-    // starts from is not there.
-    expect(action?.textContent?.trim()).toBe(t('settings.runOnboarding'));
+    // V6-13: a fresh public-client PKCE reconnect needs only the client id,
+    // so an absent legacy client secret does not force full onboarding.
+    expect(action?.textContent?.trim()).toBe(t('settings.reconnectSpotify'));
 
     await fireEvent.click(action);
-    await waitFor(() => expect(get(currentView)).toBe('onboarding'));
-    expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_spotify_session')).toBe(false);
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_spotify_session')).toBe(true)
+    );
   });
 });
 

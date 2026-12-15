@@ -322,7 +322,7 @@ export const it: Dict = {
   'onboarding.getCredentials': 'Ottieni le credenziali Spotify',
   'onboarding.instruction1':
     'Apri la dashboard per sviluppatori di Spotify e crea un\u2019app.',
-  'onboarding.instruction2': 'In URI di reindirizzamento, aggiungi presencejam://callback (indica a Spotify dove rimandarti).',
+  'onboarding.instruction2': 'In URI di reindirizzamento, aggiungi http://127.0.0.1:8899/callback (indica a Spotify dove rimandarti).',
   'onboarding.instruction3':
     'Copia l\u2019ID client e il segreto client dalle impostazioni dell\u2019app.',
   'onboarding.clientIdPlaceholder': 'ID client Spotify di 32 caratteri',
@@ -332,7 +332,7 @@ export const it: Dict = {
   'onboarding.manualUrlHint':
     'Completa l\u2019accesso con Spotify nel browser, quindi incolla qui sotto l\u2019indirizzo completo dalla barra degli indirizzi.',
   'onboarding.manualUrlLabel': 'URL di reindirizzamento di Spotify',
-  'onboarding.manualUrlPlaceholder': 'presencejam://callback?code=…',
+  'onboarding.manualUrlPlaceholder': 'http://127.0.0.1:8899/callback?code=…',
   'onboarding.submitCode': 'Invia il codice',
   'onboarding.connectedToSpotify': 'Connesso a Spotify',
   'onboarding.continue': 'Continua →',

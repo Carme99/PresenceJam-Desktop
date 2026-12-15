@@ -29,15 +29,9 @@ PresenceJam is a Tauri 2 desktop application:
     ≤ v2.10.0 are migrated to ciphertext on first read. `config.json`
     stays plaintext JSON (mode 0600; it holds no credentials).
   Both paths survive process-kill mid-write (see issue #65; see `SECURITY.md`).
-- **Auth:** Spotify Authorization Code + PKCE OAuth (confidential client) +
-  Microsoft Teams Device Code flow.
+- **Auth:** Spotify Authorization Code + PKCE OAuth (public client, loopback redirect, no client secret for new sessions) + Microsoft Teams Device Code flow.
 - **Secrets — TWO PATHS, both intentional** (do not conflate):
-  - **Spotify `client_secret`** is in the OS keychain, namespaced per
-    installation — DPAPI on Windows, Secret Service on Linux
-    (gnome-keyring or kwallet). A macOS Keychain path still exists in
-    `keychain.rs` but macOS is not a shipped target in V6. See [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring).
-    A working OS keychain is a hard dependency; there is no on-disk
-    encrypted fallback (issue #9).
+  - **Spotify `client_secret`** is optional and only used by legacy pre-V6-13 confidential sessions to refresh; fresh PKCE sessions never read, store or send it. When present it lives in the OS keychain, namespaced per installation — DPAPI on Windows, Secret Service on Linux (gnome-keyring or kwallet). See [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring). A working OS keychain is still required for encrypted token storage (the AES key below); there is no on-disk encrypted fallback (issue #9). macOS is not a shipped target in V6; the macOS Keychain path in `keychain.rs` is dormant.
   - **OAuth access/refresh tokens** (Spotify + Teams) live in
     `tokens.json` written atomically by `token_io.rs` — **AES-256-GCM
     ciphertext at rest** (issue #140), decryption key in the OS keychain
@@ -72,7 +66,7 @@ graph TD
 
     subgraph Storage ["Storage"]
         Tokens["tokens.json<br/>(AES-256-GCM ciphertext,<br/>atomic write)"]
-        Secret["OS keychain<br/>(client_secret +<br/>tokens AES key)"]
+        Secret["OS keychain<br/>(legacy client_secret +<br/>tokens AES key)"]
         Config["config.json<br/>(plaintext settings, 0600)"]
     end
 

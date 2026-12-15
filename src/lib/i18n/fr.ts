@@ -351,7 +351,7 @@ export const fr: Dict = {
   'onboarding.instruction1':
     'Ouvrez le tableau de bord développeur Spotify et créez une application.',
   'onboarding.instruction2':
-    'Sous « URI de redirection », ajoutez presencejam://callback (cela indique à Spotify où vous renvoyer).',
+    'Sous « URI de redirection », ajoutez http://127.0.0.1:8899/callback (cela indique à Spotify où vous renvoyer).',
   'onboarding.instruction3':
     'Copiez l’ID client et le secret client depuis les paramètres de l’application.',
   'onboarding.clientIdPlaceholder': 'ID client Spotify à 32 caractères',
@@ -361,7 +361,7 @@ export const fr: Dict = {
   'onboarding.manualUrlHint':
     'Terminez la connexion Spotify dans votre navigateur, puis collez ci-dessous l’adresse complète de la barre d’adresse.',
   'onboarding.manualUrlLabel': 'URL de redirection Spotify',
-  'onboarding.manualUrlPlaceholder': 'presencejam://callback?code=…',
+  'onboarding.manualUrlPlaceholder': 'http://127.0.0.1:8899/callback?code=…',
   'onboarding.submitCode': 'Envoyer le code',
   'onboarding.connectedToSpotify': 'Connecté à Spotify',
   'onboarding.continue': 'Continuer →',

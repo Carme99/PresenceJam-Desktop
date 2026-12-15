@@ -21,7 +21,7 @@ sequenceDiagram
 
     User->>App: Enter Client ID (Settings/Onboarding)
     App->>App: bind one-shot loopback listener 127.0.0.1:<port>/callback
-    Note over App: fallback to presencejam://callback when the port cannot bind
+    Note over App: busy fixed port retries on an ephemeral loopback port;<br/>presencejam://callback only if loopback cannot bind or caller configured it
     App->>App: generate PKCE code_verifier (64 random bytes)
     App->>App: compute code_challenge = SHA256(verifier)
     App->>App: build auth URL, open in system browser
@@ -47,13 +47,19 @@ sequenceDiagram
 - The default redirect is the RFC 8252 loopback listener
   `http://127.0.0.1:8899/callback`. `start_spotify_auth` accepts any
   `http://127.0.0.1:<port>/callback` (port `0` requests an ephemeral port) and
-  binds a **bounded one-shot** local listener for it (300 s, one request, a
-  minimal success page). If the port cannot be bound the flow falls back to
-  `presencejam://callback`, which keeps working through the existing deep-link
-  routing. The `state` parameter is still the CSRF token **and** the per-launch
-  anti-hijack binding; the loopback listener redeems the code through the same
-  `handle_spotify_callback` handler, so both redirect paths share the same
-  validation ladder and token request.
+  binds a **bounded** local listener for it (300 s, ignores stray/favicon
+  requests without a valid code, a minimal success page written only after the
+  token exchange succeeds). A busy fixed port retries binding on an ephemeral
+  loopback port and uses that effective URI — it does **not** switch schemes,
+  because a public-client app registered with the loopback URI would reject an
+  unregistered `presencejam://callback` redirect. The deep-link fallback is
+  reserved for platforms where loopback cannot be bound at all, or callers that
+  explicitly configured `presencejam://callback`. The `state` parameter is
+  still the CSRF token **and** the per-launch anti-hijack binding; the loopback
+  listener redeems the code through the same `handle_spotify_callback` handler,
+  so both redirect paths share the same validation ladder and token request.
+  An `error=`/`error_description=` redirect (e.g. `access_denied`) writes a
+  failure page and emits `spotify-auth-failed`.
 - **Legacy sessions keep refreshing.** A `tokens.json` written before V6-13 has
   no `auth_method`; it deserializes as `legacy_secret` and refreshes with the
   client secret held in the OS keychain, exactly as before. New PKCE sessions
@@ -66,12 +72,14 @@ sequenceDiagram
   stable `spotify_refresh_expiring_soon` / `spotify_refresh_expired` code plus
   guidance. A pre-V6-13 session has no recorded authorization time, so the
   status reports no expiry rather than inventing one.
-- **Errors are actionable.** A token-endpoint 403 /
-  `QUOTA_EXCEEDED` maps to `SpotifyApiError::QuotaExceeded` (user code
-  `quota_exceeded`, guidance: wait for the quota window to reset) instead of a
-  raw status; a 400 `invalid_grant` still means the refresh token is dead and
-  raises the reconnect prompt. `SpotifyApiError::user_code()` and `guidance()`
-  are the contract the V6-13b UI renders.
+- **Errors are actionable.** A token-endpoint 403 with the documented
+  `QUOTA_EXCEEDED` envelope maps to `SpotifyApiError::QuotaExceeded` (user code
+  `quota_exceeded`, guidance: wait for the quota window to reset); a plain or
+  other-reason 403 maps to `Http` 403 (user code `forbidden`, guidance pointing
+  at the Spotify Developer Dashboard app settings). A 400 `invalid_grant` still
+  means the refresh token is dead and raises the reconnect prompt.
+  `SpotifyApiError::user_code()` and `guidance()` are the contract the V6-13b
+  UI renders.
 - **Spotify is optional.** Teams is the required provider. `is_onboarding_complete`
   accepts a Teams-only install, and the polling loop no longer requires a
   Spotify session for `playback.source = system` (or the OS-first `auto` path);
@@ -244,7 +252,7 @@ callbacks. The registration runs **on every launch**, not just at install:
 
 | Scheme                          | Used For                          |
 |---------------------------------|-----------------------------------|
-| `presencejam://callback`        | Spotify OAuth **fallback** redirect (used when the loopback listener's port cannot be bound); the default redirect is `http://127.0.0.1:8899/callback` (V6-13) |
+| `presencejam://callback`        | Spotify OAuth **legacy fallback** redirect (used only when loopback cannot be bound or the caller explicitly configured it); the default redirect is `http://127.0.0.1:8899/callback` (V6-13) |
 
 ### Routing flow
 

@@ -182,7 +182,7 @@ sequenceDiagram
     participant State as AppState
 
     App->>App: app.manage(AppState::new())
-    App->>Keychain: prime Spotify client_secret cache
+    App->>Keychain: prime optional legacy Spotify client_secret cache
     Keychain-->>App: Ok(missing) | Ok(secret)
     App->>Config: load_config()
     Config-->>App: AppConfig | Err (first-launch path)
@@ -244,7 +244,7 @@ sequenceDiagram
     TokenIO->>TokenIO: atomic rewrite tokens.json (spotify: null)
     Commands->>Commands: onboarding_cache.invalidate()
     Commands->>UI: emit("spotify-reconnect-required")
-    UI->>User: Show re-auth wizard (uses start_spotify_reconnect,<br/>reads existing client_secret from keychain)
+    UI->>User: Show re-auth wizard (uses start_spotify_reconnect,<br/>public-client PKCE — no keychain client_secret required)
 ```
 
 ### Commands

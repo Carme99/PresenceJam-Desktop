@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
-  import { loadConfig, mergeWizardConfig, saveConfig } from '#lib/stores/config';
+  import { loadConfig, mergeWizardConfig, saveConfig, configStore, redirectUriFor } from '#lib/stores/config';
   import type { AppConfig, DeviceCodeResponse } from '#lib/types';
   import type { SourceHealthReport } from '#lib/types-generated/SourceHealthReport';
   import type { TestStatusResult } from '#lib/types-generated/TestStatusResult';
@@ -334,7 +334,8 @@
     resetSpotifyAuthFlow();
     devLog('[ONBOARDING] connectSpotify: ENTRY');
     devLog('[ONBOARDING] connectSpotify: spotifyClientId.length=', spotifyClientId.length);
-    devLog('[ONBOARDING] connectSpotify: redirectUri=presencejam://callback');
+    const redirectUri = redirectUriFor($configStore);
+    devLog('[ONBOARDING] connectSpotify: redirectUri=', redirectUri);
 
     setSpotifyPhase('waiting');
     try {
@@ -342,7 +343,7 @@
       await invoke('start_spotify_auth', {
         clientId: spotifyClientId,
         clientSecret: spotifyClientSecret,
-        redirectUri: 'presencejam://callback'
+        redirectUri
       });
       devLog('[ONBOARDING] connectSpotify: invoke SUCCESS');
       devLog('[ONBOARDING] connectSpotify: setSpotifyPhase(waiting)');
@@ -749,7 +750,7 @@
             <h3>{t('onboarding.getCredentials')}</h3>
             <ol>
               <li>{t('onboarding.instruction1')} (<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>)</li>
-              <li>{t('onboarding.instruction2')} (<code>presencejam://callback</code>)</li>
+              <li>{t('onboarding.instruction2')} (<code>{redirectUriFor($configStore)}</code>)</li>
               <li>{t('onboarding.instruction3')}</li>
             </ol>
           </div>

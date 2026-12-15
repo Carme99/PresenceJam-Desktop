@@ -30,7 +30,7 @@ Before diving in, check these basics:
 **Fix:**
 1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Select your app → **Edit Settings**
-3. Under **Redirect URIs**, add: `presencejam://callback`
+3. Under **Redirect URIs**, add: `http://127.0.0.1:8899/callback` (add `presencejam://callback` too only if you use the legacy deep-link fallback)
 4. Save settings
 5. Restart the app and try again
 
@@ -48,7 +48,7 @@ Before diving in, check these basics:
 **Cause:** The redirect URL might not have been captured automatically.
 
 **Fix:**
-1. After authorizing Spotify, your browser will redirect to `presencejam://callback?code=XXX...`
+1. After authorizing Spotify, your browser will redirect to `http://127.0.0.1:8899/callback?code=XXX...` (or the legacy `presencejam://callback?code=XXX...` fallback if configured)
 2. Copy the **full URL** from your browser's address bar
 3. Paste it into the app's manual URL input field
 4. Click Submit

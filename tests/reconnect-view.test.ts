@@ -127,7 +127,7 @@ describe('Reconnect view (#557, #558)', () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('start_spotify_reconnect', {
         clientId: CLIENT_ID,
-        redirectUri: 'presencejam://callback'
+        redirectUri: 'http://127.0.0.1:8899/callback'
       })
     );
   });

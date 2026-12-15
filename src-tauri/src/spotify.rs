@@ -768,6 +768,7 @@ impl SpotifyApiError {
             SpotifyApiError::NoActiveDevice => "no_active_device",
             SpotifyApiError::NotPremium => "not_premium",
             SpotifyApiError::QuotaExceeded => "quota_exceeded",
+            SpotifyApiError::Http { status: 403, .. } => "forbidden",
             SpotifyApiError::Transient { .. } => "transient",
             SpotifyApiError::Http { .. } => "http_error",
             SpotifyApiError::Other(_) => "other",
@@ -794,6 +795,9 @@ impl SpotifyApiError {
             SpotifyApiError::NoActiveDevice => {
                 Some("Start playback on a Spotify device, then choose it from the device list.")
             }
+            SpotifyApiError::Http { status: 403, .. } => Some(
+                "Spotify refused this request (HTTP 403). Check the app's redirect URI and settings in the Spotify Developer Dashboard, then try again.",
+            ),
             _ => None,
         }
     }
@@ -908,12 +912,19 @@ pub fn complete_spotify_auth(
             status,
             truncate_for_log(&body)
         );
-        // V6-13: a 403 at the token endpoint is Spotify's quota refusal, and a
-        // 400 `invalid_grant` means the code was already spent/expired. Both
-        // are actionable sentences rather than a bare status number.
+        // V6-13: the documented QUOTA_EXCEEDED 403 is Spotify's quota refusal;
+        // a plain/other-reason 403 is a distinct server refusal and must not
+        // borrow the "wait for quota" guidance. Surface it as the HTTP error
+        // with 403-specific guidance instead.
         if status == 403 {
+            if is_quota_exceeded(403, &body) {
+                return Err(
+                    "Spotify is temporarily over its request quota. Try signing in again later."
+                        .to_string(),
+                );
+            }
             return Err(
-                "Spotify is temporarily over its request quota. Try signing in again later."
+                "Spotify refused the sign-in request (HTTP 403). Check the app's redirect URIs and settings in the Spotify Developer Dashboard, then try again."
                     .to_string(),
             );
         }
@@ -1208,6 +1219,9 @@ fn request_refreshed_token(
             log::warn!("{}", refresh_rejected_log_line());
             return Err(SpotifyApiError::InvalidGrant);
         }
+        // Check the quota envelope before truncation, then bound the logged
+        // body.
+        let quota_exceeded = is_quota_exceeded(status, &body);
         // Issue #796: the body is logged, truncated; the error the caller
         // renders carries the status instead of the raw response.
         let body = truncate_for_log(&body);
@@ -1217,11 +1231,15 @@ fn request_refreshed_token(
             // QUOTA_EXCEEDED reason on the token endpoint too. It is not a
             // dead credential, so it must not clear the session; the actionable
             // meaning is "wait", which the typed variant carries.
-            403 if is_quota_exceeded(status, &body) => SpotifyApiError::QuotaExceeded,
-            // A token-endpoint 403 without the documented reason is still a
-            // server-side refusal, not a dead token; surface the same
-            // "wait, don't re-auth" guidance rather than a raw HTTP code.
-            403 => SpotifyApiError::QuotaExceeded,
+            403 if quota_exceeded => SpotifyApiError::QuotaExceeded,
+            // A plain/other-reason token-endpoint 403 is a distinct refusal,
+            // not an exhausted-quota response; keep it as an Http error so the
+            // caller gets 403 guidance instead of quota guidance.
+            403 => SpotifyApiError::Http {
+                status,
+                context: "Token refresh",
+                body,
+            },
             // Issue #945: a 429 here is the same server-wide window every other
             // Spotify caller consults, so record it before returning.
             429 => {
@@ -3114,6 +3132,18 @@ mod tests {
         assert!(SpotifyApiError::QuotaExceeded
             .guidance()
             .is_some_and(|text| text.contains("quota")));
+
+        // A plain/other-reason 403 is distinct from the quota refusal and has
+        // its own user code + guidance pointing at the dashboard settings.
+        let plain_403 = SpotifyApiError::Http {
+            status: 403,
+            context: "Token refresh",
+            body: String::new(),
+        };
+        assert_eq!(plain_403.user_code(), "forbidden");
+        assert!(plain_403
+            .guidance()
+            .is_some_and(|text| text.contains("403") && text.contains("Dashboard")));
         assert_eq!(SpotifyApiError::InvalidGrant.user_code(), "invalid_grant");
     }
 

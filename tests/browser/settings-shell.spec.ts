@@ -22,7 +22,7 @@ const CONFIG = {
     client_id: 'test-client-id',
     client_secret_set: true,
     client_secret_state: 'present',
-    redirect_uri: 'presencejam://callback'
+    redirect_uri: 'http://127.0.0.1:8899/callback'
   },
   teams: {
     status_format: '🎵 {artist} - {track} 🎧',
@@ -397,7 +397,7 @@ test('Connections renders the disconnected states and Presence renders its switc
     ).toBeVisible();
     await expect(
       page.locator('#settings-panel-connections .connection-row button', {
-        hasText: 'Run Onboarding'
+        hasText: 'Reconnect Spotify'
       })
     ).toBeVisible();
 

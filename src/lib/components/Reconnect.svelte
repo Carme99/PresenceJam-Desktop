@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy, tick } from 'svelte';
   import { currentView } from '#lib/stores/app';
-  import { configStore, loadConfig, clientSecretStateOf } from '#lib/stores/config';
+  import { configStore, loadConfig, clientSecretStateOf, redirectUriFor } from '#lib/stores/config';
   import type { DeviceCodeResponse, SyncStatus } from '#lib/types';
   import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
@@ -53,12 +53,14 @@
   async function refreshConnectionState() {
     await loadConfig();
     if (destroyed) return;
+    // V6-13: reconnect is a public-client PKCE flow and needs only the Client
+    // ID; a missing/locked legacy client_secret is no longer a blocker. The
+    // keychain tri-state is still tracked for the Studio badge, but only a
+    // positively missing Client ID is a missing credential.
     const hasClientId = !!$configStore.spotify.client_id
       && $configStore.spotify.client_id.trim() !== '';
-    const secretState = clientSecretStateOf($configStore);
-    const hasClientSecret = secretState === 'present';
-    keychainUnavailable = secretState === 'unavailable';
-    needsSpotify = !hasClientId || (!hasClientSecret && !keychainUnavailable);
+    keychainUnavailable = clientSecretStateOf($configStore) === 'unavailable';
+    needsSpotify = !hasClientId;
     try {
       const status = await invoke<SyncStatus>('get_sync_status');
       if (destroyed) return;
@@ -157,9 +159,13 @@
       }
     });
 
+    // Auto-start only when Spotify is the provider that needs the sign-in: an
+    // unsolicited OAuth window for a healthy session is user-hostile (#530).
+    // V6-13: a locked/missing legacy keychain entry is no longer a blocker
+    // (the PKCE flow starts without any keychain secret).
     if (
       shouldAutoStartSpotifyReconnect({
-        credentialsMissing: needsSpotify || keychainUnavailable,
+        credentialsMissing: needsSpotify,
         spotifyConnected,
         phase: authFlow.spotify.phase
       })
@@ -185,23 +191,20 @@
     resetSpotifyAuthFlow();
     devLog('[RECONNECT] reconnectSpotify: ENTRY');
     try {
+      // V6-13: the fresh PKCE flow starts without any keychain secret, so a
+      // locked/missing legacy keychain entry must not block reconnection.
       await loadConfig();
-      const secretState = clientSecretStateOf($configStore);
-      keychainUnavailable = secretState === 'unavailable';
-      if (keychainUnavailable) {
-        devLog('[RECONNECT] reconnectSpotify: keychain unavailable, not starting a flow');
-        return;
-      }
-      if (secretState !== 'present') {
-        devLog('[RECONNECT] reconnectSpotify: keychain empty, redirecting to onboarding');
+      keychainUnavailable = clientSecretStateOf($configStore) === 'unavailable';
+      const clientId = $configStore.spotify.client_id;
+      if (!clientId) {
         needsSpotify = true;
         return;
       }
       setSpotifyPhase('waiting');
       try {
         await invoke('start_spotify_reconnect', {
-          clientId: $configStore.spotify.client_id,
-          redirectUri: 'presencejam://callback'
+          clientId,
+          redirectUri: redirectUriFor($configStore)
         });
       } catch (e) {
         devLog('[RECONNECT] reconnectSpotify: invoke failed:', e);
@@ -391,6 +394,12 @@
         </div>
       {:else if spotifyState === 'keychain'}
         <p class="hint">{t('reconnect.keychainUnavailableHint')}</p>
+        <!-- V6-13: the PKCE flow needs only the Client ID, so the keychain
+             being unreadable does not block a fresh reconnect. -->
+        <div class="actions-row">
+          <Button variant="outline" size="sm" onclick={() => void reconnectSpotify()}>{t('settings.reconnectSpotify')}</Button>
+          <Button variant="ghost" size="sm" onclick={goToSettings}>{t('reconnect.manage')}</Button>
+        </div>
       {:else if spotifyState === 'error'}
         <p class="error-message" role="alert">{authFlow.spotify.error}</p>
         <div class="actions-row">

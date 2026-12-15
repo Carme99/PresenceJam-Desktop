@@ -518,7 +518,7 @@ describe('mounted wizard command contracts (#763)', () => {
     expect(invoke).toHaveBeenCalledWith('start_spotify_auth', {
       clientId: spotifyClientId,
       clientSecret: spotifyClientSecret,
-      redirectUri: 'presencejam://callback'
+      redirectUri: 'http://127.0.0.1:8899/callback'
     });
     expect(authFlow.spotify.phase).toBe('waiting');
   });

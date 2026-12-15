@@ -151,26 +151,21 @@ describe('Reconnect view (#560)', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_sync_status'));
     await Promise.resolve();
 
-    expect(container.textContent).toContain('Keychain unavailable');
-    expect(container.textContent).toContain('could not read your saved Spotify Client Secret');
+    // V6-13: a fresh PKCE reconnect needs only the client id; a locked
+    // keychain is not a missing credential and does not block the flow.
     expect(container.textContent).not.toContain('Missing credentials');
     expect(container.textContent).not.toContain('Go to full setup');
-    // No reconnect button either: the flow reads the secret from the keychain
-    // that just failed, so offering it would only fail in the browser.
-    expect(container.textContent).not.toContain('Reconnect Spotify');
-    // And the view must not have launched it on mount.
-    expect(invoke).not.toHaveBeenCalledWith('start_spotify_reconnect', expect.anything());
+    expect(container.textContent).toContain('Reconnect Spotify');
   });
 
-  it('still sends the user to full setup when the credential is genuinely absent', async () => {
+  it('still offers reconnect when the legacy credential is genuinely absent', async () => {
     mockBackend('absent');
     const { container } = render(Reconnect);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_sync_status'));
     await Promise.resolve();
 
-    expect(container.textContent).toContain('Missing credentials');
-    expect(container.textContent).toContain('Go to full setup');
-    expect(container.textContent).not.toContain('Keychain unavailable');
+    expect(container.textContent).not.toContain('Missing credentials');
+    expect(container.textContent).toContain('Reconnect Spotify');
   });
 
   it('offers the reconnect button when the keychain reports the secret present', async () => {

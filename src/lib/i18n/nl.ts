@@ -322,7 +322,7 @@ export const nl: Dict = {
   'onboarding.getCredentials': 'Haal uw Spotify-aanmeldgegevens op',
   'onboarding.instruction1':
     'Open het Spotify-developerdashboard en maak een app.',
-  'onboarding.instruction2': "Voeg onder Redirect-URI's presencejam://callback toe (dit vertelt Spotify waar u naartoe moet worden teruggestuurd).",
+  'onboarding.instruction2': "Voeg onder Redirect-URI's http://127.0.0.1:8899/callback toe (dit vertelt Spotify waar u naartoe moet worden teruggestuurd).",
   'onboarding.instruction3':
     'Kopieer de Client-ID en het Clientgeheim uit de instellingen van de app.',
   'onboarding.clientIdPlaceholder': '32-teken Spotify Client-ID',
@@ -332,7 +332,7 @@ export const nl: Dict = {
   'onboarding.manualUrlHint':
     'Rond het aanmelden met Spotify af in uw browser en plak hieronder het volledige adres uit de adresbalk.',
   'onboarding.manualUrlLabel': 'Spotify-redirect-URL',
-  'onboarding.manualUrlPlaceholder': 'presencejam://callback?code=…',
+  'onboarding.manualUrlPlaceholder': 'http://127.0.0.1:8899/callback?code=…',
   'onboarding.submitCode': 'Code verzenden',
   'onboarding.connectedToSpotify': 'Verbonden met Spotify',
   'onboarding.continue': 'Doorgaan →',

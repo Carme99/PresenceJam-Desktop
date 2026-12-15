@@ -242,8 +242,9 @@ fn conditional_dead_refresh_failure(cleared: bool) -> RefreshFailure {
 
 /// Boot-gate check for the Spotify session (issue #530).
 ///
-/// Refreshing needs the `client_id` (config) plus the `client_secret` (OS
-/// keychain); a missing pair is `Unavailable` — retrying cannot fix it, so
+/// A PKCE session refreshes with the `client_id` alone; only a legacy
+/// `LegacySecret` session additionally needs the `client_secret` from the OS
+/// keychain. A missing credential is `Unavailable` — retrying cannot fix it, so
 /// the user is routed to reconnect instead of looping.
 ///
 /// Issue #561: a keychain that cannot answer *right now* is not a missing
@@ -547,12 +548,12 @@ fn is_onboarding_complete_impl(state: &Arc<AppState>, app: &AppHandle) -> Result
     Ok(complete)
 }
 
-/// Machine-readable code `complete_onboarding` returns when the required
-/// Teams token slot is empty (issue #978).
-///
-/// V6-13 made Spotify optional, so a missing Spotify session no longer blocks
-/// completing onboarding and the wizard must never route to a Spotify step from
-/// this gate.
+/// Machine-readable codes `complete_onboarding` returns when a token slot is
+/// empty (issue #978). The wizard maps each one to localised copy plus the
+/// auth step that fixes it; both-missing yields both codes in a fixed order,
+/// Spotify first, so the wizard sends the user to the first step and the next
+/// Finish surfaces the other.
+const SPOTIFY_NOT_CONNECTED: &str = "spotify_not_connected";
 const TEAMS_NOT_CONNECTED: &str = "teams_not_connected";
 const BOTH_NOT_CONNECTED: &str = "spotify_not_connected,teams_not_connected";
 /// V6-07: the wizard selected `This computer` on a platform with no OS
