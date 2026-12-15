@@ -4,7 +4,7 @@ Day-to-day guide to running PresenceJam.
 
 ## The System Tray
 
-PresenceJam lives in your **system tray** (Windows taskbar or macOS menu bar). The app window starts visible; it is hidden on launch only when `teams.start_minimized` is set or the autostart plugin passes `--minimized` (keeping the taskbar clean).
+PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray). The app window starts visible; it is hidden on launch only when `teams.start_minimized` is set or the autostart plugin passes `--minimized` (keeping the taskbar clean).
 
 **Tray icon behavior:**
 - **Left-click** — open/focus the PresenceJam window
@@ -372,11 +372,11 @@ A binding needs at least one modifier (Ctrl, Alt, Shift, or Cmd on macOS) — a 
 On startup, PresenceJam checks GitHub Releases for a newer version, then re-checks silently every ~24 hours while the app runs. If a new version is found, a small banner appears at the top of the window: **"Update vX.Y.Z available"** with two choices:
 
 - **Download & Install** — downloads with a progress readout and relaunches into the new version immediately.
-- **Install on quit** — opens a confirmation showing the staged version against your current version, with install/skip. The download then runs **in the background with a live percentage in the banner** (`Preparing update — 42%`, or `Preparing…` when the server sends no payload size), so a multi-minute stage is no longer a black box. A **Cancel** button next to the progress readout discards the staged update; a cancel issued while the download is still running cannot stop the transfer already in flight, so it marks the stage abandoned and throws the payload away the moment it lands. Either way the banner returns to its plain offer. The verified update is applied the next time you quit the app (tray → Quit). If the staged update is stale (same version or older than what you're running), it is skipped instead of installed — the banner shows a skipped state with an **Install anyway** override if you really want it (#431). On Windows the installer relaunches the app; on macOS/Linux the new version is picked up on your next launch.
+- **Install on quit** — opens a confirmation showing the staged version against your current version, with install/skip. The download then runs **in the background with a live percentage in the banner** (`Preparing update — 42%`, or `Preparing…` when the server sends no payload size), so a multi-minute stage is no longer a black box. A **Cancel** button next to the progress readout discards the staged update; a cancel issued while the download is still running cannot stop the transfer already in flight, so it marks the stage abandoned and throws the payload away the moment it lands. Either way the banner returns to its plain offer. The verified update is applied the next time you quit the app (tray → Quit). If the staged update is stale (same version or older than what you're running), it is skipped instead of installed — the banner shows a skipped state with an **Install anyway** override if you really want it (#431). On Windows the installer relaunches the app; on Linux the new version is picked up on your next launch.
 
 The banner is dismissible, and a failed *check* (offline, unreachable endpoint, mismatched signature key) is silent — it never blocks the UI.
 
-Update payloads are signature-verified against a key baked into the app (minisign), which is independent of OS code signing — so the macOS unsigned/Gatekeeper note in the README applies to updated builds too. Deferred "Install on quit" updates go through the same verification before they're staged, and are held in memory only — cancelling releases them instead of leaving a file behind.
+Update payloads are signature-verified against a key baked into the app (minisign), which is independent of OS code signing. Deferred "Install on quit" updates go through the same verification before they're staged, and are held in memory only — cancelling releases them instead of leaving a file behind.
 
 **Release channel.** Settings → Updates chooses between **Stable** and **Beta**, and the backend resolves the update candidate from that choice (`updater_bg::check_for_update`) rather than from the plugin's static JS check. Beta builds use the rolling beta feed when available; if that feed is missing or has no newer version, Beta falls back to the stable release. The choice also decides *how* an update installs: on Stable the banner's **Download & Install** works as described above, while on Beta only **Install on quit** is offered, because the immediate download-and-relaunch path is hard-wired to the stable endpoint.
 
@@ -410,7 +410,6 @@ PresenceJam writes `PresenceJam.log` — plus the archives it rotates into — m
 
 ```
 %LOCALAPPDATA%\com.presencejam.app\logs\PresenceJam.log   (Windows)
-~/Library/Logs/com.presencejam.app/PresenceJam.log        (macOS)
 ~/.local/share/com.presencejam.app/logs/PresenceJam.log   (Linux)
 ```
 
@@ -516,4 +515,4 @@ To switch your Spotify or Teams account — there is no Disconnect button:
 2. Under the service you want to switch, click **Reconnect** — this clears the stored tokens and starts a fresh sign-in
 3. Complete the browser sign-in with the other account
 
-If the browser signs you straight back into the old account, quit the app, delete `tokens.json` (`%APPDATA%\com.presencejam.app\PresenceJam\` on Windows, `~/Library/Application Support/com.presencejam.app/PresenceJam/` on macOS, `$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/` on Linux), restart, and re-onboard.
+If the browser signs you straight back into the old account, quit the app, delete `tokens.json` (`%APPDATA%\com.presencejam.app\PresenceJam\` on Windows, `$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/` on Linux), restart, and re-onboard.

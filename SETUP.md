@@ -56,8 +56,8 @@ installing a package, so the "no install required" description still holds.
 Windows filenames carry the version (`PresenceJam-<version>.msi`, `PresenceJam-<version>-setup.exe`); the Linux artifacts do not (`PresenceJam-linux-amd64.deb` / `.AppImage`). See the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) for the current values.
 
 The installer will create:
-- The app in your Applications/start menu
-- A `%APPDATA%\PresenceJam\` (Windows), `~/Library/Application Support/PresenceJam/` (macOS) or `$XDG_CONFIG_HOME/PresenceJam/` (Linux) folder for `config.json`, and a separate bundle-id folder for `tokens.json` — see **What Gets Installed** below
+- The app in your Start menu (Windows) or your app launcher (Linux)
+- A `%APPDATA%\PresenceJam\` (Windows) or `$XDG_CONFIG_HOME/PresenceJam/` (Linux) folder for `config.json`, and a separate bundle-id folder for `tokens.json` — see **What Gets Installed** below
 - A **system tray** icon — the app runs in the background
 
 > **Tip:** When the app first opens, it will show the **Onboarding Wizard** — two steps. Step 1 asks where PresenceJam should listen: **This computer** (recommended; reads the media session Windows and Linux already track, with no Spotify account) or your **Spotify account** (optional). Step 2 connects Microsoft Teams with a one-time device code.
@@ -163,7 +163,7 @@ Upgrading to 3.0 adds new OAuth scopes on both providers, so **both** require a 
 
 Click **Reconnect** in the banner (or Settings → reconnect the service) — you only need to do this once per provider.
 
-Your `tokens.json` migrates automatically: on first read, v3.0 detects a ≤2.x plaintext file, encrypts it with AES-256-GCM, and rewrites it. No manual step. For folder-copy backups, copy BOTH directories — they are not co-located (issue #300): `config.json` lives in `%APPDATA%\PresenceJam\` / `~/Library/Application Support/PresenceJam/` / `$XDG_CONFIG_HOME/PresenceJam/`, while `tokens.json` lives under the bundle-id folder `%APPDATA%\com.presencejam.app\PresenceJam\` / `~/Library/Application Support/com.presencejam.app/PresenceJam/` / `$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/`.
+Your `tokens.json` migrates automatically: on first read, v3.0 detects a ≤2.x plaintext file, encrypts it with AES-256-GCM, and rewrites it. No manual step. For folder-copy backups, copy BOTH directories — they are not co-located (issue #300): `config.json` lives in `%APPDATA%\PresenceJam\` / `$XDG_CONFIG_HOME/PresenceJam/`, while `tokens.json` lives under the bundle-id folder `%APPDATA%\com.presencejam.app\PresenceJam\` / `$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/`.
 
 ---
 
@@ -171,16 +171,16 @@ Your `tokens.json` migrates automatically: on first read, v3.0 detects a ≤2.x 
 
 ```
 %APPDATA%\PresenceJam\          (Windows)
-~/Library/Application Support/PresenceJam/  (macOS)
+$XDG_CONFIG_HOME/PresenceJam/   (Linux)
 └── config.json       # Your settings
 %APPDATA%\com.presencejam.app\PresenceJam\  (Windows — bundle-id folder)
-~/Library/Application Support/com.presencejam.app/PresenceJam/  (macOS)
+$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/  (Linux — bundle-id folder)
 └── tokens.json       # Spotify + Teams tokens (AES-256-GCM ciphertext; decryption key in the OS keychain — see SECURITY.md)
 %LOCALAPPDATA%\com.presencejam.app\logs\    (Windows — bundle-id folder)
-~/Library/Logs/com.presencejam.app/         (macOS — bundle-id folder)
+~/.local/share/com.presencejam.app/logs/    (Linux — bundle-id folder)
 └── PresenceJam.log   # Live log; rotated by size, with bounded archives (Settings → Logging)
 ```
-(Linux uses `$XDG_CONFIG_HOME` instead of `%APPDATA%` / `~/Library/Application Support` for `config.json` and `tokens.json`, and `~/.local/share` in place of `%LOCALAPPDATA%` for the logs; the layout is otherwise the same.) **`config.json`, `tokens.json` and the logs live in three different folders** — Tauri's config/token path and `app_log_dir()` both append the bundle identifier `com.presencejam.app` (issue #300), so back up or delete all three. A `config.json` that no longer parses as JSON is renamed out of the way as `config.json.bak` in that same folder and the app boots on defaults, so a broken file is never silently overwritten — see [TROUBLESHOOTING.md — The app came up with default settings](./TROUBLESHOOTING.md#the-app-came-up-with-default-settings).
+**`config.json`, `tokens.json` and the logs live in three different folders** — Tauri's config/token path and `app_log_dir()` both append the bundle identifier `com.presencejam.app` (issue #300), so back up or delete all three. A `config.json` that no longer parses as JSON is renamed out of the way as `config.json.bak` in that same folder and the app boots on defaults, so a broken file is never silently overwritten — see [TROUBLESHOOTING.md — The app came up with default settings](./TROUBLESHOOTING.md#the-app-came-up-with-default-settings).
 
 No data is sent to any third-party server — all tokens stay on your machine.
 
@@ -191,7 +191,6 @@ No data is sent to any third-party server — all tokens stay on your machine.
 1. **Quit the app** — right-click the tray icon → Quit
 2. **Delete the app:**
    - Windows: Settings → Apps → PresenceJam → Uninstall
-   - macOS: Drag PresenceJam from Applications to Trash
    - Linux (deb): `sudo apt remove presence-jam` (or `sudo dpkg -r presence-jam`)
    - Linux (AppImage): just delete the AppImage file (and the `~/.local/bin` copy if you followed the launcher recipe in the README)
 3. **Delete user data** (optional) — `config.json`, `tokens.json` and the logs live in three different folders:
@@ -202,18 +201,12 @@ No data is sent to any third-party server — all tokens stay on your machine.
    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\com.presencejam.app\logs"
    ```
    ```bash
-   # macOS
-   rm -rf ~/Library/Application\ Support/PresenceJam
-   rm -rf ~/Library/Application\ Support/com.presencejam.app/PresenceJam
-   rm -rf ~/Library/Logs/com.presencejam.app
-   ```
-   ```bash
    # Linux
    rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/PresenceJam"
    rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/com.presencejam.app/PresenceJam"
    rm -rf ~/.local/share/com.presencejam.app/logs
    ```
-4. **Remove the login entry** if **Launch at Login** was on: Windows and macOS remove it with the app; on Linux delete `~/.config/autostart/PresenceJam.desktop`. Also delete `~/.local/share/applications/presence-jam-handler.desktop` — the deep-link scheme registration writes that file on every Linux launch (`register_all`, issue #66), so it exists for every Linux install regardless of package format. A `~/.local/share/applications/presencejam.desktop` is separate and exists only if you wrote one for an AppImage install (see [AppImage launcher entry](#appimage-launcher-entry-linux-optional)).
+4. **Remove the login entry** if **Launch at Login** was on: Windows removes it with the app; on Linux delete `~/.config/autostart/PresenceJam.desktop`. Also delete `~/.local/share/applications/presence-jam-handler.desktop` — the deep-link scheme registration writes that file on every Linux launch (`register_all`, issue #66), so it exists for every Linux install regardless of package format. A `~/.local/share/applications/presencejam.desktop` is separate and exists only if you wrote one for an AppImage install (see [AppImage launcher entry](#appimage-launcher-entry-linux-optional)).
 
 Your Spotify app credentials (Client ID/Secret) in the Spotify Developer Dashboard are unaffected — revoke them separately if you want to fully disconnect.
 
@@ -221,7 +214,7 @@ Your Spotify app credentials (Client ID/Secret) in the Spotify Developer Dashboa
 
 <a name="linux-keyring"></a>
 
-PresenceJam stores your Spotify `client_secret` in the OS keychain (the same place Firefox/Chromium store website passwords). On Windows and macOS this works automatically; on Linux it requires a system keyring daemon to be installed and running.
+PresenceJam stores your Spotify `client_secret` in the OS keychain (the same place Firefox/Chromium store website passwords). On Windows this works automatically; on Linux it requires a system keyring daemon to be installed and running.
 
 If PresenceJam fails to start with an error mentioning "OS keychain is unavailable" or "Failed to open keychain entry", your Linux setup is missing a keyring. Install one of the following:
 

@@ -373,8 +373,8 @@ security regression.
 ### Build provenance attestation
 
 Since v4.0.0, the release workflow generates a **SLSA build provenance
-attestation** for every packaged artifact (macOS DMG, Windows MSI, Linux
-`.deb`/`.AppImage` and their updater companions) via
+attestation** for every packaged artifact (Windows MSI/NSIS, Linux
+`.deb`/`.rpm`/`.AppImage` and their updater companions) via
 [actions/attest-build-provenance](https://github.com/actions/attest-build-provenance)
 (itself SHA-pinned). The attestation is a signed DSSE document produced by
 GitHub's artifact-attestation infrastructure; it binds the artifact's
@@ -603,23 +603,22 @@ count of 11 is explained rather than merely tolerated.
 
 ## Release Pipeline Token Rotation
 
-The release workflow (`.github/workflows/release.yml`) uses two repository secrets to publish to package managers. Both are personal access tokens (PATs) held by the maintainer and must be rotated every 30 days to limit blast radius if the token leaks through any other channel (CI logs, tap repo history, developer machine, etc.).
+The release workflow (`.github/workflows/release.yml`) uses one repository secret to publish to package managers: `WINGET_TOKEN`. It is a personal access token (PAT) held by the maintainer and must be rotated every 30 days to limit blast radius if the token leaks through any other channel (CI logs, fork history, developer machine, etc.). The former `HOMEBREW_TAP_TOKEN` was retired with the macOS release target in V6 and is no longer an active release secret (see `docs/RELEASING.md`).
 
 | Secret | Scope | Stored where | Rotation check |
 |---|---|---|---|
-| `HOMEBREW_TAP_TOKEN` | `contents:write` on `carme99/homebrew-tap` only (fine-grained PAT) | GitHub Actions secrets | When did the token last rotate? If >30 days, generate a new fine-grained PAT with the same scope, update the secret, revoke the old one. |
-| `WINGET_TOKEN` | `public_repo` + `workflow` on `Carme99/winget-pkgs` fork only (classic PAT; `komac sync-fork` then PR fork → `microsoft/winget-pkgs`) | GitHub Actions secrets | Same as above. |
+| `WINGET_TOKEN` | `public_repo` + `workflow` on `Carme99/winget-pkgs` fork only (classic PAT; `komac sync-fork` then PR fork → `microsoft/winget-pkgs`) | GitHub Actions secrets | When did the token last rotate? If >30 days, generate a new classic PAT with the same scope, update the secret, revoke the old one. |
 
 **Rotation procedure:**
-1. Generate new PATs on GitHub: for `HOMEBREW_TAP_TOKEN` create a **fine-grained PAT** (Settings → Developer settings → Personal access tokens → Fine-grained tokens) scoped to `carme99/homebrew-tap` with `contents:write`; for `WINGET_TOKEN` create a **classic PAT** (Settings → Developer settings → Personal access tokens → Tokens (classic)) with scopes `public_repo` + `workflow` on the `Carme99/winget-pkgs` fork (vedantmgoyal2009/winget-releaser requires classic + workflow scope; fine-grained 422s with "workflow scope required"). See table above for per-secret scope.
-2. In the PresenceJam-Desktop repo, go to Settings → Secrets and variables → Actions. Update each secret value to the new token.
-3. Revoke the old tokens on GitHub (Settings → Developer settings → Personal access tokens → … → Delete).
-4. Trigger a dry-run of the release workflow (push a `v0.0.0-test` tag, then delete it) to confirm the new tokens work.
+1. Generate a new PAT on GitHub: for `WINGET_TOKEN` create a **classic PAT** (Settings → Developer settings → Personal access tokens → Tokens (classic)) with scopes `public_repo` + `workflow` on the `Carme99/winget-pkgs` fork (vedantmgoyal2009/winget-releaser requires classic + workflow scope; fine-grained 422s with "workflow scope required"). See table above for scope.
+2. In the PresenceJam-Desktop repo, go to Settings → Secrets and variables → Actions. Update the `WINGET_TOKEN` secret value to the new token.
+3. Revoke the old token on GitHub (Settings → Developer settings → Personal access tokens → … → Delete).
+4. Trigger a dry-run of the release workflow (push a `v0.0.0-test` tag, then delete it) to confirm the new token works.
 5. Record the rotation in the repo's release notes / changelog under "Internal / security".
 
-**Why fine-grained where possible, not classic everywhere:** A classic PAT grants the token owner full access to every repository they can see. If `HOMEBREW_TAP_TOKEN` leaks, a classic PAT lets the attacker push to PresenceJam-Desktop, the homebrew tap, and any other repo under the Carme99 account. A fine-grained PAT scoped to a single repo with `contents:write` only leaks the ability to push to that one repo. `WINGET_TOKEN` is the exception: the winget releaser action only supports classic PATs with `workflow` scope (fine-grained returns 422), so it stays classic but is scoped to the `Carme99/winget-pkgs` fork, not `microsoft/winget-pkgs`, and is rotated on the same 30-day cadence.
+**Why a classic PAT is unavoidable here:** A classic PAT grants the token owner full access to every repository they can see, which is why a fine-grained PAT is preferred where a workflow supports it. The winget releaser action only supports classic PATs with `workflow` scope (fine-grained returns 422), so `WINGET_TOKEN` stays classic but is scoped to the `Carme99/winget-pkgs` fork, not `microsoft/winget-pkgs`, and that fork-scoping plus the 30-day rotation bounds its exposure.
 
-**Why 30 days:** A compromise window of 30 days balances the operational cost of rotation against the average time-to-detection for token misuse in monitoring (per GitHub's own PAT guidance). A 30-day window bounds a leaked PAT's exposure to a month, and both tokens are fine-grained or fork-scoped so rotation is cheap. `docs/RELEASING.md` requires the same 30-day cadence; a longer one increases the blast radius of any leak.
+**Why 30 days:** A compromise window of 30 days balances the operational cost of rotation against the average time-to-detection for token misuse in monitoring (per GitHub's own PAT guidance). A 30-day window bounds a leaked PAT's exposure to a month, and the token is fork-scoped so rotation is cheap. `docs/RELEASING.md` requires the same 30-day cadence; a longer one increases the blast radius of any leak.
 
 ## Open Source
 

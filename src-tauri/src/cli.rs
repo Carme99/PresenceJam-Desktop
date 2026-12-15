@@ -41,7 +41,7 @@ pub(crate) const SERVE_TOKEN_FILE_FLAG: &str = "--serve-token-file";
 /// poller the GUI runs, but installs SIGTERM/SIGINT handlers, omits
 /// every GUI surface (window, tray, app menu, deep-link, single-
 /// instance lock), and exits 0 on a clean stop signal. Packaging units
-/// live under `packaging/{systemd,launchd,windows}/`.
+/// live under `packaging/{systemd,windows}/`.
 pub(crate) const DAEMON_FLAG: &str = "--daemon";
 
 /// What the argv asked for. A CLI flag is an *alternative* to launching the
@@ -278,10 +278,9 @@ FLAGS:
   --daemon     Run as a supervised headless daemon (issue #896): no
                 window, no tray, no app menu, no deep-link registration,
                 no single-instance lock. The poller starts automatically
-                and exits 0 on SIGTERM (Unix; systemd / launchd) or on a
+                and exits 0 on SIGTERM (Unix; systemd) or on a
                 `taskkill` (Windows; Task Scheduler). Packaging units for
-                systemd, launchd and Task Scheduler live under
-                `packaging/`.
+                systemd and Task Scheduler live under `packaging/`.
   --help        Print this help and exit 0.
   --minimized   Start with the window hidden. The autostart plugin passes
                 this, and it still launches the GUI.

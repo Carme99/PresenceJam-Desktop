@@ -7,17 +7,13 @@ Common problems and how to fix them.
 Before diving in, check these basics:
 
 - The app is minimized to **system tray**, not closed — right-click tray icon to quit
-- Your user profile has **write access** to the config folder — `%APPDATA%\PresenceJam\` (Windows), `~/Library/Application Support/PresenceJam/` (macOS), `$XDG_CONFIG_HOME/PresenceJam/` (Linux)
+- Your user profile has **write access** to the config folder — `%APPDATA%\PresenceJam\` (Windows), `$XDG_CONFIG_HOME/PresenceJam/` (Linux)
 - You're connected to the **same network** (no corporate proxy blocking Spotify/Teams APIs)
 - Both **Spotify Premium** and **Microsoft 365 Teams** accounts are active
 
-## First run on macOS and Linux
+## First run on Linux
 
-### macOS: the app is blocked as an unidentified developer
-
-**Cause:** the DMG is unsigned (Apple Developer Program enrollment is out of scope — see issue #90), so Gatekeeper refuses the first launch.
-
-**Fix:** right-click the app → **Open**, or System Settings → Privacy & Security → **Open Anyway**. Subsequent opens work without the prompt. The same applies after an update, because updated `.app` builds are unsigned too.
+**macOS is not shipped in V6:** V6 releases build Windows and Linux only, so there is no macOS DMG or Homebrew cask to open. See [docs/PLATFORMS.md — macOS — not shipped in V6](./docs/PLATFORMS.md#macos--not-shipped-in-v6).
 
 ### Linux: no tray icon and no window
 
@@ -115,7 +111,7 @@ invalidated, but the reconnect flow re-probes the keychain on every entry.
 **Cause:** The OS keychain could not be read — typically a locked Secret Service keyring on Linux, or a denied credential store. This is **not** the same as "no stored credential": your Spotify Client Secret is still in the keychain, the app just cannot reach it right now. Treating the two alike is what used to push a fully set-up user back through the Spotify wizard.
 
 **Fix:**
-1. On Linux, unlock your keyring and make sure a Secret Service daemon is running — see [SETUP.md — Linux: System Keyring Required](./SETUP.md#linux-keyring). On Windows/macOS an unavailable store usually means the credential manager is locked by policy.
+1. On Linux, unlock your keyring and make sure a Secret Service daemon is running — see [SETUP.md — Linux: System Keyring Required](./SETUP.md#linux-keyring). On Windows an unavailable store usually means the credential manager is locked by policy.
 2. Re-enter the Reconnect view: it re-probes the keychain on every entry.
 3. There is deliberately **no Reconnect button** while this state is showing — the sign-in flow reads the secret from the same keychain that cannot answer, so it would only open a browser window that fails. You do **not** need to re-enter your Client ID/Secret.
 
@@ -177,7 +173,7 @@ icon and no window](#linux-no-tray-icon-and-no-window). Closing without a
 tray is a full quit: re-launch the app to start a fresh session.
 
 **To prevent it from starting automatically:**
-- Turn off **Launch at Login** in Settings. The login entry it writes is the Windows/macOS login item or `~/.config/autostart/PresenceJam.desktop` on Linux; delete that file if the app is already uninstalled.
+- Turn off **Launch at Login** in Settings. The login entry it writes is the Windows login item or `~/.config/autostart/PresenceJam.desktop` on Linux; delete that file if the app is already uninstalled.
 
 ### A detached Logs/Settings window disappeared
 
@@ -210,7 +206,6 @@ tray is a full quit: re-launch the app to start a fresh session.
    | OS | Path |
    |----|------|
    | Windows | `%APPDATA%\PresenceJam\config.json.bak` |
-   | macOS | `~/Library/Application Support/PresenceJam/config.json.bak` |
    | Linux | `$XDG_CONFIG_HOME/PresenceJam/config.json.bak` (usually `~/.config/PresenceJam/`) |
 
 The backup name is fixed — `config.json.bak`, never timestamped — and the rename is best-effort: if it fails, the app logs that too and still boots on defaults, leaving your original file untouched. `tokens.json` is unaffected and lives in a different folder entirely (see [SETUP.md — What Gets Installed](./SETUP.md#what-gets-installed)).
@@ -290,7 +285,6 @@ False positives are prevented via word-boundary checks — words like `class`, `
 **Direct filesystem** — `PresenceJam.log` plus its rotated archives, managed by the logging plugin:
 ```
 %LOCALAPPDATA%\com.presencejam.app\logs\PresenceJam.log   (Windows)
-~/Library/Logs/com.presencejam.app/PresenceJam.log        (macOS)
 ~/.local/share/com.presencejam.app/logs/PresenceJam.log   (Linux)
 ```
 
@@ -351,7 +345,7 @@ If you're on a corporate network that blocks these domains, the app won't work. 
 **Fix:**
 1. Try disabling VPN temporarily
 2. Verify you can reach Spotify.com in your browser
-3. Check your firewall hasn't blocked the app — Windows Defender Firewall, the macOS firewall, or a distro firewall (ufw/firewalld)
+3. Check your firewall hasn't blocked the app — Windows Defender Firewall or a distro firewall (ufw/firewalld)
 
 ## Uninstalling
 
@@ -360,7 +354,6 @@ To fully remove PresenceJam:
 1. **Quit the app** (right-click tray → Quit)
 2. **Delete the app:**
    - Windows: Settings → Apps → PresenceJam → Uninstall
-   - macOS: Drag PresenceJam from Applications to Trash
    - Linux (deb): `sudo apt remove presence-jam` (or `sudo dpkg -r presence-jam`)
    - Linux (AppImage): delete the AppImage file
 3. **Delete user data** (optional — removes all tokens and config).
@@ -370,9 +363,6 @@ To fully remove PresenceJam:
    %APPDATA%\PresenceJam\                          (Windows — config.json)
    %APPDATA%\com.presencejam.app\PresenceJam\      (Windows — tokens.json)
    %LOCALAPPDATA%\com.presencejam.app\logs\        (Windows — logs)
-   ~/Library/Application Support/PresenceJam/                    (macOS — config.json)
-   ~/Library/Application Support/com.presencejam.app/PresenceJam/ (macOS — tokens.json)
-   ~/Library/Logs/com.presencejam.app/                            (macOS — logs)
    ${XDG_CONFIG_HOME:-$HOME/.config}/PresenceJam/                 (Linux — config.json)
    ${XDG_CONFIG_HOME:-$HOME/.config}/com.presencejam.app/PresenceJam/ (Linux — tokens.json)
    ~/.local/share/com.presencejam.app/logs/                       (Linux — logs)
@@ -383,6 +373,6 @@ To fully remove PresenceJam:
    Remove-Item -Recurse -Force "$env:APPDATA\com.presencejam.app\PresenceJam"
    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\com.presencejam.app\logs"
    ```
-4. **Remove the login entry** if **Launch at Login** was on — delete `~/.config/autostart/PresenceJam.desktop` on Linux; Windows and macOS remove it with the app. Also delete `~/.local/share/applications/presence-jam-handler.desktop`: the deep-link registration writes it on every Linux launch, so it is there for every Linux install. A `~/.local/share/applications/presencejam.desktop` is separate and exists only if you created one for an AppImage install.
+4. **Remove the login entry** if **Launch at Login** was on — delete `~/.config/autostart/PresenceJam.desktop` on Linux; Windows removes it with the app. Also delete `~/.local/share/applications/presence-jam-handler.desktop`: the deep-link registration writes it on every Linux launch, so it is there for every Linux install. A `~/.local/share/applications/presencejam.desktop` is separate and exists only if you created one for an AppImage install.
 
 Note: Your Spotify app credentials in the Spotify Developer Dashboard are unaffected.

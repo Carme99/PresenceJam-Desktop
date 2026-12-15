@@ -4,8 +4,7 @@
 //! launches. It installs SIGTERM/SIGINT handlers (Unix), starts the
 //! poller, and blocks until either:
 //!
-//! * the operator sends a stop signal (the systemd unit, the launchd
-//!   `KeepAlive SuccessfulExit=true` policy, or `kill <pid>`), or
+//! * the operator sends a stop signal (the systemd unit or `kill <pid>`), or
 //! * the poller self-exits (the five-strike auth failure, a closed
 //!   stop channel, an unrecoverable Graph outage).
 //!
@@ -81,7 +80,7 @@ pub type DaemonResult = Result<(), String>;
 /// surfaced as a clean exit 0.
 ///
 /// On Unix the function registers handlers for SIGTERM (systemd
-/// `ExecStop=`, launchd `Stop` signal) and SIGINT (interactive Ctrl+C
+/// `ExecStop=`) and SIGINT (interactive Ctrl+C
 /// during debugging). On Windows the function skips signal
 /// registration; `taskkill` is the documented stop path.
 pub fn run(state: Arc<AppState>, app: AppHandle, shutdown: Arc<AtomicBool>) -> DaemonResult {
@@ -160,7 +159,7 @@ fn join_timeout(handle: &thread::JoinHandle<()>, timeout: Duration) -> bool {
 /// (Unix only). `SIGHUP` is intentionally NOT handled — the daemon's
 /// config is read at startup and there is no "reload" surface to
 /// trigger; treating SIGHUP as a stop would surprise operators used
-/// to the systemd / launchd convention.
+/// to the systemd convention.
 ///
 /// Errors are propagated as `Err(String)` so the caller can surface
 /// them to stderr and exit 1 — a daemon that cannot install signal
