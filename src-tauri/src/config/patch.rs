@@ -157,6 +157,22 @@ pub struct LoggingPatch {
     pub presence_history: Option<bool>,
 }
 
+/// Field-level patch for the `history` section (V6-11).
+///
+/// The opt-in listening-history store's three settings ride the same
+/// partial-write path as every other section: absent fields leave the stored
+/// value untouched, and `clamp_history` re-bounds the two numbers after merge.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+pub struct HistoryPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entries: Option<u32>,
+}
+
 /// Field-level patch for the `status_rules` section (CfgDiag#0, issue #535).
 ///
 /// A named list is replaced wholesale — there is no per-entry addressing, so
@@ -223,6 +239,9 @@ pub struct ConfigPatch {
     pub polling: Option<PollingPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logging: Option<LoggingPatch>,
+    /// Opt-in local listening-history store (V6-11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryPatch>,
     /// Release channel for the updater (issue #767).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdatesPatch>,
@@ -379,6 +398,19 @@ pub fn apply_patch(base: &mut AppConfig, patch: &ConfigPatch) {
         }
         if let Some(v) = p.presence_history {
             base.logging.presence_history = v;
+        }
+    }
+    // V6-11: the opt-in listening-history store settings. `clamp_history`
+    // re-bounds the two numbers on the write path.
+    if let Some(p) = &patch.history {
+        if let Some(v) = p.enabled {
+            base.history.enabled = v;
+        }
+        if let Some(v) = p.retention_days {
+            base.history.retention_days = v;
+        }
+        if let Some(v) = p.max_entries {
+            base.history.max_entries = v;
         }
     }
     // Issue #767: the release channel. Replaced wholesale (it is a single

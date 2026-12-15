@@ -85,6 +85,9 @@ pub struct SessionState {
     network_failures: AtomicU8,
     gate_reason: Mutex<Option<String>>,
     track_fingerprint: Mutex<Option<crate::history::TrackFingerprint>>,
+    /// V6-11: per-session capture marker for the opt-in listening-history
+    /// store (last recorded track fingerprint + derived start instant).
+    listening_capture: Mutex<crate::listening_history::CaptureState>,
 }
 impl SessionState {
     pub(crate) fn new() -> Self {
@@ -99,6 +102,7 @@ impl SessionState {
             network_failures: AtomicU8::new(0),
             gate_reason: Mutex::new(None),
             track_fingerprint: Mutex::new(None),
+            listening_capture: Mutex::new(crate::listening_history::CaptureState::default()),
         }
     }
     /// The quiet-hours pause latch for [`super::poll_once::quiet_pause_iteration`].
@@ -122,6 +126,11 @@ impl SessionState {
     /// publish contract (finding D11, issue #694) against this slot.
     pub(super) fn write_clocks_slot(&self) -> &Mutex<super::clocks::WriteClocks> {
         &self.write_clocks
+    }
+    /// V6-11: the listening-history capture marker slot (one per session, so
+    /// two test sessions never share dedupe state).
+    pub(crate) fn listening_capture_slot(&self) -> &Mutex<crate::listening_history::CaptureState> {
+        &self.listening_capture
     }
     /// The preferred-presence slot (issue #866). Owned by the
     /// [`super::presence`] arm/clear/expiry helpers.

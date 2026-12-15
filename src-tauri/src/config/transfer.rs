@@ -1,6 +1,6 @@
 use super::clamp::{
-    clamp_locale, clamp_logging, clamp_polling, clamp_presence_profiles, clamp_rules,
-    clamp_shortcuts, clamp_teams,
+    clamp_history, clamp_locale, clamp_logging, clamp_polling, clamp_presence_profiles,
+    clamp_rules, clamp_shortcuts, clamp_teams,
 };
 use super::io::{clamped_config, replace_with_backup};
 use super::migrate::{migrate_config, stamp_schema_version, SCHEMA_VERSION};
@@ -159,6 +159,7 @@ pub(crate) fn strip_client_secret_from_extras(config: &mut AppConfig) -> usize {
         &mut config.teams.preferred_presence.extra,
         &mut config.polling.extra,
         &mut config.logging.extra,
+        &mut config.history.extra,
         &mut config.updates.extra,
         &mut config.playback.extra,
         &mut config.notifications.extra,
@@ -277,6 +278,7 @@ pub fn prepare_import(raw: &str) -> Result<PreparedImport, String> {
     clamp_teams(&mut config.teams);
     clamp_rules(&mut config.status_rules);
     clamp_logging(&mut config.logging);
+    clamp_history(&mut config.history);
     // Issue #869: clamp the profile list + active id on every load
     // (mirrors the other `clamp_*` calls). The active-profile pointer
     // is cleared if its name no longer matches — a hand-edited config

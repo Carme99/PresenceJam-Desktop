@@ -31,14 +31,14 @@ pub use migrate::{
     LegacySecretOutcome, SCHEMA_VERSION, SPOTIFY_SECRET_CONFLICT_EVENT,
 };
 pub use patch::{
-    apply_patch, ConfigPatch, LoggingPatch, NotificationsPatch, PlaybackPatch, PollingPatch,
-    ShortcutsPatch, SpotifyPatch, StatusRulesPatch, TeamsPatch, UpdatesPatch,
+    apply_patch, ConfigPatch, HistoryPatch, LoggingPatch, NotificationsPatch, PlaybackPatch,
+    PollingPatch, ShortcutsPatch, SpotifyPatch, StatusRulesPatch, TeamsPatch, UpdatesPatch,
 };
 pub use schema::{
-    apply_log_level, AppConfig, ClientSecretState, LoggingConfig, NotificationsConfig,
-    PlaybackConfig, PollingConfig, PreferredPresenceConfig, PresenceProfile, QuietHoursEntry,
-    ShortcutsConfig, SpotifyConfig, StatusRulesConfig, TeamsConfig, TrackRuleAction,
-    TrackRuleEntry, TrackRuleMatchKind, UpdateChannel, UpdatesConfig,
+    apply_log_level, AppConfig, ClientSecretState, HistoryConfig, LoggingConfig,
+    NotificationsConfig, PlaybackConfig, PollingConfig, PreferredPresenceConfig, PresenceProfile,
+    QuietHoursEntry, ShortcutsConfig, SpotifyConfig, StatusRulesConfig, TeamsConfig,
+    TrackRuleAction, TrackRuleEntry, TrackRuleMatchKind, UpdateChannel, UpdatesConfig,
     DEFAULT_TOGGLE_PLAYBACK_SHORTCUT, DEFAULT_TOGGLE_SYNC_SHORTCUT,
 };
 pub use snooze::{
@@ -4411,5 +4411,162 @@ mod tests {
     fn test_config_changed_event_name_contract() {
         assert_eq!(CONFIG_CHANGED_EVENT, "config-changed");
         assert_eq!(STALE_REVISION_MARKER, "stale-config-revision");
+    }
+
+    // ---------------------------------------------------------------
+    // V6-11: opt-in listening-history store config section.
+    // ---------------------------------------------------------------
+
+    /// Default-off privacy guarantee: a fresh config has history disabled and
+    /// a pre-V6-11 document without the section loads as the documented
+    /// defaults (disabled, 365 days, 50 000 entries).
+    #[test]
+    fn test_history_config_defaults_off_and_pre_history_documents_load() {
+        let default = AppConfig::default();
+        assert!(!default.history.enabled);
+        assert_eq!(default.history.retention_days, 365);
+        assert_eq!(default.history.max_entries, 50_000);
+
+        let legacy: AppConfig =
+            serde_json::from_str(r#"{"autostart": true, "teams": {"status_format": "x"}}"#)
+                .expect("a pre-history config must load");
+        assert!(!legacy.history.enabled);
+        assert_eq!(legacy.history.retention_days, 365);
+        assert_eq!(legacy.history.max_entries, 50_000);
+
+        // A partially specified section keeps the per-field serde defaults.
+        let partial: AppConfig =
+            serde_json::from_str(r#"{"history": {"enabled": true}}"#).expect("must load");
+        assert!(partial.history.enabled);
+        assert_eq!(partial.history.retention_days, 365);
+        assert_eq!(partial.history.max_entries, 50_000);
+    }
+
+    /// The section round-trips through the persist path (clamped_config +
+    /// serde) and retains unknown nested keys like every other section.
+    #[test]
+    fn test_history_config_round_trip_and_extra_retention() {
+        let mut cfg = AppConfig::default();
+        cfg.history.enabled = true;
+        cfg.history.retention_days = 30;
+        cfg.history.max_entries = 1_000;
+        cfg.history
+            .extra
+            .insert("future_knob".to_string(), serde_json::json!({"on": true}));
+        let persisted = clamped_config(&cfg);
+        let json = serde_json::to_string_pretty(&persisted).expect("must serialize");
+        let back: AppConfig = serde_json::from_str(&json).expect("must re-parse");
+        assert!(back.history.enabled);
+        assert_eq!(back.history.retention_days, 30);
+        assert_eq!(back.history.max_entries, 1_000);
+        assert_eq!(
+            back.history.extra.get("future_knob"),
+            Some(&serde_json::json!({"on": true}))
+        );
+    }
+
+    /// Out-of-band history values clamp to the documented band on save.
+    #[test]
+    fn test_clamp_history_bounds_fields() {
+        let mut h = HistoryConfig {
+            retention_days: 1,
+            max_entries: 1,
+            ..HistoryConfig::default()
+        };
+        crate::config::clamp::clamp_history(&mut h);
+        assert_eq!(h.retention_days, 7);
+        assert_eq!(h.max_entries, 100);
+
+        h.retention_days = 99_999;
+        h.max_entries = u32::MAX;
+        crate::config::clamp::clamp_history(&mut h);
+        assert_eq!(h.retention_days, 3650);
+        assert_eq!(h.max_entries, 500_000);
+
+        // 0 means "no time-based pruning" and stays 0.
+        h.retention_days = 0;
+        crate::config::clamp::clamp_history(&mut h);
+        assert_eq!(h.retention_days, 0);
+
+        // Through clamped_config (the write path).
+        let mut cfg = AppConfig::default();
+        cfg.history.max_entries = 5;
+        let clamped = clamped_config(&cfg);
+        assert_eq!(clamped.history.max_entries, 100);
+    }
+
+    /// The history section rides ConfigPatch: naming one field leaves the
+    /// others untouched, and the write path clamps the numbers.
+    #[test]
+    fn test_apply_patch_merges_history_section() {
+        let base = non_default_config();
+        let patch: ConfigPatch =
+            serde_json::from_str(r#"{"history": {"enabled": true}}"#).expect("patch must parse");
+        let mut merged = base.clone();
+        apply_patch(&mut merged, &patch);
+        assert!(merged.history.enabled);
+        assert_eq!(merged.history.retention_days, base.history.retention_days);
+        assert_eq!(merged.history.max_entries, base.history.max_entries);
+
+        let patch: ConfigPatch =
+            serde_json::from_str(r#"{"history": {"retention_days": 1, "max_entries": 9999999}}"#)
+                .expect("patch must parse");
+        apply_patch(&mut merged, &patch);
+        let clamped = clamped_config(&merged);
+        assert_eq!(clamped.history.retention_days, 7);
+        assert_eq!(clamped.history.max_entries, 500_000);
+
+        // An empty patch is an identity for the section too.
+        let mut untouched = base.clone();
+        apply_patch(&mut untouched, &ConfigPatch::default());
+        assert_eq!(untouched.history.enabled, base.history.enabled);
+        assert_eq!(untouched.history.max_entries, base.history.max_entries);
+    }
+
+    /// V6-11: the section survives the file loader (`load_config_from`) and the
+    /// import/export path (`prepare_import`), including field clamping, so a
+    /// user's opt-in and retention settings are not lost on restart or restore.
+    #[test]
+    fn test_history_section_survives_load_and_import() {
+        let caches = crate::state::AppCaches::new();
+        let (dir, path) = temp_config_file(
+            "history-load",
+            r#"{"history": {"enabled": true, "retention_days": 30, "max_entries": 1200}}"#,
+        );
+        let loaded = load_config_from(&caches, &path).expect("history config must load");
+        assert!(loaded.history.enabled);
+        assert_eq!(loaded.history.retention_days, 30);
+        assert_eq!(loaded.history.max_entries, 1200);
+        assert!(!quarantine_backup_path(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A hand-edited file with out-of-range values is clamped on load, the
+        // same contract as the save and import paths.
+        let (clamped_dir, clamped_path) = temp_config_file(
+            "history-load-clamped",
+            r#"{"history": {"enabled": true, "retention_days": 1, "max_entries": 99999999}}"#,
+        );
+        let clamped = load_config_from(&caches, &clamped_path)
+            .expect("out-of-range history config must load");
+        assert!(clamped.history.enabled);
+        assert_eq!(clamped.history.retention_days, 7);
+        assert_eq!(clamped.history.max_entries, 500_000);
+        let _ = std::fs::remove_dir_all(&clamped_dir);
+
+        let prepared = prepare_import(
+            r#"{"history": {"enabled": true, "retention_days": 1, "max_entries": 9999999}}"#,
+        )
+        .expect("history document must import");
+        assert!(prepared.config.history.enabled);
+        assert_eq!(prepared.config.history.retention_days, 7);
+        assert_eq!(prepared.config.history.max_entries, 500_000);
+        let written: serde_json::Value = serde_json::from_str(&prepared.document).unwrap();
+        assert_eq!(written["history"]["enabled"], true);
+        assert_eq!(written["history"]["retention_days"], 7);
+
+        // A pre-history export imports cleanly with the default-off section.
+        let legacy = prepare_import(r#"{"autostart": true}"#).expect("legacy import");
+        assert!(!legacy.config.history.enabled);
+        assert_eq!(legacy.config.history.retention_days, 365);
     }
 }

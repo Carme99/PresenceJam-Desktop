@@ -51,6 +51,16 @@ times mid-track gate re-checks off the write clocks; `first_iteration`
 makes a fresh thread attempt one clear; `RunMode::OneShot` never parks —
 `run_oneshot` discards sleeps.
 
+### Opt-in listening-history capture (V6-11)
+
+`process_track` also feeds the opt-in listening-history store
+(`listening_history.rs`, **off by default** via `history.enabled = false`) on
+its track path, and `handle_no_track` resets the per-session capture marker on
+a genuine stop. Only a new playing track is appended (repeat polls and
+pause→resume dedupe); failures are logged and never break the loop. See
+[storage-and-config.md](storage-and-config.md#listening-history-store-opt-in-v6-11)
+for the file, bounds and commands.
+
 ### Smart sleep + pause-aware backoff (PR #45)
 
 Two complementary rate-limits:

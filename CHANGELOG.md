@@ -11,6 +11,16 @@ Every change merged after 5.1.0 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+### Added
+
+- **Opt-in local listening history (V6-11).** Adds `history.enabled` (default **off**),
+  `history.retention_days` (default 365, clamped 7–3650; 0 disables time pruning) and
+  `history.max_entries` (default 50,000, clamped 100–500,000), backed by a bounded
+  append-only `listening-history.jsonl` store with 0600 permissions, atomic compaction,
+  corruption tolerance and pause/resume dedupe. `get_listening_history`,
+  `clear_listening_history` and `export_listening_history` (JSON/CSV) are registered
+  commands; capture runs only when the user opts in.
+
 ### Changed
 
 - **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**
