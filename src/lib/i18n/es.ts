@@ -858,7 +858,7 @@ export const es: Dict = {
   'settings.restoreDefaultsTitle': 'Restaurar valores predeterminados',
   'settings.restoreDefaultsHint': 'Devuelve todas las opciones de esta página a su valor de fábrica. Tus cuentas siguen conectadas.',
   'settings.restoreDefaultsAction': 'Restaurar valores predeterminados',
-  'settings.restoreDefaultsConfirm': '¿Restaurar todas las opciones a su valor predeterminado? Se reemplazarán tus cambios actuales y no se guardará nada hasta que elijas Guardar cambios.',
+  'settings.restoreDefaultsConfirm': '¿Restaurar todas las opciones a su valor predeterminado? Se reemplazarán tus cambios actuales. La apariencia (tema, densidad, idioma) y los interruptores de notificaciones se aplican de inmediato; el resto de opciones se guarda cuando elijas Guardar cambios.',
   'settings.restoreDefaultsConfirmAction': 'Sí, restaurar valores predeterminados',
   'settings.restoreDefaultsCancel': 'Cancelar',
 };

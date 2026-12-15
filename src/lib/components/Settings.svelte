@@ -32,7 +32,8 @@
   import PageHeader from './PageHeader.svelte';
   import { t, i18n, type TKey } from '#lib/i18n';
   import { theme, density } from '#lib/stores/theme';
-  import { NOTIFICATION_CLASSES } from '#lib/stores/notifications';
+  import { get } from 'svelte/store';
+  import { NOTIFICATION_CLASSES, notificationPreferences, setNotificationPreference } from '#lib/stores/notifications';
   import { clearAuthPersistWarning } from '#lib/stores/presence';
   import { devLog } from '#lib/utils/dev';
 
@@ -207,7 +208,18 @@
     extraWordsText = '';
     theme.set('system');
     density.set('comfortable');
+    followSystemChecked = false;
     void i18n.set('en');
+    // Notifications apply immediately (toggling them writes the shared store
+    // and backend, not the Save draft), so Restore defaults must converge them
+    // through the same path — otherwise the $effect below copies the previous
+    // preferences back over the defaults.
+    for (const cls of NOTIFICATION_CLASSES) {
+      const want = defaultConfig.notifications[cls];
+      if (get(notificationPreferences)[cls] !== want) {
+        void setNotificationPreference(cls, want);
+      }
+    }
     rulesCard?.clearRemoval();
     markDirty();
   }
@@ -245,6 +257,8 @@
     theme.set('system');
     density.set('comfortable');
     localConfig.locale = 'en';
+    // i18n.set('en') leaves follow-system mode; keep the mirror switch in step.
+    followSystemChecked = false;
     void i18n.set('en');
     localConfig.autostart = defaultConfig.autostart;
     markDirty();

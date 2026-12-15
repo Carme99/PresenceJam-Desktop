@@ -886,7 +886,7 @@ export const de: Dict = {
   'settings.restoreDefaultsTitle': 'Standardwerte wiederherstellen',
   'settings.restoreDefaultsHint': 'Setze jede Einstellung auf dieser Seite auf ihren Auslieferungswert zurück. Deine Konten bleiben angemeldet.',
   'settings.restoreDefaultsAction': 'Standardwerte wiederherstellen',
-  'settings.restoreDefaultsConfirm': 'Alle Einstellungen auf den Standardwert zurücksetzen? Deine aktuellen Änderungen werden ersetzt und nichts wird gespeichert, bis du „Änderungen speichern“ wählst.',
+  'settings.restoreDefaultsConfirm': 'Alle Einstellungen auf den Standardwert zurücksetzen? Deine aktuellen Änderungen werden ersetzt. Darstellung (Design, Dichte, Sprache) und Benachrichtigungsschalter werden sofort angewendet; alle anderen Einstellungen werden gespeichert, wenn du „Änderungen speichern“ wählst.',
   'settings.restoreDefaultsConfirmAction': 'Ja, Standardwerte wiederherstellen',
   'settings.restoreDefaultsCancel': 'Abbrechen',
 };

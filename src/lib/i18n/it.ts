@@ -858,7 +858,7 @@ export const it: Dict = {
   'settings.restoreDefaultsTitle': 'Ripristina impostazioni predefinite',
   'settings.restoreDefaultsHint': 'Riporta ogni impostazione di questa pagina al valore originale. Gli account restano connessi.',
   'settings.restoreDefaultsAction': 'Ripristina impostazioni predefinite',
-  'settings.restoreDefaultsConfirm': 'Ripristinare tutte le impostazioni ai valori predefiniti? Le modifiche attuali verranno sostituite e nulla viene salvato finché non scegli Salva modifiche.',
+  'settings.restoreDefaultsConfirm': 'Ripristinare tutte le impostazioni ai valori predefiniti? Le modifiche attuali verranno sostituite. L’aspetto (tema, densità, lingua) e gli interruttori delle notifiche si applicano subito; le altre impostazioni vengono salvate quando scegli Salva modifiche.',
   'settings.restoreDefaultsConfirmAction': 'Sì, ripristina i valori predefiniti',
   'settings.restoreDefaultsCancel': 'Annulla',
 };

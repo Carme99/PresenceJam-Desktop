@@ -855,7 +855,7 @@ export const pt: Dict = {
   'settings.restoreDefaultsTitle': 'Restaurar padrões',
   'settings.restoreDefaultsHint': 'Coloque todas as configurações desta página de volta no valor de fábrica. Suas contas continuam conectadas.',
   'settings.restoreDefaultsAction': 'Restaurar padrões',
-  'settings.restoreDefaultsConfirm': 'Restaurar todas as configurações para o valor padrão? Suas edições atuais serão substituídas e nada será salvo até você escolher Salvar alterações.',
+  'settings.restoreDefaultsConfirm': 'Restaurar todas as configurações para o valor padrão? Suas edições atuais serão substituídas. A aparência (tema, densidade, idioma) e as chaves de notificações são aplicadas imediatamente; as demais configurações são salvas quando você escolher Salvar alterações.',
   'settings.restoreDefaultsConfirmAction': 'Sim, restaurar padrões',
   'settings.restoreDefaultsCancel': 'Cancelar',
 };

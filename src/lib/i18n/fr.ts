@@ -889,7 +889,7 @@ export const fr: Dict = {
   'settings.restoreDefaultsTitle': 'Rétablir les valeurs par défaut',
   'settings.restoreDefaultsHint': 'Rétablissez tous les réglages de cette page à leur valeur d’origine. Vos comptes restent connectés.',
   'settings.restoreDefaultsAction': 'Rétablir les valeurs par défaut',
-  'settings.restoreDefaultsConfirm': 'Rétablir tous les réglages à leur valeur par défaut ? Vos modifications actuelles seront remplacées et rien n’est enregistré tant que vous ne choisissez pas Enregistrer les modifications.',
+  'settings.restoreDefaultsConfirm': 'Rétablir tous les réglages à leur valeur par défaut ? Vos modifications actuelles seront remplacées. L’apparence (thème, densité, langue) et les commutateurs de notifications s’appliquent immédiatement ; les autres réglages sont enregistrés lorsque vous choisissez Enregistrer les modifications.',
   'settings.restoreDefaultsConfirmAction': 'Oui, rétablir les valeurs par défaut',
   'settings.restoreDefaultsCancel': 'Annuler',
 };

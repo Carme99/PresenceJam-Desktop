@@ -867,7 +867,7 @@ export const en = {
   'settings.restoreDefaultsTitle': 'Restore defaults',
   'settings.restoreDefaultsHint': 'Put every setting on this page back to its shipped value. Your accounts stay signed in.',
   'settings.restoreDefaultsAction': 'Restore defaults',
-  'settings.restoreDefaultsConfirm': 'Restore every setting to its default value? Your current edits are replaced and nothing is saved until you choose Save changes.',
+  'settings.restoreDefaultsConfirm': 'Restore every setting to its default value? Your current edits are replaced. Appearance (theme, density, language) and notification switches apply immediately; other settings are saved when you choose Save changes.',
   'settings.restoreDefaultsConfirmAction': 'Yes, restore defaults',
   'settings.restoreDefaultsCancel': 'Cancel',
 };

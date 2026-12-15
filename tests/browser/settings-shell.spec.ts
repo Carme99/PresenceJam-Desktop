@@ -85,6 +85,8 @@ interface OpenOptions {
   locale?: string;
   /** Extra fixed IPC responses, keyed by command name (V6-06 rule flows). */
   responses?: Record<string, unknown>;
+  /** Override the seeded config (e.g. to pre-populate rules). */
+  config?: Record<string, unknown>;
 }
 
 async function openSettings(page: Page, options: OpenOptions = {}): Promise<void> {
@@ -94,7 +96,9 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
   await page.addInitScript(
     ({ config, isConnected, selectedLocale, responses }) => {
       localStorage.setItem('presencejam:locale', selectedLocale);
-      const configCopy = structuredClone(config);
+      const configCopy = structuredClone(config) as typeof config & {
+        spotify: { client_secret_state: string; client_secret_set: boolean };
+      };
       if (!isConnected) {
         configCopy.spotify.client_secret_state = 'absent';
         configCopy.spotify.client_secret_set = false;
@@ -168,7 +172,7 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
         value: internals
       });
     },
-    { config: CONFIG, isConnected: connected, selectedLocale: locale, responses: extraResponses }
+    { config: options.config ?? CONFIG, isConnected: connected, selectedLocale: locale, responses: extraResponses }
   );
 
   await page.goto('/');
@@ -593,6 +597,77 @@ test('Advanced restores defaults only after confirmation', async ({ browser }) =
     await page.locator('#settings-tab-rules').click();
     await expect(page.locator('[data-rule-list="quiet_hours"]')).toHaveCount(0);
     await expect(page.locator('.dirty-banner')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('rule reorder arrows keep a 24px hit target in both densities', async ({ browser }) => {
+  const trackRule = (artist: string, action: Record<string, unknown>) => ({
+    enabled: true,
+    artist_substring: artist,
+    track_substring: '',
+    match_kind: 'substring',
+    album_substring: '',
+    show_substring: '',
+    device_substring: '',
+    playlist_uri: '',
+    min_duration_seconds: 0,
+    negate: false,
+    replacement_status: '',
+    presence_availability: '',
+    presence_activity: '',
+    action,
+    days: [1, 2, 3, 4, 5, 6, 7],
+    start_minutes: 0,
+    end_minutes: 1440
+  });
+  const config = {
+    ...structuredClone(CONFIG),
+    status_rules: {
+      quiet_hours: [],
+      track_rules: [
+        trackRule('first', { kind: 'replace', status: '🎧 first' }),
+        trackRule('second', { kind: 'snooze', minutes: 15 })
+      ]
+    }
+  };
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  const measure = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-rule-list="track_rules"] button.ui-icon-btn--sm')].map(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return { width: r.width, height: r.height };
+        }
+      )
+    );
+  try {
+    await openSettings(page, { config });
+    await page.locator('#settings-tab-rules').click();
+    await expect(page.locator('#settings-panel-rules')).toBeVisible();
+    await expect(
+      page.locator('[data-rule-list="track_rules"] button.ui-icon-btn--sm').first()
+    ).toBeVisible();
+
+    for (const density of ['comfortable', 'compact']) {
+      if (density === 'compact') {
+        await page.locator('#settings-tab-appearance').click();
+        await page.locator('label[for="compact-density"]').click();
+        await page.locator('#settings-tab-rules').click();
+        await expect(page.locator('#settings-panel-rules')).toBeVisible();
+      }
+      const boxes = await measure();
+      expect(boxes.length, `${density} arrows`).toBeGreaterThanOrEqual(2);
+      for (const box of boxes) {
+        expect(box.width, `${density} width`).toBeGreaterThanOrEqual(24);
+        expect(box.height, `${density} height`).toBeGreaterThanOrEqual(24);
+      }
+    }
   } finally {
     await context.close();
   }

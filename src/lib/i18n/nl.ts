@@ -856,7 +856,7 @@ export const nl: Dict = {
   'settings.restoreDefaultsTitle': 'Standaardwaarden herstellen',
   'settings.restoreDefaultsHint': 'Zet elke instelling op deze pagina terug naar de standaardwaarde. Je accounts blijven aangemeld.',
   'settings.restoreDefaultsAction': 'Standaardwaarden herstellen',
-  'settings.restoreDefaultsConfirm': 'Alle instellingen naar de standaardwaarde herstellen? Je huidige wijzigingen worden vervangen en er wordt niets opgeslagen tot je Wijzigingen opslaan kiest.',
+  'settings.restoreDefaultsConfirm': 'Alle instellingen naar de standaardwaarde herstellen? Je huidige wijzigingen worden vervangen. Weergave (thema, dichtheid, taal) en de notificatieschakelaars gelden direct; de overige instellingen worden opgeslagen wanneer je Wijzigingen opslaan kiest.',
   'settings.restoreDefaultsConfirmAction': 'Ja, standaardwaarden herstellen',
   'settings.restoreDefaultsCancel': 'Annuleren',
 };

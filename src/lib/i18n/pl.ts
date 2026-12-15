@@ -859,7 +859,7 @@ export const pl: Dict = {
   'settings.restoreDefaultsTitle': 'Przywróć ustawienia domyślne',
   'settings.restoreDefaultsHint': 'Przywróć wszystkie ustawienia na tej stronie do wartości domyślnych. Twoje konta pozostają zalogowane.',
   'settings.restoreDefaultsAction': 'Przywróć ustawienia domyślne',
-  'settings.restoreDefaultsConfirm': 'Przywrócić wszystkie ustawienia do wartości domyślnych? Bieżące zmiany zostaną zastąpione, a nic nie zostanie zapisane, dopóki nie wybierzesz Zapisz zmiany.',
+  'settings.restoreDefaultsConfirm': 'Przywrócić wszystkie ustawienia do wartości domyślnych? Bieżące zmiany zostaną zastąpione. Wygląd (motyw, gęstość, język) i przełączniki powiadomień działają od razu; pozostałe ustawienia zostaną zapisane po wybraniu Zapisz zmiany.',
   'settings.restoreDefaultsConfirmAction': 'Tak, przywróć ustawienia domyślne',
   'settings.restoreDefaultsCancel': 'Anuluj',
 };

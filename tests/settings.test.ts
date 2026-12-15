@@ -2174,6 +2174,16 @@ describe('Settings CSS token contracts (#741, #904)', () => {
     const iconButtonSrc = readFileSync('src/lib/ui/IconButton.svelte', 'utf8');
     expect(iconButtonSrc).toMatch(/\.ui-icon-btn--sm\s*\{[^}]*width:\s*var\(--ctl-h-sm\)/s);
     expect(iconButtonSrc).toMatch(/\.ui-icon-btn--sm\s*\{[^}]*height:\s*var\(--ctl-h-sm\)/s);
+    // The rendered box is `var(--ctl-h-sm)` resolved per density: check the
+    // token stays >= 24px in both modes; the browser test additionally measures
+    // the real arrow boxes.
+    for (const density of ['comfortable', 'compact']) {
+      document.documentElement.setAttribute('data-density', density);
+      const size = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--ctl-h-sm').trim() || '32px'
+      );
+      expect(size, `${density} --ctl-h-sm`).toBeGreaterThanOrEqual(24);
+    }
     for (const arrow of arrows) {
       expect(arrow.classList.contains('ui-icon-btn')).toBe(true);
       expect(arrow.classList.contains('ui-icon-btn--sm')).toBe(true);
@@ -3074,6 +3084,55 @@ describe('Settings V6-06 Rules, Appearance and Advanced', () => {
       expect(get(configStore).polling.default_interval_seconds).toBe(30);
       expect(get(configStore).updates.channel).toBe('stable');
     });
+  });
+
+  it('restore defaults clears follow-system and resets notification preferences', async () => {
+    await i18n.followSystemLanguage();
+    configStore.set(configuredConfig());
+    const seeded = get(configStore);
+    seeded.notifications.sync_stopped = false;
+    configStore.set(seeded);
+    notificationPreferences.set({ ...defaultConfig.notifications, sync_stopped: false });
+    const { container } = await mountSettings();
+
+    const followSwitch = container.querySelector('#follow-system-language') as HTMLInputElement;
+    expect(followSwitch.checked).toBe(true);
+    expect(get(notificationPreferences).sync_stopped).toBe(false);
+
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsAction')));
+    await tick();
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsConfirmAction')));
+    await tick();
+    await waitFor(() => expect(get(notificationPreferences).sync_stopped).toBe(true));
+    await waitFor(() => expect(i18n.followSystem).toBe(false));
+    await waitFor(() => expect(followSwitch.checked).toBe(false));
+    expect(get(configStore).notifications).toEqual(defaultConfig.notifications);
+
+    await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
+    await waitFor(() => expect(get(configStore).notifications.sync_stopped).toBe(true));
+  });
+
+  it('does not mark the draft dirty when cancelling the rule editor Sheet', async () => {
+    configStore.set(populatedRulesConfig());
+    const { container } = await mountSettings();
+    expect(container.querySelector('.dirty-banner')).toBeNull();
+
+    await fireEvent.click(editRowButton(container, 'quiet_hours', 0));
+    await tick();
+    const replacement = container.querySelector(
+      'input[aria-label="' + t('rules.replacementPlaceholder') + '"]'
+    ) as HTMLInputElement;
+    await fireEvent.input(replacement, { target: { value: 'Never saved' } });
+    await fireEvent.click(findButton(container, t('rules.editorCancel')));
+    await tick();
+
+    expect(container.querySelector('.ui-sheet')).toBeNull();
+    expect(container.querySelector('.dirty-banner')).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-rule-list="quiet_hours"][data-rule-index="0"] .ui-rulecard__description'
+      )?.textContent
+    ).toContain('🙈 quiet');
   });
 
   it('offers all eight languages plus follow-system in Appearance', async () => {

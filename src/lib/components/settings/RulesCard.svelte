@@ -935,7 +935,7 @@
   {/snippet}
   {#if editor !== null && editor.kind === 'quiet'}
     {@const q = editor.draft}
-    <div class="editor-form">
+    <div class="editor-form" data-no-draft>
       <Switch
         id="quiet-enabled"
         checked={q.enabled}
@@ -1025,7 +1025,7 @@
     </div>
   {:else if editor !== null && editor.kind === 'track'}
     {@const r = editor.draft}
-    <div class="editor-form">
+    <div class="editor-form" data-no-draft>
       <div class="editor-switches">
         <Switch
           id="track-enabled"
