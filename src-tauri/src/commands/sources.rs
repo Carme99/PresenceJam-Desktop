@@ -88,6 +88,10 @@ pub enum TestStatusCode {
     NoTrack,
     SourceUnavailable,
     TeamsNotConnected,
+    /// Playback is paused and clear-on-pause would post the paused placeholder
+    /// (or nothing when clear-on-pause is off — then `status_text` is empty
+    /// and `ok` is false).
+    Paused,
     /// Local rules (quiet hours or a track rule with no replacement) would
     /// suppress the status right now — the real write path posts nothing.
     Suppressed,
@@ -416,6 +420,59 @@ where
                         "A status rule suppresses the status right now ({})",
                         rendered.gate_reason.as_deref().unwrap_or("rule")
                     )),
+                }
+            } else if !np.is_playing {
+                // Mirror the paused branch of `process_track`: with
+                // clear-on-pause on it posts the paused placeholder (rules
+                // with no replacement were already handled above); with it
+                // off nothing is posted while playback stays paused.
+                let clear_on_pause = config
+                    .as_ref()
+                    .map(|c| c.teams.clear_on_pause)
+                    .unwrap_or(true);
+                if !clear_on_pause {
+                    TestStatusResult {
+                        ok: false,
+                        status_text: String::new(),
+                        source_id,
+                        track,
+                        teams_ready,
+                        code: TestStatusCode::Paused,
+                        suppressed: false,
+                        gate_reason: rendered.gate_reason,
+                        message: Some(
+                            "Playback is paused and clear-on-pause is off, so nothing would be posted"
+                                .to_string(),
+                        ),
+                    }
+                } else {
+                    let placeholder =
+                        crate::polling::status_text::paused_status_placeholder(&config);
+                    if teams_ready {
+                        TestStatusResult {
+                            ok: true,
+                            status_text: placeholder,
+                            source_id,
+                            track,
+                            teams_ready,
+                            code: TestStatusCode::Paused,
+                            suppressed: false,
+                            gate_reason: rendered.gate_reason,
+                            message: None,
+                        }
+                    } else {
+                        TestStatusResult {
+                            ok: false,
+                            status_text: placeholder,
+                            source_id,
+                            track,
+                            teams_ready,
+                            code: TestStatusCode::TeamsNotConnected,
+                            suppressed: false,
+                            gate_reason: rendered.gate_reason,
+                            message: Some("Microsoft Teams is not connected".to_string()),
+                        }
+                    }
                 }
             } else if teams_ready {
                 TestStatusResult {
@@ -993,6 +1050,184 @@ mod tests {
         let message = result.message.expect("error message");
         assert!(!message.contains('\n'));
         assert!(message.chars().count() <= 160);
+    }
+
+    #[test]
+    fn test_status_reports_paused_playback_like_the_write_path() {
+        let paused_np = || {
+            let mut p = np("Bohemian Rhapsody", "Queen");
+            p.is_playing = false;
+            p
+        };
+
+        // clear_on_pause on (the default): the paused placeholder is posted.
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(paused_np())));
+        let result = test_status_with_builder(
+            Some(Arc::new(AppConfig::default())),
+            true,
+            None,
+            move |_| Some(Box::new(fake)),
+        );
+        assert!(result.ok);
+        assert_eq!(result.code, TestStatusCode::Paused);
+        assert_eq!(
+            result.status_text,
+            crate::polling::status_text::paused_status_placeholder(&Some(Arc::new(
+                AppConfig::default()
+            )))
+        );
+        assert!(!result.suppressed);
+        assert!(result.teams_ready);
+
+        // clear_on_pause off: nothing would be posted while paused.
+        let mut cfg = AppConfig::default();
+        cfg.teams.clear_on_pause = false;
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(paused_np())));
+        let result = test_status_with_builder(Some(Arc::new(cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert!(!result.ok);
+        assert_eq!(result.code, TestStatusCode::Paused);
+        assert_eq!(result.status_text, "");
+
+        // Teams not connected: not ok, but the exact placeholder is shown.
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(paused_np())));
+        let result = test_status_with_builder(
+            Some(Arc::new(AppConfig::default())),
+            false,
+            None,
+            move |_| Some(Box::new(fake)),
+        );
+        assert!(!result.ok);
+        assert_eq!(result.code, TestStatusCode::TeamsNotConnected);
+        assert!(!result.status_text.is_empty());
+
+        // Rule suppression wins over the paused placeholder too.
+        let mut quiet_cfg = AppConfig::default();
+        quiet_cfg
+            .status_rules
+            .quiet_hours
+            .push(crate::config::QuietHoursEntry {
+                enabled: true,
+                start_minutes: 0,
+                end_minutes: 1440,
+                ..Default::default()
+            });
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(paused_np())));
+        let result = test_status_with_builder(Some(Arc::new(quiet_cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert!(!result.ok);
+        assert_eq!(result.code, TestStatusCode::Suppressed);
+        assert_eq!(result.status_text, "");
+        assert!(result.suppressed);
+    }
+
+    #[test]
+    fn probe_system_source_is_single_flight_and_releases_its_flag() {
+        struct BlockingSource {
+            delay: Duration,
+        }
+        impl PlaybackSource for BlockingSource {
+            fn poll(&mut self) -> Result<Option<NowPlaying>, SourceError> {
+                std::thread::sleep(self.delay);
+                Ok(None)
+            }
+            fn capabilities(&self) -> SourceCaps {
+                SourceCaps {
+                    has_progress: false,
+                    has_duration: false,
+                    has_album_art: false,
+                }
+            }
+            fn id(&self) -> PlaybackSourceId {
+                PlaybackSourceId::Mpris
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+        }
+
+        fn is_already(outcome: &SystemProbeOutcome) -> bool {
+            outcome.detail.as_deref() == Some("a system source probe is already in progress")
+        }
+
+        // Retry past any production probe a parallel test may be running.
+        fn probe_when_free<F>(mut build: F) -> SystemProbeOutcome
+        where
+            F: FnMut() -> Option<Box<dyn PlaybackSource>>,
+        {
+            for _ in 0..150 {
+                let outcome = sources::probe_system_source_with(&mut build, Duration::from_secs(1));
+                if !is_already(&outcome) {
+                    return outcome;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            panic!("system probe in-flight flag never cleared");
+        }
+
+        // Hold the flag with a source slower than the timeout.
+        let mut first = None;
+        for _ in 0..150 {
+            let outcome = sources::probe_system_source_with(
+                || {
+                    Some(Box::new(BlockingSource {
+                        delay: Duration::from_millis(300),
+                    }))
+                },
+                Duration::from_millis(20),
+            );
+            if !is_already(&outcome) {
+                first = Some(outcome);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let first = first.expect("system probe flag never cleared before timeout probe");
+        assert_eq!(first.state, SystemProbeState::Error);
+        assert!(first
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("timed out")));
+
+        // While the timed-out worker is still alive, a second call is
+        // rejected instead of spawning another thread.
+        let concurrent = sources::probe_system_source_with(
+            || Some(Box::new(FakePlaybackSource::new(PlaybackSourceId::Mpris))),
+            Duration::from_secs(1),
+        );
+        assert_eq!(concurrent.state, SystemProbeState::Error);
+        assert!(is_already(&concurrent));
+
+        // Once the worker returns, the flag clears and a probe succeeds.
+        std::thread::sleep(Duration::from_millis(350));
+        let ready = probe_when_free(|| {
+            let source = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+            source.push(Ok(Some(np("Song", "Artist"))));
+            Some(Box::new(source))
+        });
+        assert_eq!(ready.state, SystemProbeState::Ready);
+
+        // Unsupported and error outcomes release the flag too.
+        let unsupported = probe_when_free(|| None);
+        assert_eq!(unsupported.state, SystemProbeState::Unsupported);
+        let errored = probe_when_free(|| {
+            let source = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+            source.push(Err(SourceError::Transient("boom".to_string())));
+            Some(Box::new(source))
+        });
+        assert_eq!(errored.state, SystemProbeState::Error);
+        let after = probe_when_free(|| {
+            let source = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+            source.push(Ok(Some(np("Song", "Artist"))));
+            Some(Box::new(source))
+        });
+        assert_eq!(after.state, SystemProbeState::Ready);
     }
 
     #[test]

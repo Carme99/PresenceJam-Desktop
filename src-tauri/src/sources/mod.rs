@@ -352,6 +352,10 @@ pub struct SystemProbeOutcome {
 /// wedged D-Bus/SMTC call cannot hang the command or the test suite.
 pub const SYSTEM_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// One in-flight live OS probe worker at most (see [`probe_system_source_with`]).
+static SYSTEM_PROBE_IN_FLIGHT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Keep probe details safe and bounded: no huge raw error dumps, no
 /// control characters that could break a log line or JSON surface. The
 /// result is at most `MAX_CHARS` characters including any trailing ellipsis.
@@ -393,15 +397,28 @@ pub fn safe_probe_detail(detail: &str) -> String {
 /// the worker itself when it finishes (or immediately if the source cannot
 /// be built / the thread cannot start).
 pub fn probe_system_source() -> SystemProbeOutcome {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static SYSTEM_PROBE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+    probe_system_source_with(build_system_source, SYSTEM_PROBE_TIMEOUT)
+}
+
+/// Single-flight wrapper behind [`probe_system_source`]. The source builder
+/// and timeout are parameters so tests can drive the in-flight flag
+/// deterministically (concurrent rejection, timeout leaving the flag held
+/// until the worker returns, and release on completion/error/unsupported).
+pub(crate) fn probe_system_source_with<F>(
+    build: F,
+    timeout: std::time::Duration,
+) -> SystemProbeOutcome
+where
+    F: FnOnce() -> Option<Box<dyn PlaybackSource>>,
+{
+    use std::sync::atomic::Ordering;
     if SYSTEM_PROBE_IN_FLIGHT.swap(true, Ordering::SeqCst) {
         return SystemProbeOutcome {
             state: SystemProbeState::Error,
             detail: Some("a system source probe is already in progress".to_string()),
         };
     }
-    match build_system_source() {
+    match build() {
         None => {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
             SystemProbeOutcome {
@@ -409,7 +426,7 @@ pub fn probe_system_source() -> SystemProbeOutcome {
                 detail: Some("OS media-session source is not available on this platform".into()),
             }
         }
-        Some(source) => probe_with_source_inner(source, SYSTEM_PROBE_TIMEOUT, move || {
+        Some(source) => probe_with_source_inner(source, timeout, move || {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
         }),
     }

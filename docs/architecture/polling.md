@@ -423,15 +423,19 @@ Two read-only backend commands support the local-first onboarding check:
   filter (locale and extra lexicon included), and reports `ok`,
   `status_text`, `source_id` (`spotify` / `smtc` / `mpris` or null),
   `track`, `teams_ready`, a `code` (`ok` / `no_track` /
-  `source_unavailable` / `teams_not_connected` / `suppressed` / `error`),
-  `suppressed` + `gate_reason` (`quiet-hours` / `track-rule`), and a safe
-  `message`. Local rule suppression is reported truthfully: when quiet hours
-  or a track rule with no replacement would suppress the write, `ok` is
+  `source_unavailable` / `teams_not_connected` / `paused` / `suppressed` /
+  `error`), `suppressed` + `gate_reason` (`quiet-hours` / `track-rule`), and
+  a safe `message`. Local rule suppression is reported truthfully: when quiet
+  hours or a track rule with no replacement would suppress the write, `ok` is
   false, `status_text` is empty and `code` is `suppressed` — matching the
-  write path, which posts nothing. (Live presence/calendar gates are not
-  evaluated by the dry run; they need live session state.) It never posts to
-  Teams, never writes presence/history/poll state, never mutates config or
-  tokens, and never calls the write path or playback-control endpoints.
+  write path, which posts nothing. Paused playback mirrors the paused write
+  branch: with `clear_on_pause` on, `status_text` is the exact paused
+  placeholder (e.g. `🎵 Paused`) and `code` is `paused`; with it off, nothing
+  would be posted (`status_text` empty, `ok` false). (Live presence/calendar
+  gates are not evaluated by the dry run; they need live session state.) It
+  never posts to Teams, never writes presence/history/poll state, never
+  mutates config or tokens, and never calls the write path or
+  playback-control endpoints.
 
 Both commands are main-window-guarded and offload their blocking probes via
 `spawn_blocking`. Source probe seams (`probe_with_source`, `AutoSource` with
