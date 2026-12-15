@@ -74,8 +74,9 @@ renamed to the released version and a fresh empty one is opened on top (see
   disabled, empty, out-of-range and load-error states are explicit, and a
   history already on disk stays readable while capture is off. **Wrapped** is a
   keyboard-navigable modal recap of the selected range with a local **Save as
-  PNG** (canvas, no dependency) and **Share text** action. New strings in all
-  eight locales.
+  PNG** (canvas, no dependency) and **Share text** action. Settings > Advanced
+  adds a **Listening history** card with the capture toggle and retention
+  field. New strings in all eight locales.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured

@@ -498,6 +498,34 @@ describe('wrapped poster', () => {
     for (const width of valueWidths) expect(width).toBeLessThanOrEqual(1080);
   });
 
+  it('splits an unbroken overlong token so every painted right edge stays inside the column', () => {
+    const width = 1080;
+    const height = 1350;
+    const pad = Math.round(width * 0.083);
+    const token = 'Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz';
+    expect(token).not.toContain(' ');
+    const { ctx, calls } = proportionalContext();
+    drawWrappedPoster(
+      ctx as unknown as PosterContext,
+      {
+        ...data,
+        rows: [{ label: 'Top artist', value: token }]
+      },
+      palette
+    );
+    const texts = calls.filter((call) => call.op === 'text');
+    expect(texts.length).toBeGreaterThan(0);
+    // The token was broken into several lines, never painted whole.
+    expect(texts.map((call) => call.text)).not.toContain(token);
+    expect(
+      texts.filter((call) => call.text && call.text.length > 1 && token.includes(call.text)).length
+    ).toBeGreaterThan(1);
+    for (const call of texts) {
+      expect(call.x).toBeGreaterThanOrEqual(pad);
+      expect((call.x ?? 0) + (call.width ?? 0)).toBeLessThanOrEqual(width - pad + 0.001);
+    }
+  });
+
   it('truncates with an ellipsis when a single line cannot fit', () => {
     const { ctx } = recordingContext();
     const lines = wrapLines(ctx as unknown as PosterContext, 'one two three four five', 1, 2);

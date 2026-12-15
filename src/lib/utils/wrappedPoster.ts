@@ -74,10 +74,54 @@ const FOOTER_LINE_HEIGHT = 34;
 const FOOTER_MAX_LINES = 2;
 
 /**
- * Split `text` into lines that fit `maxWidth`, up to `maxLines` lines. An
- * over-long last line is truncated with an ellipsis so the poster never spills
- * outside its frame. Wrapping never throws when `measureText` is a stub that
- * returns zero width.
+ * Shorten `text` until it fits `maxWidth` with a trailing ellipsis. Whole
+ * trailing words are dropped first; if the remainder is one unbroken token
+ * (or empty), characters are dropped one at a time so the painted right edge
+ * can never exceed `maxWidth`.
+ */
+function truncateToWidth(ctx: PosterContext, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let last = text;
+  while (last !== '' && ctx.measureText(`${last}…`).width > maxWidth) {
+    const trimmed = last.replace(/\s*\S+$/, '');
+    if (trimmed !== last) {
+      last = trimmed;
+    } else {
+      const chars = Array.from(last);
+      chars.pop();
+      last = chars.join('');
+    }
+  }
+  return `${last}…`;
+}
+
+/**
+ * Break a single unbroken token wider than `maxWidth` into character chunks
+ * that each fit on one line. A chunk that still overflows (a single glyph wider
+ * than the column) is truncated with an ellipsis.
+ */
+function splitWordToWidth(ctx: PosterContext, word: string, maxWidth: number): string[] {
+  const chunks: string[] = [];
+  let chunk = '';
+  for (const char of Array.from(word)) {
+    const candidate = chunk + char;
+    if (chunk !== '' && ctx.measureText(candidate).width > maxWidth) {
+      chunks.push(chunk);
+      chunk = char;
+    } else {
+      chunk = candidate;
+    }
+  }
+  if (chunk !== '') chunks.push(chunk);
+  return chunks.map((part) => truncateToWidth(ctx, part, maxWidth));
+}
+
+/**
+ * Split `text` into lines that fit `maxWidth`, up to `maxLines` lines. A word
+ * wider than the line is split character-by-character so an unbroken compound
+ * name cannot paint past the right edge; an over-long last line (or an
+ * over-wide chunk) is truncated with an ellipsis. Wrapping never throws when
+ * `measureText` is a stub that returns zero width.
  */
 export function wrapLines(
   ctx: PosterContext,
@@ -90,6 +134,23 @@ export function wrapLines(
   const lines: string[] = [];
   let current = '';
   for (const word of words) {
+    if (ctx.measureText(word).width > maxWidth) {
+      if (current !== '') {
+        lines.push(current);
+        current = '';
+      }
+      const chunks = splitWordToWidth(ctx, word, maxWidth);
+      for (let i = 0; i < chunks.length - 1; i++) lines.push(chunks[i]);
+      const lastChunk = chunks[chunks.length - 1] ?? '';
+      // If truncation shortened the final chunk, close the line rather than
+      // gluing the next word onto an ellipsis.
+      if (lastChunk !== Array.from(word).join('') && chunks.length === 1) {
+        if (lastChunk !== '') lines.push(lastChunk);
+      } else {
+        current = lastChunk;
+      }
+      continue;
+    }
     const candidate = current === '' ? word : `${current} ${word}`;
     if (current !== '' && ctx.measureText(candidate).width > maxWidth) {
       lines.push(current);
@@ -103,13 +164,7 @@ export function wrapLines(
   // The text did not fit: keep the first maxLines lines and trim the final
   // kept line until it fits alongside the ellipsis.
   const kept = lines.slice(0, maxLines);
-  let last = kept[maxLines - 1];
-  while (last !== '' && ctx.measureText(`${last}…`).width > maxWidth) {
-    const trimmed = last.replace(/\s*\S+$/, '');
-    if (trimmed === last) break;
-    last = trimmed;
-  }
-  kept[maxLines - 1] = `${last}…`;
+  kept[maxLines - 1] = truncateToWidth(ctx, kept[maxLines - 1], maxWidth);
   return kept;
 }
 
