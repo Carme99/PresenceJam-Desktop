@@ -34,7 +34,7 @@ Expected response time: within 7 days.
 
 | Token Type | Storage Location | Encryption |
 |-----------|----------------|------------|
-| Spotify access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` (hand-rolled atomic write via `src-tauri/src/token_io.rs`) | **AES-256-GCM ciphertext** (issue #140). The file is `b"PJENC" \| version byte (0x01) \| 12-byte random nonce \| AES-256-GCM ciphertext`; the 256-bit key is generated on first use and held in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service via the `keyring` crate) under the namespaced slot `tokens_aes_key:com.presencejam.app`. See "Encrypted tokens.json" below. |
+| Spotify access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` (hand-rolled atomic write via `src-tauri/src/token_io.rs`) | **AES-256-GCM ciphertext** (issue #140). The file is `b"PJENC" \| version byte (0x01) \| 12-byte random nonce \| AES-256-GCM ciphertext`; the 256-bit key is generated on first use and held in the OS keychain (Windows Credential Manager, Linux Secret Service via the `keyring` crate; the macOS Keychain path is dormant — macOS is not shipped in V6) under the namespaced slot `tokens_aes_key:com.presencejam.app`. See "Encrypted tokens.json" below. |
 | Teams access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` when persistence succeeds (same hand-rolled atomic write); otherwise only in `AppState` until restart | **AES-256-GCM ciphertext** — same as Spotify above. |
 | Spotify OAuth pending state (PKCE verifier, state) | **Not persisted to disk.** Lives in `AppState::PendingSpotifyAuth.state` only (in-memory); the deep-link callback resolves it before the user closes the app. If the process is killed mid-OAuth, the user re-starts the OAuth flow and Spotify issues a fresh code. | N/A — in-memory only. |
 
@@ -80,7 +80,7 @@ change is required. See "File permissions (v2.8.x — issue #135 path A)"
 below for source-of-truth citations, and "Limitations → Token Storage"
 for the residual exposure.
 
-Full-disk encryption (BitLocker / FileVault / LUKS) remains the
+Full-disk encryption (BitLocker / LUKS) remains the
 strongest defense against offline-disk reads of `config.json` and of the
 OS keychain itself (which holds the tokens.json decryption key and the
 Spotify `client_secret`); revocation at the provider (Spotify / Microsoft
@@ -122,7 +122,7 @@ only file-level protection. The log holds track titles, artist names and — at 
 `config.json` — it remains plaintext JSON on disk; only the OS-level file
 mode (Unix) or default ACL (Windows) is narrowed for it. `tokens.json` is
 *additionally* encrypted (AES-256-GCM, issue #140 — see "Encrypted
-tokens.json" above). Full-disk encryption (BitLocker / FileVault / LUKS)
+tokens.json" above). Full-disk encryption (BitLocker / LUKS)
 remains the strongest defense against offline-disk reads of `config.json`
 and of the OS keychain itself; revocation at the provider (Spotify /
 Microsoft account settings) remains the only way to invalidate the
@@ -146,12 +146,16 @@ App settings are stored in two files:
 
 ```
 %APPDATA%\PresenceJam\config.json   (Windows)
-~/Library/Application Support/PresenceJam/config.json   (macOS)
+~/Library/Application Support/PresenceJam/config.json   (macOS — not shipped in V6, dormant path)
 $XDG_CONFIG_HOME/PresenceJam/config.json   (Linux; falls back to ~/.config/)
 %APPDATA%\com.presencejam.app\PresenceJam\tokens.json   (Windows — bundle-id folder, NOT the same dir as config.json; issue #300)
-~/Library/Application Support/com.presencejam.app/PresenceJam/tokens.json   (macOS)
+~/Library/Application Support/com.presencejam.app/PresenceJam/tokens.json   (macOS — not shipped in V6, dormant path)
 $XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/tokens.json   (Linux)
 ```
+
+Windows and Linux are the shipped V6 targets; the macOS paths above belong to
+the dormant `cfg`-gated code and receive no builds or updates (see
+[`docs/PLATFORMS.md`](./docs/PLATFORMS.md#macos--not-shipped-in-v6)).
 
 `config.json` contains:
 
@@ -182,8 +186,8 @@ plaintext JSON (file-mode narrowing only); `tokens.json` is *additionally*
 encrypted at rest with AES-256-GCM since v3.0 (issue #140 — see
 "Encrypted tokens.json" above). Recommendations, ordered by effort:
 
-1. Enable full-disk encryption on the OS (BitLocker on Windows, FileVault
-   on macOS, LUKS on Linux). This is the strongest defense against
+1. Enable full-disk encryption on the OS (BitLocker on Windows, LUKS on
+   Linux). This is the strongest defense against
    physical-disk theft and protects the OS keychain — which holds the
    tokens.json decryption key and the Spotify `client_secret` — against an
    offline read of the disk.
@@ -200,8 +204,9 @@ encrypted at rest with AES-256-GCM since v3.0 (issue #140 — see
    the app discards them and triggers re-auth).
 
 > **Status:** As of v2.6.0, the Spotify `client_secret` is stored in the
-> **OS keychain** (macOS Keychain, Windows DPAPI-backed credential store,
-> or Linux Secret Service via the `keyring` crate) rather than in
+> **OS keychain** (Windows DPAPI-backed credential store, or Linux Secret
+> Service via the `keyring` crate; the macOS Keychain path is dormant —
+> macOS is not shipped in V6) rather than in
 > `config.json`. This supersedes the plaintext-storage approach used
 > through v2.5.0 and earlier; on first run after upgrading, users will be
 > prompted to re-authenticate Spotify so the secret can be migrated.
@@ -237,9 +242,12 @@ Application logs are written to:
 
 ```
 %LOCALAPPDATA%\com.presencejam.app\logs\   (Windows)
-~/Library/Logs/com.presencejam.app/        (macOS)
+~/Library/Logs/com.presencejam.app/        (macOS — not shipped in V6, dormant path)
 ~/.local/share/com.presencejam.app/logs/   (Linux)
 ```
+
+The macOS log path belongs to the dormant `cfg`-gated code; no macOS build is
+published in V6.
 
 The directory is Tauri's `app_log_dir()`, which appends the **bundle identifier** (`com.presencejam.app`, `src-tauri/tauri.conf.json`) to the platform's local data directory — the same bundle-id nesting that separates `tokens.json` from `config.json` (issue #300). It is the folder tray menu → **Open Logs Folder** opens.
 
@@ -315,7 +323,8 @@ are **AES-256-GCM ciphertext on disk** in
 `<app-config-dir>/PresenceJam/tokens.json` (encrypted and written atomically by
 `src-tauri/src/token_io.rs::write_tokens_atomic`; decrypted by `read_tokens_at`).
 The 256-bit key is generated on first use and stored in the OS keychain
-(Windows Credential Manager, macOS Keychain, Linux Secret Service) under the
+(Windows Credential Manager, Linux Secret Service; the macOS Keychain path is
+dormant — macOS is not shipped in V6) under the
 namespaced slot `tokens_aes_key:com.presencejam.app`
 (`src-tauri/src/keychain.rs::get_or_create_tokens_aes_key`). Legacy plaintext
 files (≤ v2.10.0) are migrated on first read. Teams device-code sign-in keeps
@@ -373,8 +382,8 @@ security regression.
 ### Build provenance attestation
 
 Since v4.0.0, the release workflow generates a **SLSA build provenance
-attestation** for every packaged artifact (macOS DMG, Windows MSI, Linux
-`.deb`/`.AppImage` and their updater companions) via
+attestation** for every packaged artifact (Windows MSI/NSIS, Linux
+`.deb`/`.rpm`/`.AppImage` and their updater companions) via
 [actions/attest-build-provenance](https://github.com/actions/attest-build-provenance)
 (itself SHA-pinned). The attestation is a signed DSSE document produced by
 GitHub's artifact-attestation infrastructure; it binds the artifact's
@@ -603,23 +612,22 @@ count of 11 is explained rather than merely tolerated.
 
 ## Release Pipeline Token Rotation
 
-The release workflow (`.github/workflows/release.yml`) uses two repository secrets to publish to package managers. Both are personal access tokens (PATs) held by the maintainer and must be rotated every 30 days to limit blast radius if the token leaks through any other channel (CI logs, tap repo history, developer machine, etc.).
+The release workflow (`.github/workflows/release.yml`) uses one repository secret to publish to package managers: `WINGET_TOKEN`. It is a personal access token (PAT) held by the maintainer and must be rotated every 30 days to limit blast radius if the token leaks through any other channel (CI logs, fork history, developer machine, etc.). The former `HOMEBREW_TAP_TOKEN` was retired with the macOS release target in V6 and is no longer an active release secret (see `docs/RELEASING.md`).
 
 | Secret | Scope | Stored where | Rotation check |
 |---|---|---|---|
-| `HOMEBREW_TAP_TOKEN` | `contents:write` on `carme99/homebrew-tap` only (fine-grained PAT) | GitHub Actions secrets | When did the token last rotate? If >30 days, generate a new fine-grained PAT with the same scope, update the secret, revoke the old one. |
-| `WINGET_TOKEN` | `public_repo` + `workflow` on `Carme99/winget-pkgs` fork only (classic PAT; `komac sync-fork` then PR fork → `microsoft/winget-pkgs`) | GitHub Actions secrets | Same as above. |
+| `WINGET_TOKEN` | `public_repo` + `workflow` on `Carme99/winget-pkgs` fork only (classic PAT; `komac sync-fork` then PR fork → `microsoft/winget-pkgs`) | GitHub Actions secrets | When did the token last rotate? If >30 days, generate a new classic PAT with the same scope, update the secret, revoke the old one. |
 
 **Rotation procedure:**
-1. Generate new PATs on GitHub: for `HOMEBREW_TAP_TOKEN` create a **fine-grained PAT** (Settings → Developer settings → Personal access tokens → Fine-grained tokens) scoped to `carme99/homebrew-tap` with `contents:write`; for `WINGET_TOKEN` create a **classic PAT** (Settings → Developer settings → Personal access tokens → Tokens (classic)) with scopes `public_repo` + `workflow` on the `Carme99/winget-pkgs` fork (vedantmgoyal2009/winget-releaser requires classic + workflow scope; fine-grained 422s with "workflow scope required"). See table above for per-secret scope.
-2. In the PresenceJam-Desktop repo, go to Settings → Secrets and variables → Actions. Update each secret value to the new token.
-3. Revoke the old tokens on GitHub (Settings → Developer settings → Personal access tokens → … → Delete).
-4. Trigger a dry-run of the release workflow (push a `v0.0.0-test` tag, then delete it) to confirm the new tokens work.
+1. Generate a new PAT on GitHub: for `WINGET_TOKEN` create a **classic PAT** (Settings → Developer settings → Personal access tokens → Tokens (classic)) with scopes `public_repo` + `workflow` on the `Carme99/winget-pkgs` fork (vedantmgoyal2009/winget-releaser requires classic + workflow scope; fine-grained 422s with "workflow scope required"). See table above for scope.
+2. In the PresenceJam-Desktop repo, go to Settings → Secrets and variables → Actions. Update the `WINGET_TOKEN` secret value to the new token.
+3. Revoke the old token on GitHub (Settings → Developer settings → Personal access tokens → … → Delete).
+4. Trigger a dry-run of the release workflow (push a `v0.0.0-test` tag, then delete it) to confirm the new token works.
 5. Record the rotation in the repo's release notes / changelog under "Internal / security".
 
-**Why fine-grained where possible, not classic everywhere:** A classic PAT grants the token owner full access to every repository they can see. If `HOMEBREW_TAP_TOKEN` leaks, a classic PAT lets the attacker push to PresenceJam-Desktop, the homebrew tap, and any other repo under the Carme99 account. A fine-grained PAT scoped to a single repo with `contents:write` only leaks the ability to push to that one repo. `WINGET_TOKEN` is the exception: the winget releaser action only supports classic PATs with `workflow` scope (fine-grained returns 422), so it stays classic but is scoped to the `Carme99/winget-pkgs` fork, not `microsoft/winget-pkgs`, and is rotated on the same 30-day cadence.
+**Why a classic PAT is unavoidable here:** A classic PAT grants the token owner full access to every repository they can see, which is why a fine-grained PAT is preferred where a workflow supports it. The winget releaser action only supports classic PATs with `workflow` scope (fine-grained returns 422), so `WINGET_TOKEN` stays classic but is scoped to the `Carme99/winget-pkgs` fork, not `microsoft/winget-pkgs`, and that fork-scoping plus the 30-day rotation bounds its exposure.
 
-**Why 30 days:** A compromise window of 30 days balances the operational cost of rotation against the average time-to-detection for token misuse in monitoring (per GitHub's own PAT guidance). A 30-day window bounds a leaked PAT's exposure to a month, and both tokens are fine-grained or fork-scoped so rotation is cheap. `docs/RELEASING.md` requires the same 30-day cadence; a longer one increases the blast radius of any leak.
+**Why 30 days:** A compromise window of 30 days balances the operational cost of rotation against the average time-to-detection for token misuse in monitoring (per GitHub's own PAT guidance). A 30-day window bounds a leaked PAT's exposure to a month, and the token is fork-scoped so rotation is cheap. `docs/RELEASING.md` requires the same 30-day cadence; a longer one increases the blast radius of any leak.
 
 ## Open Source
 

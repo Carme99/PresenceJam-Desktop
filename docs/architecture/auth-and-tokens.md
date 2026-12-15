@@ -3,6 +3,10 @@
 > Spotify PKCE, the Teams device-code flow, the Graph presence calls, and the `presencejam://` deep-link routing that binds them.
 >
 > Part of the architecture docs — start at the [architecture index](../../ARCHITECTURE.md).
+>
+> **macOS is not shipped in V6:** the macOS deep-link re-claim path described
+> below is dormant `cfg`-gated code, not a supported target — see
+> [PLATFORMS.md](../PLATFORMS.md#macos--not-shipped-in-v6).
 
 ## Authentication Flows
 

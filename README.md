@@ -63,15 +63,17 @@ Latest release: [GitHub Releases](https://github.com/Carme99/PresenceJam-Desktop
 Download the installer for your platform from the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest):
 
 - **Windows 10/11 (64-bit)** — `PresenceJam-<tag>-setup.exe` (e.g. `PresenceJam-v4.0.0-setup.exe`). This NSIS installer is the one the in-app updater replaces, and it installs per-user with no elevation. `PresenceJam-<tag>.msi` is also published for managed/machine-wide installs, but it installs per-machine under Program Files and cannot be updated by a non-admin user, so use it only where you can install as administrator.
-- **macOS (Apple Silicon)** — `PresenceJam-macos.dmg`
 - **Debian / Ubuntu / Mint / popOS (64-bit)** — `PresenceJam-linux-amd64.deb`
 - **Fedora / RHEL / openSUSE (64-bit)** — `PresenceJam-linux-amd64.rpm`. Install with `sudo dnf install ./PresenceJam-linux-amd64.rpm`.
 - **Any modern Linux (64-bit, no install required)** — `PresenceJam-linux-amd64.AppImage`
-- **macOS via Homebrew** — `brew install carme99/tap/presence-jam` (Apple Silicon only: the formula declares `depends_on arch: :arm64` and refuses an Intel install rather than copying a bundle that cannot run)
 - **Windows 10/11 via winget** — `winget install PresenceJam.PresenceJam`
 
+**macOS is not shipped.** V6 releases are produced for Windows and Linux only
+(see [docs/PLATFORMS.md](./docs/PLATFORMS.md)); no `.dmg`, Homebrew cask or
+`darwin-*` updater entry is published for this major version.
+
 <!-- Shipped asset names, as asserted by `release.yml`'s post-publish check against
-     latest.json: PresenceJam-macos.dmg, PresenceJam-linux-amd64.deb,
+     latest.json: PresenceJam-linux-amd64.deb,
      PresenceJam-linux-amd64.rpm, PresenceJam-linux-amd64.AppImage,
      PresenceJam-<tag>-setup.exe, PresenceJam-<tag>.msi (each + .sig),
      SHA256SUMS.txt, latest.json.
@@ -79,7 +81,7 @@ Download the installer for your platform from the [latest release](https://githu
      which predates both #900 (the .rpm) and #897 (the NSIS setup.exe target),
      so it could not have verified them. -->
 
-Filenames are canonical: `PresenceJam-macos.dmg`, `PresenceJam-linux-amd64.deb` / `PresenceJam-linux-amd64.rpm` / `PresenceJam-linux-amd64.AppImage`, `PresenceJam-<tag>-setup.exe` (per-user, the updater payload) and `PresenceJam-<tag>.msi` (per-machine, managed installs) — see the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) for the current version.
+Filenames are canonical: `PresenceJam-linux-amd64.deb` / `PresenceJam-linux-amd64.rpm` / `PresenceJam-linux-amd64.AppImage`, `PresenceJam-<tag>-setup.exe` (per-user, the updater payload) and `PresenceJam-<tag>.msi` (per-machine, managed installs) — see the [latest release](https://github.com/Carme99/PresenceJam-Desktop/releases/latest) for the current version.
 
 ### Linux install
 
@@ -125,14 +127,14 @@ depend on this: the autostart plugin writes its own
 `~/.config/autostart/PresenceJam.desktop` pointing at the AppImage. The recipe
 copies the file, so the "no install required" description still holds.
 
-### macOS first-run note
+### macOS is not shipped in V6
 
-The macOS DMG is currently **unsigned** (Apple Developer Program enrollment is not in scope — see issue #90). On first open, macOS shows "unidentified developer". To open:
-
-- Right-click the app → **Open** (confirms once), or
-- System Settings → Privacy & Security → **Open Anyway**
-
-Subsequent opens work without the prompt.
+V6 releases build and publish Windows and Linux artifacts only. macOS was
+dropped from the release matrix because distributing a working build requires
+paid Apple signing and notarisation, which is out of scope for this project
+(issue #90). The macOS code paths that still exist in the tree are dormant and
+unsupported: there is no `.dmg`, no Homebrew cask and no `darwin-*` entry in
+`latest.json`, so a macOS build can neither be downloaded nor self-update.
 
 ## Quickstart
 
@@ -166,7 +168,7 @@ ignored, so the app starts normally exactly as it always has.
 | `presencejam --clear-status` | Clears any manual status immediately.
 | `presencejam --serve[=PORT]` | Serves a token-guarded localhost control API on `127.0.0.1` (default port `8649`). `GET /status` and `GET /events` are read-only; `POST /pause`, `/resume`, `/snooze` and `/profile` are mutating and require an `Authorization: Bearer <token>` header. All four mutate runtime state only — none writes `config.json`. See [docs/API.md](./docs/API.md). |
 | `presencejam --serve-token-file <path>` | Writes the `--serve` bearer token to an owner-only file (`0600` on POSIX) and exits. The value is never in argv or the log; an existing file is never overwritten. See [docs/API.md](./docs/API.md#supported-way-to-read-the-token-back). |
-| `presencejam --daemon` | Runs the background daemon without a window — what the systemd unit, the launchd plist and the Windows Task Scheduler definitions under `packaging/` invoke. |
+| `presencejam --daemon` | Runs the background daemon without a window — what the systemd unit and the Windows Task Scheduler definitions under `packaging/` invoke. |
 | `presencejam --profile <id>` | Switches the active presence profile to `<id>`, or to the base configuration with `--profile base`. Third switch surface alongside the tray submenu and the hotkey. |
 | `presencejam --help` | Prints the usage text and exits `0`. Fully headless. |
 | `presencejam --minimized` | Starts with the window hidden (what the autostart plugin passes at login). This is a normal GUI launch. |
@@ -206,7 +208,7 @@ The app is built with:
 
 - **Backend:** Tauri 2 (Rust) — polling thread, API clients, token storage, system tray
 - **Frontend:** Svelte 5 + TypeScript — SPA rendered via `@sveltejs/adapter-static`
-- **Storage:** `tokens.json` encrypted at rest with AES-256-GCM (decryption key in the OS keychain — DPAPI on Windows, Keychain on macOS, Secret Service on Linux), plaintext JSON for config
+- **Storage:** `tokens.json` encrypted at rest with AES-256-GCM (decryption key in the OS keychain — DPAPI on Windows, Secret Service on Linux), plaintext JSON for config
 - **Auth:** Spotify Authorization Code + PKCE (confidential client) + Microsoft Teams Device Code flow
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for deep-dive diagrams and explanation.

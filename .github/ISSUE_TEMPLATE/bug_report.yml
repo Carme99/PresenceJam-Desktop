@@ -58,7 +58,6 @@ body:
       options:
         - Windows 10
         - Windows 11
-        - macOS (Apple Silicon)
         - Linux (deb)
         - Linux (AppImage)
         - Other (describe below)
@@ -72,10 +71,8 @@ body:
       description: "How did you install the app?"
       options:
         - MSI (Windows installer)
-        - DMG (macOS)
         - deb (Linux)
         - AppImage (Linux)
-        - Homebrew (macOS, Apple Silicon)
         - Built from source
     validations:
       required: true
@@ -95,7 +92,7 @@ body:
       label: Logs
       options:
         - label: |
-            Logs attached — the 🩺 button in the Dashboard header opens **Diagnostics**, where **Copy snapshot** / **Save to file** is the simplest route, and it redacts paths and secrets for you. Raw logs live in %LOCALAPPDATA%\com.presencejam.app\logs\ (Windows), ~/Library/Logs/com.presencejam.app/ (macOS) and ~/.local/share/com.presencejam.app/logs/ (Linux).
+            Logs attached — the 🩺 button in the Dashboard header opens **Diagnostics**, where **Copy snapshot** / **Save to file** is the simplest route, and it redacts paths and secrets for you. Raw logs live in %LOCALAPPDATA%\com.presencejam.app\logs\ (Windows) and ~/.local/share/com.presencejam.app/logs/ (Linux).
           required: false
 
   - type: textarea

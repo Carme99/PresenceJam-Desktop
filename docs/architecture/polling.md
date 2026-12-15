@@ -3,6 +3,10 @@
 > The single sync thread: intervals, failure classification, presence gating, status text and the profanity filter.
 >
 > Part of the architecture docs — start at the [architecture index](../../ARCHITECTURE.md).
+>
+> **macOS is not shipped in V6:** macOS references on this page describe dormant
+> `cfg`-gated code, not a supported target — see
+> [PLATFORMS.md](../PLATFORMS.md#macos--not-shipped-in-v6).
 
 ## Polling Loop
 

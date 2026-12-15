@@ -18,8 +18,8 @@ PresenceJam is a Tauri 2 desktop application:
   through two hand-written atomic-write modules (`tauri-plugin-store` was
   fully pruned from the app and its capabilities in v4.0 — issue C13):
   - `config/io.rs::save_config()` → `atomic_write_json()` → temp-file + rename
-    + fsync to `%APPDATA%\PresenceJam\config.json` (Linux/macOS path
-    variants handled by `dirs`).
+    + fsync to `%APPDATA%\PresenceJam\config.json` (the Linux path
+    variant is handled by `dirs`).
   - `token_io.rs::persist_tokens()` → temp-file + rename + fsync to
     `<app-config-dir>/PresenceJam/tokens.json` for OAuth tokens. Since
     v3.0 (issue #140) the file is **AES-256-GCM ciphertext**, never
@@ -33,8 +33,9 @@ PresenceJam is a Tauri 2 desktop application:
   Microsoft Teams Device Code flow.
 - **Secrets — TWO PATHS, both intentional** (do not conflate):
   - **Spotify `client_secret`** is in the OS keychain, namespaced per
-    installation — DPAPI on Windows, Keychain on macOS, Secret Service
-    on Linux (gnome-keyring or kwallet). See [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring).
+    installation — DPAPI on Windows, Secret Service on Linux
+    (gnome-keyring or kwallet). A macOS Keychain path still exists in
+    `keychain.rs` but macOS is not a shipped target in V6. See [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring).
     A working OS keychain is a hard dependency; there is no on-disk
     encrypted fallback (issue #9).
   - **OAuth access/refresh tokens** (Spotify + Teams) live in
@@ -42,9 +43,12 @@ PresenceJam is a Tauri 2 desktop application:
     ciphertext at rest** (issue #140), decryption key in the OS keychain
     under `tokens_aes_key:com.presencejam.app`. The webview has
     no path to read them (closed issue #65).
-- **Platform:** Windows + macOS + Linux. Single-instance enforcement,
-  system tray, `presencejam://` deep-link scheme re-registered on every
-  launch (see *Deep Link Routing*).
+- **Platform:** Windows + Linux are the shipped targets (V6 dropped macOS from
+  the release matrix — see [PLATFORMS.md](../PLATFORMS.md#macos--not-shipped-in-v6)).
+  Single-instance enforcement, system tray, `presencejam://` deep-link scheme
+  re-registered on every launch (see *Deep Link Routing*). macOS-only modules
+  (`menu.rs`, `macos_deeplink.rs`, the dock-badge arm) remain `cfg`-gated and
+  dormant.
 
 ## System Diagram
 
@@ -88,8 +92,8 @@ graph TD
 
 Releases are automated on a pushed `v*` tag or a manual re-cut. `resolve-tag`
 validates the tag and release documentation; `verify` reruns the tagged commit's
-Linux gate set, including Playwright; only then can the three-OS build, release,
-Homebrew, and winget jobs proceed.
+Linux gate set, including Playwright; only then can the two-OS build, release and
+winget jobs proceed.
 
 ```mermaid
 flowchart TD
@@ -98,15 +102,12 @@ flowchart TD
     Verify["verify<br/>tagged Linux gates<br/>Rust + Vitest + Playwright"]
     subgraph Build["🔨 Build Matrix (parallel)"]
         direction LR
-        MacBuild["macOS Build<br/>macos-latest, aarch64-apple-darwin → .dmg"]
         WinBuild["Windows Build<br/>windows-latest → .exe + .msi"]
         LinBuild["Linux Build<br/>ubuntu-latest → .deb + .rpm + .AppImage"]
     end
     Release["🚀 release<br/>SHA256SUMS.txt + GitHub Release<br/>+ latest.json updater manifest"]
-    Brew["🍺 homebrew<br/>update carme99/homebrew-tap"]
     Winget["📥 winget<br/>open PR to microsoft/winget-pkgs"]
-    Trigger --> Resolve --> Verify --> Build --> Release --> Brew
-    Release --> Winget
+    Trigger --> Resolve --> Verify --> Build --> Release --> Winget
 ```
 
 ### Release Process
@@ -119,9 +120,9 @@ flowchart TD
    and runs format, clippy, Rust tests, frontend type-check, Vitest coverage,
    and the Chromium browser gate. `build` needs this job, so an unverified tag
    cannot produce artifacts.
-4. **Parallel matrix:** macOS (`macos-latest`), Windows (`windows-latest`),
-   and Linux (`ubuntu-latest`; .deb + .rpm + .AppImage) builds run concurrently on
-   GitHub's hosted runners. Each leg also emits a SLSA build-provenance
+4. **Parallel matrix:** Windows (`windows-latest`) and Linux (`ubuntu-latest`;
+   .deb + .rpm + .AppImage) builds run concurrently on GitHub's hosted runners.
+   macOS is not in the matrix — V6 publishes no macOS artifacts. Each leg also emits a SLSA build-provenance
    attestation (`actions/attest-build-provenance`).
 5. **Artifact upload:** Each OS build uploads its Tauri-bundled artifact via
    `actions/upload-artifact` (v7.0.1) and the `release` job downloads them
@@ -131,8 +132,8 @@ flowchart TD
    per-platform URLs + minisign `.sig` contents + `pub_date` — and uploads
    it to the release (`gh release upload`). The updater's configured
    endpoint resolves it via `releases/latest/download/latest.json`.
-7. **Distribution:** `homebrew` and `winget` jobs (each consuming the GitHub
-   Release artifact) update the tap / open a winget-pkgs PR in parallel.
+7. **Distribution:** the `winget` job (consuming the GitHub Release artifact)
+   opens a winget-pkgs PR. The former `homebrew` job went with macOS in V6.
 
 Two gates guard the tag before a single artifact is built:
 
@@ -151,7 +152,7 @@ Two gates guard the tag before a single artifact is built:
   only triggers on pull requests and pushes to `main`, so without this job the
   exact commit that produces user-facing binaries would never be tested — worst
   of all on a `workflow_dispatch` re-cut. `build:` declares
-  `needs: [resolve-tag, verify]`, so a failure blocks all three OS legs without
+  `needs: [resolve-tag, verify]`, so a failure blocks both OS legs without
   burning runner minutes (#606).
 
 The full workflow: [`.github/workflows/release.yml`](../../.github/workflows/release.yml).

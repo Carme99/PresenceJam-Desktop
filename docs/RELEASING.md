@@ -113,7 +113,7 @@ jobs (the Name column is the check context shown on the PR's checks list):
 
 | Job | Name | What it does |
 | --- | --- | --- |
-| `rust-platform-check` | Rust check + test (macOS + Windows) | `cargo check --all-targets` on both legs; `cargo test --all-targets` on macOS only |
+| `rust-platform-check` | Rust check (Windows) | `cargo check --all-targets` on Windows — the compile gate for `cfg(windows)` code |
 | `windows-cli-smoke` | Windows CLI smoke (--help prints) | Real release build + `cmd /c --help` smoke + regression test |
 | `frontend` | Frontend (npm build + ts-rs codegen) | `npm run build`, `cargo test --lib`, `npm run check`, `npm run test:coverage`, and `npm run test:browser` |
 | `rust` | Rust (cargo check) | `cargo fmt --check`, `cargo check --all-targets`, and `cargo test --all-targets` on Linux |
@@ -128,9 +128,8 @@ jobs (the Name column is the check context shown on the PR's checks list):
 | `rust-coverage` | Rust coverage (llvm-cov) | Line coverage and per-file floors |
 | `release-tooling-checks` | Release tooling checks | `bash -n scripts/release/cut.sh` plus `tests/release-yaml-packaging-checks.test.sh` and `tests/release-cut-script.test.sh` — the regression suites for the release YAML and the cut script. Failable, so a change to either tool is gated at PR time. |
 
-The Rust test suite runs on **Linux and macOS**, not Windows. The Linux `rust`
-job executes `cargo test --all-targets`, and `rust-platform-check` executes the
-same suite on macOS after its compile check. The Windows leg keeps
+The Rust test suite runs on **Linux only** — the `rust` job executes
+`cargo test --all-targets`. The Windows leg (`rust-platform-check`) keeps
 `cargo check --all-targets` because the current test binary aborts at loader
 before tests run (`STATUS_ENTRYPOINT_NOT_FOUND`). Compiling platform-gated code
 is still required there: a `cargo check` alone catches `cfg`-guarded breakage
@@ -139,6 +138,10 @@ even though it does not execute runtime tests. Re-expand the Windows test leg
 the `rust-platform-check` job in `ci.yml` for the paired binary-fingerprint
 evidence from PR #1116, and record any further platform-specific reduction
 here rather than leaving it implied.
+
+macOS is not a CI leg at all in V6: it was dropped from the release matrix
+(paid signing/notarisation is out of scope, issue #90) and the cross-platform
+job was reduced to its Windows leg with it.
 
 ## 4. The tag → publish chain (`release.yml`)
 
@@ -171,15 +174,16 @@ behind the tag-push run.
    runs on PRs and `main`, so without this job the exact commit that produces
    user-facing binaries would never be tested — worst case on a re-cut of a
    commit that never saw CI.
-3. **`build`** (`needs: [resolve-tag, verify]`) — three-OS matrix:
+3. **`build`** (`needs: [resolve-tag, verify]`) — two-OS matrix:
 
    | OS | Target | Artifact (upload) | Packaged files |
    | --- | --- | --- | --- |
-   | `macos-latest` | `aarch64-apple-darwin` | `PresenceJam-<tag>-macos.dmg` | `PresenceJam-macos.dmg`, `PresenceJam-<tag>.app.tar.gz` |
    | `windows-latest` | default | `PresenceJam-<tag>-windows` | `PresenceJam-<tag>-setup.exe`, `PresenceJam-<tag>.msi` |
    | `ubuntu-latest` | default | `PresenceJam-<tag>-linux-amd64` | `PresenceJam-linux-amd64.deb`, `PresenceJam-linux-amd64.rpm`, `PresenceJam-linux-amd64.AppImage` |
 
-   The macOS leg builds **aarch64 only** (Intel Macs never receive updates).
+   macOS is **not** in the matrix for V6 (see
+   [PLATFORMS.md](./PLATFORMS.md#macos--not-shipped-in-v6)): no macOS artifact
+   exists, so nothing downstream may depend on one.
    The Windows leg ships both installers: the per-user NSIS `setup.exe` (what
    `latest.json` points at, no elevation needed) and the per-machine MSI for
    managed machines. Uploads fail on missing files (`if-no-files-found: error`),
@@ -188,15 +192,13 @@ behind the tag-push run.
    (`actions/attest-build-provenance`, `subject-path: matrix.bundle_path`).
 
    **Everything this job produces is unsigned, deliberately** (issue #828): the
-   three `npx tauri build` steps run with an inline
+   two `npx tauri build` steps run with an inline
    `--config '{"bundle":{"createUpdaterArtifacts":false}}'` and no signing
    secrets in their environment, because the compile executes far more than
    this crate — `npm run build` (Vite plus every plugin under `node_modules`)
    and build scripts for the whole dependency tree all inherit that
    environment, and anyone who can read it can sign an update every installed
-   client accepts. The `.app.tar.gz` is tar.gz'd by the macOS leg itself for
-   the same reason: with updater artifacts disabled, tauri's own updater
-   bundler — the thing that used to create it and sign it — no longer runs.
+   client accepts.
 
    The Linux leg also runs `appstreamcli validate` over
    `src-tauri/linux/com.presencejam.app.metainfo.xml` before the compile,
@@ -209,8 +211,8 @@ behind the tag-push run.
    the only job holding `TAURI_SIGNING_PRIVATE_KEY` and its password, exported
    to one step (`Sign updater payloads`) rather than the job, so `npm ci` and
    its lifecycle scripts never see them. It downloads the unsigned payloads and
-   runs `npx tauri signer sign` over each: the macOS `.app.tar.gz`, the Windows
-   `setup.exe` and `.msi`, and the Linux `AppImage`. Signatures land in a flat
+   runs `npx tauri signer sign` over each: the Windows `setup.exe` and `.msi`,
+   and the Linux `AppImage`. Signatures land in a flat
    `signatures` artifact (the release job reads them from there) and are
    attested too, which is the provenance the build job used to give them while
    it produced them. Add required reviewers to the `release-signing`
@@ -233,7 +235,6 @@ behind the tag-push run.
      "version": "<tag without v>",
      "pub_date": "<UTC RFC3339>",
      "platforms": {
-       "darwin-aarch64": { "url": "…/PresenceJam-<tag>.app.tar.gz", "signature": "<.sig contents>" },
        "windows-x86_64": { "url": "…/PresenceJam-<tag>-setup.exe", "signature": "<.sig contents>" },
        "linux-x86_64":   { "url": "…/PresenceJam-linux-amd64.AppImage", "signature": "<.sig contents>" }
      }
@@ -245,21 +246,13 @@ behind the tag-push run.
    missing or empty `.sig` fails the job. `latest.json` is uploaded
    with `gh release upload --clobber`, then "Verify latest.json assets in
    release" requires every URL the manifest advertises to be a published
-   asset, pins the `.deb`/`.rpm`/`AppImage`/`setup.exe`/`.app.tar.gz` payload
-   names on top of that, and (on a beta tag) resolves the rolling beta
+   asset, pins the `.deb`/`.rpm`/`AppImage`/`setup.exe` payload names on top of
+   that, and (on a beta tag) resolves the rolling beta
    manifest — the updater has no GitHub auto-discovery and treats a 404 on a
    platform URL as "no update" **silently**, so a missing asset would strand
    every client (the v3.1.0 → v3.2.0 Windows incident, see
    [`archive/windows-update-chain-v3.2.md`](./archive/windows-update-chain-v3.2.md)).
-6. **`homebrew`** (`needs: [resolve-tag, release]`) — downloads the macOS DMG
-   artifact, computes its SHA-256, and updates the **cask**
-   `Casks/presence-jam.rb` in `carme99/homebrew-tap` (version/url/sha256),
-   creating it if absent, no-oping if it already matches, and deleting the
-   stale root-level `presence-jam.rb` formula left by the formula → cask
-   migration (`brew uninstall presence-jam` first, then
-   `brew install --cask carme99/tap/presence-jam`). Requires
-   `HOMEBREW_TAP_TOKEN` with `contents:write` on the tap.
-7. **`winget`** (`needs: [resolve-tag, release]`) — `vedantmgoyal2009/winget-releaser`
+6. **`winget`** (`needs: [resolve-tag, release]`) — `vedantmgoyal2009/winget-releaser`
    for `PresenceJam.PresenceJam`, submitting through the fork
    `Carme99/winget-pkgs` (`fork-user`). Requires `WINGET_TOKEN`: a **classic**
    PAT with `public_repo` **and** `workflow` scopes (fine-grained is
@@ -270,6 +263,12 @@ behind the tag-push run.
    push to, `workflow` reaches `.github/workflows` in this repository), so
    rotate it every 30 days and treat a leak as a full-repository compromise:
    revoke first, then review recent workflow runs and branch/tag history.
+
+The former `homebrew` job (which rendered a cask from
+`homebrew/presence-jam.rb` into `carme99/homebrew-tap`) was **removed with
+macOS** in V6 — there is no DMG for a cask to point at. If macOS is ever
+reinstated, that job, the cask template and the `HOMEBREW_TAP_TOKEN` secret have
+to come back together with the build leg.
 
 ### Linux install channels
 
@@ -406,7 +405,8 @@ of version — is yours.
    curl -sI https://github.com/Carme99/PresenceJam-Desktop/releases/latest/download/latest.json
    ```
 
-   `latest.json` must report `X.Y.Z`, carry the three platform keys, and each
+   `latest.json` must report `X.Y.Z`, carry the two platform keys
+   (`windows-x86_64`, `linux-x86_64`), and each
    referenced asset URL must return 200; `SHA256SUMS.txt` must be present.
 8. Run the post-release smoke checklist in
    [`STATE-OF-FEATURES.md`](./STATE-OF-FEATURES.md#release-smoke-run-once-against-the-published-release): (1) install

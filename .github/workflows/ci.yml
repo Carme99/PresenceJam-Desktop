@@ -17,20 +17,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Cross-platform compile+test gate (issues #355, #836): the `rust` job
-  # below checks + tests Linux only; this leg runs `cargo check` AND
-  # `cargo test` on macOS + Windows so platform-gated code (e.g. tray.rs
-  # macOS dock-badge cfg, cfg(windows) CLI attach) both compiles and passes
-  # in CI. A regression inside #[cfg(target_os = "macos")] or
-  # #[cfg(windows)] fails this leg by construction. Linux-path-only or
-  # secret-service-assuming tests must be #[cfg(target_os = ...)] gated,
-  # not deleted.
+  # Cross-platform compile gate (issues #355, #836): the `rust` job below
+  # checks + tests Linux only; this leg runs `cargo check --all-targets` on
+  # Windows so platform-gated code (e.g. the cfg(windows) CLI attach) both
+  # compiles in CI. A regression inside #[cfg(windows)] fails this leg by
+  # construction. Linux-path-only or secret-service-assuming tests must be
+  # #[cfg(target_os = ...)] gated, not deleted. macOS is not part of the V6
+  # release matrix, so it is no longer a CI leg.
   rust-platform-check:
-    name: Rust check + test (macOS + Windows)
+    name: Rust check (Windows)
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -64,10 +63,10 @@ jobs:
           CARGO_INCREMENTAL: 0
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 
-      # Runs the Rust unit-test suite on the macOS leg (issue #836).
-      # Windows-only, and NOT because the runner image is broken: the
-      # `windows-cli-smoke` job builds and RUNS a lib test binary on the same
-      # `windows-latest` image and passes on every green main run.
+      # Cargo test is deliberately NOT run on this Windows leg (issue #836),
+      # and NOT because the runner image is broken: the `windows-cli-smoke`
+      # job builds and RUNS a lib test binary on the same `windows-latest`
+      # image and passes on every green main run.
       # What fails to load is a binary that has linked `tauri::test` into the
       # rlib — i.e. a dev-dependency like
       # `tauri = { features = ["test"] }`, which compiles
@@ -79,13 +78,9 @@ jobs:
       # without: ...-d797c262adba749f.exe -> PASS).
       # Windows keeps the `cargo check` compile gate above (which is what
       # catches cfg(windows) breakage) plus the real release build in
-      # `windows-cli-smoke`; macOS executes the suite. Re-expand to both legs
-      # once the dev-dependency hazard is removed, not when an image changes.
-      - name: Cargo test (macOS, issue #836)
-        if: matrix.os == 'macos-latest'
-        env:
-          CARGO_INCREMENTAL: 0
-        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+      # `windows-cli-smoke`; the Linux `rust` job executes the full suite.
+      # Re-expand the Windows test leg once the dev-dependency hazard is
+      # removed, not when an image changes.
 
   # Windows CLI smoke (issue #818): the release build is a GUI-subsystem
   # executable (`windows_subsystem = "windows"` in main.rs), so the
@@ -277,8 +272,8 @@ jobs:
   # compile time, even during cargo check.
   # Tauri on Linux pulls in glib-sys/webkit2gtk-sys/etc. via FFI bindings,
   # so the runner needs the GTK + webkit2gtk system headers and pkg-config
-  # to satisfy the build scripts. release.yml doesn't need this because
-  # it only builds on macOS/Windows — no Linux job there.
+  # to satisfy the build scripts. release.yml installs the same packages in
+  # its `verify` and Linux `build` jobs.
   rust:
     name: Rust (cargo check)
     runs-on: ubuntu-latest
@@ -340,8 +335,7 @@ jobs:
       # so this is a second full compile of the dependency tree, not an
       # incremental reuse — a Cargo.lock change (every backend Dependabot
       # merge, weekly) makes both passes cold. That is why this job gets
-      # 25 minutes while the macOS/Windows leg (check + test, issue #836)
-      # gets 45.
+      # 25 minutes while the Windows check-only leg (issue #836) gets 45.
 
       - name: Cargo test (all targets)
         env:
@@ -353,8 +347,8 @@ jobs:
   # Same frontend build dependency as the rust job.
   # Tauri on Linux pulls in glib-sys/webkit2gtk-sys/etc. via FFI bindings,
   # so the runner needs the GTK + webkit2gtk system headers and pkg-config
-  # to satisfy the build scripts. release.yml doesn't need this because
-  # it only builds on macOS/Windows — no Linux job there.
+  # to satisfy the build scripts. release.yml installs the same packages in
+  # its `verify` and Linux `build` jobs.
   rust-clippy:
     name: Rust clippy
     runs-on: ubuntu-latest
