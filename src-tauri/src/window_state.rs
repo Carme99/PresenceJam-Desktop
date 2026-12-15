@@ -13,7 +13,11 @@
 //! kept only when both coordinates are present and inside a generous sane
 //! range (`|x|, |y| <= 100000`).
 
+use std::io::Write;
 use std::path::Path;
+
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime};
@@ -191,14 +195,53 @@ pub fn load_geometry(dir: &Path) -> Option<WindowGeometry> {
 }
 
 /// Write `geometry` to `<dir>/window-state.json`, creating the directory if
-/// needed. Writes through a sibling temp file and renames so a crash cannot
-/// leave a half-written document in place.
+/// needed. Mirrors `config::atomic_write_json`: a sibling temp file is created
+/// with mode 0600 via `create_new(true)` (pre-clearing any stale sidecar),
+/// written, fsynced, renamed over the destination, and the parent directory is
+/// best-effort fsynced, so a crash cannot leave a half-written or
+/// world-readable geometry document in place.
 pub fn save_geometry(dir: &Path, geometry: &WindowGeometry) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("create config dir failed: {e}"))?;
     let json = serialize_geometry(geometry)?;
     let path = dir.join(FILE_NAME);
     let tmp = dir.join(format!("{FILE_NAME}.tmp"));
-    std::fs::write(&tmp, json).map_err(|e| format!("write temp geometry failed: {e}"))?;
+
+    // Pre-clear any stale sidecar from a previous crash between temp-write and
+    // rename; otherwise create_new(true) would fail with AlreadyExists forever.
+    if let Err(e) = std::fs::remove_file(&tmp) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(format!(
+                "remove stale temp geometry '{}' failed: {e}",
+                tmp.display()
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| format!("create temp geometry '{}' failed: {e}", tmp.display()))?;
+
+    #[cfg(not(unix))]
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("create temp geometry '{}' failed: {e}", tmp.display()))?;
+
+    let write_result = file
+        .write_all(json.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|e| format!("write temp geometry '{}' failed: {e}", tmp.display()));
+    drop(file);
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+
     if let Err(e) = std::fs::rename(&tmp, &path) {
         // On Windows a rename over an existing file can fail; replace it.
         let _ = std::fs::remove_file(&path);
@@ -209,6 +252,20 @@ pub fn save_geometry(dir: &Path, geometry: &WindowGeometry) -> Result<(), String
             ));
         }
     }
+
+    #[cfg(unix)]
+    {
+        if let Ok(dir_handle) = std::fs::File::open(dir) {
+            if let Err(e) = dir_handle.sync_all() {
+                log::warn!(
+                    "[WINDOW] failed to fsync window-state dir '{}': {}",
+                    dir.display(),
+                    e
+                );
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -464,6 +521,51 @@ mod tests {
             !dir.join(format!("{FILE_NAME}.tmp")).exists(),
             "temp file must be renamed away"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_geometry_writes_atomically_with_mode_0600_and_preclears_stale_tmp() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!(
+            "presencejam-test-window-state-mode-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let geometry = WindowGeometry {
+            width: 760.0,
+            height: 860.0,
+            x: Some(10.0),
+            y: Some(20.0),
+        };
+
+        // A leftover temp sidecar from a prior crash must be replaced, not
+        // cause create_new(true) to fail.
+        let tmp = dir.join(format!("{FILE_NAME}.tmp"));
+        std::fs::write(&tmp, b"stale").unwrap();
+        save_geometry(&dir, &geometry).expect("save must pre-clear stale tmp");
+
+        let path = dir.join(FILE_NAME);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "window-state.json must be created 0600");
+        assert!(!tmp.exists(), "temp sidecar must be renamed away");
+        assert_eq!(load_geometry(&dir).unwrap(), geometry);
+
+        // Overwriting an existing destination keeps the 0600 mode too.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let updated = WindowGeometry {
+            width: 800.0,
+            ..geometry
+        };
+        save_geometry(&dir, &updated).expect("overwrite should succeed");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "replacement window-state.json must be 0600");
+        assert_eq!(load_geometry(&dir).unwrap(), updated);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
