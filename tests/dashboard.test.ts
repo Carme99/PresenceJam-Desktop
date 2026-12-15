@@ -281,7 +281,7 @@ describe('Dashboard presence hydration (#547, #670)', () => {
     await emit('presence-updated', { status: '🎵 An Artist - A Track 🎧' });
     await emit('presence-gated', { reason: 'in a call' });
     await emit('presence-availability-updated', { available: true, label: 'Listening (Available)' });
-    expect(first.container.querySelector('.status-text')?.textContent).toBe('🎵 An Artist - A Track 🎧');
+    expect(first.container.querySelector('.ui-status-preview__status')?.textContent).toBe('🎵 An Artist - A Track 🎧');
     expect(first.container.querySelector('.presence-chip')).not.toBeNull();
     expect(first.container.querySelector('.availability-chip')).not.toBeNull();
 
@@ -291,7 +291,7 @@ describe('Dashboard presence hydration (#547, #670)', () => {
     const second = render(Dashboard);
     await waitFor(() => expect(second.container.querySelector('.track-card')).not.toBeNull());
 
-    expect(second.container.querySelector('.status-text')?.textContent).toBe('🎵 An Artist - A Track 🎧');
+    expect(second.container.querySelector('.ui-status-preview__status')?.textContent).toBe('🎵 An Artist - A Track 🎧');
     expect(second.container.querySelector('.presence-chip')).not.toBeNull();
     expect(second.container.querySelector('.availability-chip')).not.toBeNull();
   });
@@ -304,7 +304,7 @@ describe('Dashboard presence hydration (#547, #670)', () => {
     const { container } = render(Dashboard);
 
     await waitFor(() =>
-      expect(container.querySelector('.status-text')?.textContent).toBe('🎵 An Artist - A Track 🎧')
+      expect(container.querySelector('.ui-status-preview__status')?.textContent).toBe('🎵 An Artist - A Track 🎧')
     );
     expect(container.querySelector('.presence-chip')).not.toBeNull();
     expect(container.textContent).not.toContain(t('dashboard.statusNotConfigured'));
@@ -323,7 +323,7 @@ describe('Dashboard presence hydration (#547, #670)', () => {
     expect(container.querySelector('.paused-indicator')?.textContent?.trim()).toContain(
       t('dashboard.paused')
     );
-    expect(container.querySelector('.status-text')?.textContent).toBe('🎵 Paused');
+    expect(container.querySelector('.ui-status-preview__status')?.textContent).toBe('🎵 Paused');
   });
 });
 
@@ -459,7 +459,7 @@ describe('Dashboard error-event routing (#972)', () => {
     // "this one command rejects" instead of a whole replacement backend.
     failingCommands.add('start_syncing');
 
-    (container.querySelector('.header-right .icon-btn.primary') as HTMLButtonElement).click();
+    (container.querySelector('[data-action="sync-toggle"]') as HTMLButtonElement).click();
 
     await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       t('dashboard.syncToggleFailed')
@@ -513,7 +513,7 @@ describe('A pause is not a stop (#670)', () => {
     await waitFor(() => expect(dash.container.querySelector('.paused-indicator')).not.toBeNull());
     expect(dash.container.querySelector('.track-card')).not.toBeNull();
     expect(dash.container.querySelector('.not-playing')).toBeNull();
-    expect(dash.container.querySelector('.status-text')?.textContent).toBe('🎵 Paused');
+    expect(dash.container.querySelector('.ui-status-preview__status')?.textContent).toBe('🎵 Paused');
 
     // The track ends: the poller clears the status. Only this drops the card.
     await emit('presence-cleared', { timestamp: '2026-09-17T00:00:00Z' });
@@ -722,23 +722,14 @@ describe('Dashboard tray refresh is not refired by unrelated presence updates (#
  * same glyph as an explicit-light preference — while the app is painted dark and
  * the click yields light, so the button lies about both state and outcome.
  */
-describe('Dashboard theme toggle glyph (#680)', () => {
-  const glyph = (container: HTMLElement) =>
-    container.querySelector('.header-right .icon-btn')?.textContent?.trim() ?? '';
-
-  it('follows the painted theme under system, not the preference', async () => {
-    theme.set('system');
+describe('Now page theme toggle ownership (#680)', () => {
+  it('leaves the theme toggle to the shell instead of duplicating it', async () => {
+    theme.set('dark');
     const { container } = render(Dashboard);
     await tick();
-
-    // jsdom ships no matchMedia, so `system` resolves to dark here.
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(glyph(container)).toBe('☀');
-
-    theme.set('light');
-    await tick();
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(glyph(container)).toBe('☾');
+    expect(
+      container.querySelector(`button[aria-label="${t('common.themeToggle')}"]`)
+    ).toBeNull();
   });
 });
 
@@ -887,7 +878,7 @@ describe('Snooze chip live region is silent per-second (#736)', () => {
  */
 describe('Dashboard sync toggle and Refresh (#764)', () => {
   const toggleButton = (container: HTMLElement) =>
-    container.querySelector('.header-right .icon-btn.primary') as HTMLButtonElement;
+    container.querySelector('[data-action="sync-toggle"]') as HTMLButtonElement;
 
   it('starts syncing from a stopped Dashboard and flips the shared store', async () => {
     status = syncStatus({ is_syncing: false });
@@ -938,7 +929,7 @@ describe('Dashboard sync toggle and Refresh (#764)', () => {
   it('refreshes before it re-reads, and the hydrated status reaches the store (#764)', async () => {
     status = syncStatus({ is_syncing: true, current_track: TRACK, last_posted_status: 'before' });
     const { container } = render(Dashboard);
-    await waitFor(() => expect(container.querySelector('.btn-refresh')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
     invokeMock.mockClear();
 
     (container.querySelector('.btn-refresh') as HTMLButtonElement).click();
@@ -993,7 +984,7 @@ describe('Dashboard remount hydration (#888)', () => {
 
     // ...and the remounted view is not blank: fresh connection state, the
     // snooze chip, and the shared presence mirror all survive.
-    expect(second.container.querySelector('.badge.success')).not.toBeNull();
+    expect(second.container.querySelector('[data-health] .ui-badge--success')).not.toBeNull();
     expect(second.container.querySelector('.snooze-chip')).not.toBeNull();
     expect(get(presence).syncing).toBe(true);
   });
@@ -1084,33 +1075,65 @@ describe('Snooze entry announcement agrees in number (#1120)', () => {
 });
 
 /**
- * #954 / P7 — the compact header cannot fit the full sync badge in German or
- * French at the 400px minimum, and the reviewer was right that truncating it
- * into an unreadable fragment is not an acceptable trade. The short form is a
- * real localized string with the full label kept on the badge for hover and for
- * assistive tech.
+ * V6-04 — the Now page's status hero badge names the state the user is looking
+ * at, instead of the old header's compact sync badge.
  */
-describe('Compact sync badge (#954 / P7)', () => {
-  it('keeps a full-label badge in every locale, and a short label in all three', () => {
-    for (const locale of ['en', 'de', 'fr'] as const) {
-      void i18n.set(locale);
-      // The short form must be shorter than the full one everywhere, or the
-      // compact header gains nothing and the truncation problem is unchanged.
-      expect(t('dashboard.syncingShort').length, `${locale} short form is not shorter`).toBeLessThan(
-        t('dashboard.syncing').length
-      );
-    }
+describe('Now hero state badge (V6-04)', () => {
+  const stateLabel = (container: HTMLElement) =>
+    container.querySelector('.ui-status-preview__head .ui-badge__label')?.textContent?.trim();
+
+  it('shows Live while syncing with no posted status yet', async () => {
+    status = syncStatus({ last_posted_status: null });
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(stateLabel(container)).toBe(t('now.stateLive')));
   });
 
-  it('leaves the full label on the badge for hover and assistive tech', async () => {
+  it('shows Posted once a status has been posted', async () => {
+    status = syncStatus({ last_posted_status: '🎵 An Artist - A Track 🎧' });
     const { container } = render(Dashboard);
-    await waitFor(() => expect(container.querySelector('.badge.accent')).not.toBeNull());
-    const badge = container.querySelector('.badge.accent');
-    // JSDOM has no `matchMedia`, so the component renders the wide form; what
-    // this pins is that the full label stays reachable on the element itself.
-    expect(badge?.getAttribute('aria-label')).toBe(t('dashboard.syncing'));
-    expect(badge?.getAttribute('title')).toBe(t('dashboard.syncing'));
-    expect(badge?.querySelector('.badge-label')?.textContent?.trim()).toBe(t('dashboard.syncing'));
+    await waitFor(() => expect(stateLabel(container)).toBe(t('now.statePosted')));
+  });
+
+  it('shows On hold when gated, Paused when paused, and Not syncing when stopped', async () => {
+    status = syncStatus({ presence_gated: true });
+    const gated = render(Dashboard);
+    await waitFor(() => expect(stateLabel(gated.container)).toBe(t('now.stateGated')));
+    gated.unmount();
+    await tick();
+
+    presence.set({
+      postedStatus: null,
+      paused: true,
+      pausedStatus: '🎵 Paused',
+      gated: false,
+      gatedReason: '',
+      availabilityListening: false,
+      stopped: false,
+      syncing: true,
+      syncFatal: null,
+      authPersistWarning: null,
+      revision: 0
+    });
+    const paused = render(Dashboard);
+    await waitFor(() => expect(stateLabel(paused.container)).toBe(t('now.statePaused')));
+    paused.unmount();
+    await tick();
+
+    presence.set({
+      postedStatus: null,
+      paused: false,
+      pausedStatus: null,
+      gated: false,
+      gatedReason: '',
+      availabilityListening: false,
+      stopped: false,
+      syncing: false,
+      syncFatal: null,
+      authPersistWarning: null,
+      revision: 0
+    });
+    const stopped = render(Dashboard);
+    await waitFor(() => expect(stateLabel(stopped.container)).toBe(t('now.stateNotSyncing')));
   });
 });
 

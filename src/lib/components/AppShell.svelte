@@ -131,9 +131,9 @@
         />
       </div>
     </header>
-    <main class="shell__content">
+    <div class="shell__content">
       {@render children()}
-    </main>
+    </div>
   </div>
 </div>
 

@@ -28,20 +28,10 @@ type Locale = (typeof LOCALES)[number];
 const DEFAULT_WIDTH = 760;
 const MIN_WIDTH = 600;
 
-/**
- * The Dashboard's Diagnostics nav button label per locale — the
- * `dashboard.openDiagnosticsAria` i18n key. Used to navigate to the pane
- * through the real UI rather than through an internal store.
- */
-/** The overflow-menu item's visible label — a different key from the inline
- *  button's aria-label, so it needs its own table (see the nav block below). */
+/** The rail's Diagnostics button label per locale — the `dashboard.diagnostics`
+ *  i18n key. Used to navigate to the pane through the real UI rather than
+ *  through an internal store. */
 const DIAGNOSTICS_MENU_LABEL: Record<Locale, string> = { en: 'Diagnostics', de: 'Diagnose', fr: 'Diagnostics' };
-
-const DIAGNOSTICS_ARIA_LABEL: Record<Locale, string> = {
-  en: 'Open diagnostics',
-  de: 'Diagnose öffnen',
-  fr: 'Ouvrir les diagnostics'
-};
 
 /** One toolbar action's measured geometry, in viewport pixels. */
 interface ToolbarAction {
@@ -253,37 +243,17 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
         viewport: { width, height: 860 }
       });
       const page = await context.newPage();
+      void locale;
       try {
         // `is_onboarding_complete` resolves true, so boot lands on the
-        // Dashboard; the Diagnostics pane is reachable from there.
+        // Now page; the Diagnostics pane is reachable from the shell rail.
         await openApp(page, locale);
         await page.goto('/');
-        // The Dashboard collapses its five nav buttons into the overflow menu
-        // at <=640px (#954). At the 760px default the Diagnostics control is
-        // an inline header button; at the 600px minimum it lives in the
-        // overflow menu. Branch on the width under test (the same cut-over
-        // dashboard-header.spec.ts pins) instead of waiting for `.more-btn` at
-        // a width where the nav never collapses.
-        if (width > 640) {
-          const inline = page.locator(
-            `.header-extra button[aria-label="${DIAGNOSTICS_ARIA_LABEL[locale]}"]`
-          );
-          await expect(inline).toBeVisible();
-          await inline.click();
-        } else {
-          const overflow = page.locator('.more-btn');
-          await expect(overflow).toBeVisible();
-          await overflow.click();
-          // The overflow item renders `dashboard.diagnostics` ("Diagnostics"),
-          // while the inline button carries `dashboard.openDiagnosticsAria`
-          // ("Open diagnostics") — different strings, so match on the item's
-          // own label.
-          const item = page
-            .locator('.header-menu [role="menuitem"]')
-            .filter({ hasText: DIAGNOSTICS_MENU_LABEL[locale] });
-          await expect(item).toHaveCount(1);
-          await item.click();
-        }
+        const railDiagnostics = page.locator(
+          `button[aria-label="${DIAGNOSTICS_MENU_LABEL[locale]}"]`
+        );
+        await expect(railDiagnostics).toBeVisible();
+        await railDiagnostics.click();
         const toolbar = page.locator('.diagnostics .toolbar');
         await expect(toolbar).toBeVisible();
 
