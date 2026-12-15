@@ -9,6 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  calendarDateLabel,
   dateBounds,
   dateOfDayIndex,
   dayIndexOf,
@@ -251,14 +252,32 @@ describe('top artists and tracks', () => {
 describe('summarize', () => {
   it('returns an empty summary with eight empty weeks for no plays', () => {
     const summary = summarize([], NOW, 0);
-    expect(summary).toEqual({ ...emptySummary(), weekly: summary.weekly });
+    // Explicit fields (not a self-referential copy of emptySummary), then the
+    // weekly buckets spelled out separately so the dates and counts are pinned.
     expect(summary.plays).toBe(0);
+    expect(summary.knownDurationMs).toBe(0);
+    expect(summary.knownDurationEntries).toBe(0);
+    expect(summary.distinctArtists).toBe(0);
+    expect(summary.distinctTracks).toBe(0);
+    expect(summary.topArtists).toEqual([]);
+    expect(summary.topTracks).toEqual([]);
+    expect(summary.hourly).toEqual(new Array(24).fill(0));
     expect(summary.peakHour).toBeNull();
     expect(summary.busiestDay).toBeNull();
+    expect(summary.sources).toEqual([]);
+    expect(summary.hasSourceData).toBe(false);
+    expect(summary.weekly).toEqual([
+      { startDay: 20472, date: '2026-01-19', count: 0 },
+      { startDay: 20479, date: '2026-01-26', count: 0 },
+      { startDay: 20486, date: '2026-02-02', count: 0 },
+      { startDay: 20493, date: '2026-02-09', count: 0 },
+      { startDay: 20500, date: '2026-02-16', count: 0 },
+      { startDay: 20507, date: '2026-02-23', count: 0 },
+      { startDay: 20514, date: '2026-03-02', count: 0 },
+      { startDay: 20521, date: '2026-03-09', count: 0 }
+    ]);
     expect(summary.weekly).toHaveLength(WEEK_COUNT);
-    expect(summary.weekly.every((week) => week.count === 0)).toBe(true);
-    expect(summary.weekly[0].date).toBe('2026-01-19');
-    expect(summary.weekly[WEEK_COUNT - 1].date).toBe('2026-03-09');
+    expect(emptySummary().weekly).toEqual([]);
   });
 
   it('sums only the known durations and reports the coverage', () => {
@@ -399,6 +418,22 @@ describe('duration and label helpers', () => {
     expect(hourLabel(9)).toBe('09:00');
     expect(hourLabel(23)).toBe('23:00');
   });
+
+  it('formats a YYYY-MM-DD calendar date without shifting a day west of UTC', () => {
+    const original = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // A plain local formatter would read this as 14 Mar in New York; the
+      // label must keep the calendar date the bucket name carries.
+      expect(calendarDateLabel('2026-03-15', 'en')).toBe('Mar 15');
+      expect(calendarDateLabel('2026-01-01', 'en')).toBe('Jan 1');
+      expect(calendarDateLabel('2026-12-31', 'en')).toBe('Dec 31');
+      expect(calendarDateLabel('not-a-date', 'en')).toBe('not-a-date');
+    } finally {
+      if (original === undefined) delete process.env.TZ;
+      else process.env.TZ = original;
+    }
+  });
 });
 
 /** A recording stub for the poster's 2D context. */
@@ -480,5 +515,112 @@ describe('wrapped poster', () => {
     expect(posterFileName('2026-03-15')).toBe('presencejam-wrapped-2026-03-15.png');
     expect(posterFileName('../../etc/passwd')).toBe('presencejam-wrapped-recap.png');
     expect(posterFileName('')).toBe('presencejam-wrapped-recap.png');
+  });
+});
+
+/** A context whose measureText is proportional to the active font size. */
+function proportionalContext() {
+  const calls: {
+    op: 'text' | 'rect';
+    text?: string;
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
+    fontSize?: number;
+  }[] = [];
+  const sizeOf = (font: string): number => Number(/(\d+)px/.exec(font)?.[1] ?? 0);
+  const measure = (text: string, fontSize: number): number => text.length * fontSize * 0.58;
+  const ctx = {
+    fillStyle: '',
+    font: '',
+    textBaseline: 'top',
+    fillRect(x: number, y: number, width: number, height: number) {
+      calls.push({ op: 'rect', x, y, width, height });
+    },
+    fillText(text: string, x: number, y: number) {
+      const fontSize = sizeOf(ctx.font);
+      calls.push({ op: 'text', text, x, y, width: measure(text, fontSize), fontSize });
+    },
+    measureText(text: string) {
+      return { width: measure(text, sizeOf(ctx.font)) } as TextMetrics;
+    }
+  };
+  return { ctx, calls };
+}
+
+describe('wrapped poster — localized two-line layout', () => {
+  const palette = {
+    background: 'black',
+    surface: 'grey',
+    text: 'white',
+    muted: 'grey',
+    accent: 'white'
+  };
+  const localized = {
+    kicker: 'PresenceJam Récapitulatif',
+    title: 'Votre récapitulatif d’écoute de l’année dernière',
+    subtitle: 'Les trente derniers jours',
+    rows: [
+      { label: 'Nombre de lectures', value: '1 284' },
+      {
+        label: 'Artiste principal',
+        value: 'Un nom d’artiste particulièrement long qui doit passer sur deux lignes'
+      },
+      {
+        label: 'Titre principal',
+        value: 'Un titre de chanson très long — avec un artiste tout aussi long'
+      },
+      { label: 'Heure la plus active', value: '08:00' },
+      { label: 'Jour le plus actif', value: '15 mars' },
+      { label: 'Source principale', value: 'Spotify' },
+      { label: 'Durée d’écoute connue', value: '42 h 17 min' }
+    ],
+    footer: 'PresenceJam — local listening recap'
+  };
+
+  it('keeps every line inside the content width and above the footer', () => {
+    const width = 1080;
+    const height = 1350;
+    const pad = Math.round(width * 0.083);
+    const { ctx, calls } = proportionalContext();
+    drawWrappedPoster(ctx as unknown as PosterContext, localized, palette);
+
+    const texts = calls.filter((call) => call.op === 'text');
+    expect(texts.length).toBeGreaterThan(0);
+    // The long localized title and values really did wrap onto two lines.
+    expect(texts.map((call) => call.text)).not.toContain(localized.title);
+    expect(texts.map((call) => call.text)).not.toContain(localized.rows[1].value);
+
+    for (const call of texts) {
+      expect(call.y).toBeGreaterThanOrEqual(0);
+      expect(call.y).toBeLessThanOrEqual(height - 26);
+      expect(call.x).toBeGreaterThanOrEqual(pad);
+      // Not merely <= 1080: the right edge must sit inside the padded content
+      // column, like the left edge does.
+      expect((call.x ?? 0) + (call.width ?? 0)).toBeLessThanOrEqual(width - pad + 0.001);
+    }
+
+    // Footer lines are the ones anchored at the bottom; every other text line
+    // must end above the footer block with the reserved gap.
+    const footerTexts = texts.filter(
+      (call) =>
+        (call.text ?? '').split(/\s+/).every((word) =>
+          ['PresenceJam', '—', 'local', 'listening', 'recap'].includes(word.replace(/,$/, ''))
+        ) && (call.y ?? 0) > 900
+    );
+    expect(footerTexts.length).toBeGreaterThan(0);
+    const footerTop = Math.min(...footerTexts.map((call) => call.y ?? 0));
+    for (const call of texts) {
+      if (footerTexts.includes(call)) continue;
+      expect(call.y).toBeLessThanOrEqual(footerTop - 24);
+    }
+
+    // Dividers also stay inside the content column and above the footer.
+    for (const rule of calls.filter((call) => call.op === 'rect' && call.y > 0)) {
+      expect(rule.x).toBeGreaterThanOrEqual(pad);
+      expect((rule.x ?? 0) + (rule.width ?? 0)).toBeLessThanOrEqual(width - pad + 0.001);
+      expect(rule.y).toBeLessThanOrEqual(footerTop - 24);
+    }
   });
 });

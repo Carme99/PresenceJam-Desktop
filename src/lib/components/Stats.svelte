@@ -20,6 +20,7 @@
   import { i18n, t, type TKey } from '#lib/i18n';
   import {
     STATS_RANGES,
+    calendarDateLabel,
     durationParts,
     filterByRange,
     hourLabel,
@@ -59,9 +60,6 @@
   const offsetMinutes = -new Date().getTimezoneOffset();
 
   const countFormat = $derived(new Intl.NumberFormat(i18n.locale));
-  const dateFormat = $derived(
-    new Intl.DateTimeFormat(i18n.locale, { day: 'numeric', month: 'short' })
-  );
 
   let ranged = $derived(filterByRange(entries, range, nowMs));
   let summary = $derived(summarize(ranged, nowMs, offsetMinutes));
@@ -110,9 +108,7 @@
   }
 
   function weekLabel(date: string): string {
-    const parsed = Date.parse(`${date}T00:00:00Z`);
-    if (!Number.isFinite(parsed)) return date;
-    return dateFormat.format(new Date(parsed));
+    return calendarDateLabel(date, i18n.locale);
   }
 
   function navigate(target: View): void {

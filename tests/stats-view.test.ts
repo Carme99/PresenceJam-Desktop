@@ -447,6 +447,26 @@ describe('Wrapped recap', () => {
     );
   });
 
+  it('keeps Tab and Shift+Tab inside the dialog when focus is on its root', async () => {
+    await openWrapped();
+    const dialog = document.querySelector('[data-wrapped]') as HTMLElement;
+    const items = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button, [href], [tabindex]:not([tabindex="-1"])'
+      )
+    ].filter((element) => !element.hasAttribute('disabled'));
+    expect(items.length).toBeGreaterThan(1);
+
+    dialog.focus();
+    expect(document.activeElement).toBe(dialog);
+    await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+
+    dialog.focus();
+    await fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(items[0]);
+  });
+
   it('has no Wrapped button when the range has no plays', async () => {
     invoke.mockResolvedValue(snapshot([entry(40 * 24)]));
     const { container } = render(Stats);

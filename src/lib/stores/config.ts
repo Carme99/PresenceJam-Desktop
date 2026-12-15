@@ -348,6 +348,7 @@ const TEAMS_IDLE_KEYS = ['idle_away_after_seconds'] as const;
  */
 const DEFAULT_POLLING = defaultConfig.polling as unknown as Record<string, unknown>;
 const DEFAULT_LOGGING = defaultConfig.logging as unknown as Record<string, unknown>;
+const DEFAULT_HISTORY = defaultConfig.history as unknown as Record<string, unknown>;
 const DEFAULT_TEAMS = defaultConfig.teams as unknown as Record<string, unknown>;
 
 const NUMERIC_SECTIONS = [
@@ -361,6 +362,11 @@ const NUMERIC_SECTIONS = [
     section: 'teams',
     keys: TEAMS_IDLE_KEYS,
     defaults: DEFAULT_TEAMS
+  },
+  {
+    section: 'history',
+    keys: ['retention_days', 'max_entries'] as const,
+    defaults: DEFAULT_HISTORY
   }
 ] as const;
 

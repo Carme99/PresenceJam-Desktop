@@ -12,6 +12,7 @@
   let { detached = false, inShell = false }: { detached?: boolean; inShell?: boolean } = $props();
   import RulesCard from './settings/RulesCard.svelte';
   import LoggingCard from './settings/LoggingCard.svelte';
+  import HistoryCard from './settings/HistoryCard.svelte';
   import BackupCard from './settings/BackupCard.svelte';
   import ShortcutsCard from './settings/ShortcutsCard.svelte';
   import SpotifyCard from './settings/SpotifyCard.svelte';
@@ -37,7 +38,19 @@
   import { clearAuthPersistWarning } from '#lib/stores/presence';
   import { devLog } from '#lib/utils/dev';
 
-  let localConfig = $state<AppConfig>(structuredClone($configStore));
+  /**
+   * V6-12: a pre-history config omits the `history` section; the Settings
+   * draft still needs a section for the History card to edit without
+   * inventing one in the shared store before the user saves.
+   */
+  function withHistorySection(cfg: AppConfig): AppConfig {
+    if (cfg.history === undefined || cfg.history === null) {
+      cfg.history = structuredClone(defaultConfig.history);
+    }
+    return cfg;
+  }
+
+  let localConfig = $state<AppConfig>(withHistorySection(structuredClone($configStore)));
 
   // V6-05: the five-section Settings shell. Every section stays mounted so a
   // draft edit in one panel survives a look at another; inactive panels are
@@ -197,6 +210,7 @@
     localConfig.teams = structuredClone(defaultConfig.teams);
     localConfig.polling = structuredClone(defaultConfig.polling);
     localConfig.logging = structuredClone(defaultConfig.logging);
+    localConfig.history = structuredClone(defaultConfig.history);
     localConfig.updates = structuredClone(defaultConfig.updates);
     localConfig.shortcuts = structuredClone(defaultConfig.shortcuts);
     localConfig.notifications = structuredClone(defaultConfig.notifications);
@@ -461,7 +475,7 @@
     );
 
     await loadConfig();
-    localConfig = structuredClone($configStore);
+    localConfig = withHistorySection(structuredClone($configStore));
     // Issue #538: the lexicon editor is a textarea (one entry per line), so the
     // stored list is projected into it here — after every load, including the
     // post-save adoption below.
@@ -555,7 +569,7 @@
       // save before IPC (#285). Snapshot to a plain object first.
       // Issue #297: adopt the value the backend actually persisted, so the
       // form shows the clamped numbers rather than the raw input.
-      localConfig = await saveConfig($state.snapshot(localConfig));
+      localConfig = withHistorySection(await saveConfig($state.snapshot(localConfig)));
       extraWordsText = localConfig.teams.profanity_extra_words.join('\n');
       isDirty = false;
       settingsDirty.set(false);
@@ -590,7 +604,7 @@
   // #750: BackupCard owns the dialogs and the status line; the parent only
   // re-snapshots the draft from what is now on disk (the #297 invariant).
   async function handleBackupImported() {
-    localConfig = await loadConfig();
+    localConfig = withHistorySection(await loadConfig());
     extraWordsText = localConfig.teams.profanity_extra_words.join('\n');
     isDirty = false;
     settingsDirty.set(false);
@@ -822,7 +836,7 @@
    * is the stored document again.
    */
   function revertChanges() {
-    localConfig = structuredClone($configStore);
+    localConfig = withHistorySection(structuredClone($configStore));
     // Issue #538: the lexicon textarea is a separate draft buffer, not a bind
     // on `localConfig`, so it needs the same re-snapshot the load path does.
     extraWordsText = localConfig.teams.profanity_extra_words.join('\n');
@@ -1018,6 +1032,7 @@
         <PollingCard bind:polling={localConfig.polling} onreset={resetPollingDefaults} />
         <NotificationsCard />
         <LoggingCard bind:logging={localConfig.logging} />
+        <HistoryCard bind:history={localConfig.history} />
         <BackupCard onimported={handleBackupImported} />
         <ShortcutsCard bind:shortcuts={localConfig.shortcuts} onchange={markDirty} bind:this={shortcutsCard} />
         <UpdatesCard bind:updates={localConfig.updates} />

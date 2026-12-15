@@ -531,3 +531,20 @@ export function durationCoverage(summary: Pick<StatsSummary, 'plays' | 'knownDur
   if (summary.plays <= 0) return 0;
   return summary.knownDurationEntries / summary.plays;
 }
+
+/**
+ * Format a local calendar date (`YYYY-MM-DD`) for display.
+ *
+ * The string is parsed as UTC midnight, so the formatter must also read it in
+ * UTC: formatting it in the device's time zone shifts the calendar day by one
+ * for every device west of UTC.
+ */
+export function calendarDateLabel(date: string, locale: string): string {
+  const parsed = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return date;
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC'
+  }).format(new Date(parsed));
+}

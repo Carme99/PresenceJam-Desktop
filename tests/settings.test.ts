@@ -3008,6 +3008,32 @@ describe('Settings V6-06 Rules, Appearance and Advanced', () => {
     await waitFor(() => expect(container.textContent).toContain('explain failed'));
   });
 
+  it('exposes the listening-history capture toggle and persists it with Save', async () => {
+    const cfg = configuredConfig();
+    cfg.history = { enabled: false, retention_days: 365, max_entries: 50000 };
+    configStore.set(cfg);
+    const { container } = await mountSettings();
+
+    const toggle = container.querySelector('#history-enabled') as HTMLInputElement;
+    expect(toggle).not.toBeNull();
+    expect(toggle.checked).toBe(false);
+    expect(container.textContent).toContain(t('settings.historyEnabledHint'));
+
+    await fireEvent.click(toggle);
+    await tick();
+    const retention = container.querySelector('#history-retention-days') as HTMLInputElement;
+    expect(retention.value).toBe('365');
+    await fireEvent.input(retention, { target: { value: '90' } });
+    await tick();
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+
+    await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
+    await waitFor(() => {
+      expect(get(configStore).history.enabled).toBe(true);
+      expect(get(configStore).history.retention_days).toBe(90);
+    });
+  });
+
   it('preserves every Advanced field, renders diagnostics links and navigates', async () => {
     const { container } = await mountSettings();
     for (const id of [
@@ -3017,6 +3043,8 @@ describe('Settings V6-06 Rules, Appearance and Advanced', () => {
       'pause-backoff-max',
       'notifications-track_change',
       'logging-enabled',
+      'history-enabled',
+      'history-retention-days',
       'log-level',
       'log-max-size',
       'log-keep-files',

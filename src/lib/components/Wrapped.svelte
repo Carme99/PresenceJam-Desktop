@@ -17,6 +17,7 @@
   import { Badge, Button, IconButton } from '#lib/ui';
   import { i18n, t } from '#lib/i18n';
   import {
+    calendarDateLabel,
     durationParts,
     hourLabel,
     type StatsRange,
@@ -64,12 +65,6 @@
 
   const locale = $derived(i18n.locale);
   const countFormat = $derived(new Intl.NumberFormat(locale));
-  const dateFormat = $derived(
-    new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' })
-  );
-  const fullDateFormat = $derived(
-    new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
-  );
 
   function count(value: number): string {
     return countFormat.format(value);
@@ -82,9 +77,7 @@
   }
 
   function dayLabel(date: string): string {
-    const parsed = Date.parse(`${date}T00:00:00Z`);
-    if (!Number.isFinite(parsed)) return date;
-    return dateFormat.format(new Date(parsed));
+    return calendarDateLabel(date, locale);
   }
 
   let slides = $derived.by<WrappedSlide[]>(() => {
@@ -319,14 +312,21 @@
     if (event.key !== 'Tab') return;
     // Keep Tab inside the dialog: a modal with focus escaping behind it is
     // the one thing a keyboard user notices immediately.
+    const dialog = dialogEl;
     const items = focusables();
-    if (items.length === 0) return;
+    if (dialog === null || items.length === 0) return;
     const first = items[0];
     const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    const active = document.activeElement;
+    if (active === null || active === dialog || !dialog.contains(active)) {
+      // Focus is on the dialog root (tabindex=-1) or somehow outside it:
+      // start at the matching edge instead of letting Tab escape.
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && active === first) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && active === last) {
       event.preventDefault();
       first.focus();
     }
