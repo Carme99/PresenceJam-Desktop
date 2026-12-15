@@ -152,9 +152,9 @@ async function expectSingleMainTarget(page: Page, selector: string): Promise<voi
 }
 
 for (const width of WIDTHS) {
-  test(`shell geometry at ${width}px`, async ({ browser }) => {
+  test(`shell geometry at ${width}px`, async ({ browser }, testInfo) => {
     const context = await browser.newContext({
-      baseURL: 'http://127.0.0.1:4173',
+      baseURL: testInfo.project.use.baseURL,
       viewport: { width, height: 750 }
     });
     const page = await context.newPage();
@@ -217,9 +217,9 @@ for (const width of WIDTHS) {
   });
 }
 
-test('shell wraps Now, History, Settings, Logs, Diagnostics and About while Onboarding and Reconnect stay full-screen', async ({ browser }) => {
+test('shell wraps Now, History, Settings, Logs, Diagnostics and About while Onboarding and Reconnect stay full-screen', async ({ browser }, testInfo) => {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: testInfo.project.use.baseURL,
     viewport: { width: 760, height: 860 }
   });
   const page = await context.newPage();
@@ -275,13 +275,13 @@ test('shell wraps Now, History, Settings, Logs, Diagnostics and About while Onbo
   }
 });
 
-test('wrapped views fill the shell without page scrolling at 760x860 and 600x700', async ({ browser }) => {
+test('wrapped views fill the shell without page scrolling at 760x860 and 600x700', async ({ browser }, testInfo) => {
   for (const size of [
     { width: 760, height: 860 },
     { width: 600, height: 700 }
   ]) {
     const context = await browser.newContext({
-      baseURL: 'http://127.0.0.1:4173',
+      baseURL: testInfo.project.use.baseURL,
       viewport: size
     });
     const page = await context.newPage();
@@ -310,9 +310,9 @@ test('wrapped views fill the shell without page scrolling at 760x860 and 600x700
   }
 });
 
-test('History skip link target receives focus', async ({ browser }) => {
+test('History skip link target receives focus', async ({ browser }, testInfo) => {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: testInfo.project.use.baseURL,
     viewport: { width: 760, height: 860 }
   });
   const page = await context.newPage();

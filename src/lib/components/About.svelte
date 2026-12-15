@@ -1,10 +1,24 @@
 <script lang="ts">
   import { currentView } from '#lib/stores/app';
+  import PageHeader from './PageHeader.svelte';
   import Logo from './Logo.svelte';
   import { t } from '#lib/i18n';
+  import type { TKey } from '#lib/i18n';
 
+  // One build string: package version + ISO build date, injected by
+  // vite.config.js. About renders it exactly once.
   const BUILD = import.meta.env.VITE_APP_BUILD ?? 'dev build';
   let { inShell = false }: { inShell?: boolean } = $props();
+
+  // Real destinations only — no placeholder links.
+  const REPO = 'https://github.com/Carme99/PresenceJam-Desktop';
+  const LINKS: { key: TKey; href: string }[] = [
+    { key: 'about.githubRepo', href: REPO },
+    { key: 'about.releases', href: `${REPO}/releases` },
+    { key: 'about.reportIssue', href: `${REPO}/issues` },
+    { key: 'about.acknowledgements', href: `${REPO}/blob/main/ACKNOWLEDGEMENTS.md` },
+    { key: 'about.license', href: `${REPO}/blob/main/LICENSE` }
+  ] as const;
 
   function goBack() {
     currentView.set('dashboard');
@@ -12,21 +26,22 @@
 </script>
 
 <div class="about">
-  <!-- #742: the skip link's target — the card body (About has no header bar,
-       so the card itself is the first region below the app wrapper).
-       `tabindex="-1"` keeps it focusable programmatically without adding a
-       tab stop, and only one view mounts at a time so the id stays unique
-       per document. -->
-  <div class="card about-card" id="main-content" tabindex="-1">
-    <div class="logo-wrap"><Logo size={72} title={null} /></div>
-    <!-- #739: `+page.svelte` focuses this heading when a navigation lands on
-         About; `tabindex="-1"` keeps it out of the tab order. -->
-    <h1 data-view-heading tabindex="-1">PresenceJam</h1>
-    <p class="version">{t('about.version', { version: BUILD })}</p>
-    <p class="description">
-      {t('about.description')}
-    </p>
-    <dl class="stats">
+  <PageHeader title="PresenceJam" onBack={goBack} hideBack={inShell} showLogo={false} showThemeToggle={false} />
+
+  <!-- #742: the skip link's target is the body below the header. Only one
+       view mounts at a time, so the id stays unique per document. -->
+  <div class="about-card" id="main-content" tabindex="-1">
+    <header class="identity">
+      <div class="logo-wrap"><Logo size={56} title={null} /></div>
+      <div class="identity-text">
+        <p class="tagline">{t('common.tagline')}</p>
+        <p class="version">{t('about.version', { version: BUILD })}</p>
+      </div>
+    </header>
+
+    <p class="description">{t('about.description')}</p>
+
+    <dl class="facts">
       <div>
         <dt>{t('about.statusSync')}</dt>
         <dd>{t('about.live')}</dd>
@@ -39,23 +54,25 @@
         <dt>{t('about.storage')}</dt>
         <dd>{t('about.osKeychain')}</dd>
       </div>
+      <div>
+        <dt>{t('about.licenseLabel')}</dt>
+        <dd>{t('about.licenseValue')}</dd>
+      </div>
     </dl>
-    <div class="links">
-      <a href="https://github.com/Carme99/PresenceJam-Desktop" target="_blank" rel="noopener">
-        {t('about.githubRepo')}
-      </a>
-      <span class="separator">·</span>
-      <a href="https://github.com/Carme99/PresenceJam-Desktop/releases" target="_blank" rel="noopener">
-        {t('about.releases')}
-      </a>
-      <span class="separator">·</span>
-      <a href="https://github.com/Carme99/PresenceJam-Desktop/issues" target="_blank" rel="noopener">
-        {t('about.reportIssue')}
-      </a>
-    </div>
-    {#if !inShell}
-      <button class="btn-secondary" onclick={goBack}>{t('common.backToDashboard')}</button>
-    {/if}
+
+    <section class="credits" aria-label={t('about.creditsTitle')}>
+      <h2>{t('about.creditsTitle')}</h2>
+      <p>{t('about.creditsBody')}</p>
+    </section>
+
+    <nav class="links" aria-label={t('about.linksAria')}>
+      {#each LINKS as link (link.key)}
+        <a href={link.href} target="_blank" rel="noopener noreferrer">
+          {t(link.key)}
+          <span class="external" aria-hidden="true">↗</span>
+        </a>
+      {/each}
+    </nav>
   </div>
 </div>
 
@@ -63,94 +80,133 @@
   .about {
     height: 100%;
     min-height: 0;
+    min-width: 0;
     display: flex;
-    background: var(--bg-base);
-    padding: var(--sp-7);
+    flex-direction: column;
+    gap: var(--sp-4);
+    padding: var(--sp-5);
+    max-width: 860px;
+    margin: 0 auto;
     overflow-y: auto;
   }
   .about-card {
-    margin: auto;
-    width: 100%;
-    max-width: 420px;
-    padding: var(--sp-8);
-    text-align: center;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--sp-3);
+    gap: var(--sp-4);
+    padding: var(--sp-5);
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
-    box-shadow: var(--shadow-2);
+    min-width: 0;
+  }
+  .identity {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    min-width: 0;
   }
   .logo-wrap {
-    width: 88px;
-    height: 88px;
+    width: 64px;
+    height: 64px;
     border-radius: var(--r-lg);
     background: var(--bg-elevated);
+    border: 1px solid var(--border);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: var(--sp-2);
+    flex-shrink: 0;
   }
-  h1 {
-    font-size: var(--fs-2xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
+  .identity-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+  .tagline {
+    margin: 0;
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    color: var(--fg);
   }
   .version {
+    margin: 0;
+    align-self: flex-start;
     font-size: var(--fs-xs);
-    color: var(--fg-subtle);
-    padding: 2px var(--sp-3);
+    color: var(--fg-muted);
+    padding: 2px var(--sp-2);
     border: 1px solid var(--border);
     border-radius: var(--r-pill);
     background: var(--bg-elevated);
     font-variant-numeric: tabular-nums;
   }
   .description {
+    margin: 0;
+    max-width: 68ch;
     color: var(--fg-muted);
     font-size: var(--fs-base);
     line-height: var(--lh-normal);
-    max-width: 32ch;
   }
-  .stats {
+  .facts {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--sp-2);
-    width: 100%;
-    margin: var(--sp-3) 0;
-    padding-top: var(--sp-3);
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--sp-3);
+    margin: 0;
+    padding: var(--sp-3) 0;
     border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
-  .stats > div {
+  .facts > div {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-width: 0;
   }
-  .stats dt {
+  .facts dt {
     font-size: var(--fs-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--fg-subtle);
     font-weight: 600;
   }
-  .stats dd {
+  .facts dd {
+    margin: 0;
     font-size: var(--fs-sm);
     color: var(--fg);
     font-weight: 600;
   }
-  .links {
-    display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: var(--sp-2);
-    margin-top: var(--sp-2);
-    font-size: var(--fs-sm);
-  }
-  .links a {
-    text-decoration: none;
+  .credits h2 {
+    margin: 0 0 var(--sp-1);
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fg-subtle);
     font-weight: 600;
   }
+  .credits p {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-normal);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-4);
+  }
+  .links a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-height: 24px;
+    color: var(--accent-text);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
   .links a:hover { text-decoration: underline; }
-  .separator { color: var(--fg-subtle); }
+  .links a:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+  .external { color: var(--fg-subtle); font-size: var(--fs-xs); }
 </style>
