@@ -27,6 +27,9 @@
 export type { SpotifyTokens } from './types-generated/SpotifyTokens';
 export type { TrackInfo } from './types-generated/TrackInfo';
 export type { TeamsTokens } from './types-generated/TeamsTokens';
+export type { TeamsConnectionHealth } from './types-generated/TeamsConnectionHealth';
+export type { TeamsFailureCode } from './types-generated/TeamsFailureCode';
+export type { TeamsSessionState } from './types-generated/TeamsSessionState';
 export type { DeviceCodeResponse } from './types-generated/DeviceCodeResponse';
 export type { SyncStatus } from './types-generated/SyncStatus';
 export type {

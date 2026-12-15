@@ -77,6 +77,22 @@ renamed to the released version and a fresh empty one is opened on top (see
   PNG** (canvas, no dependency) and **Share text** action. Settings > Advanced
   adds a **Listening history** card with the capture toggle and retention
   field. New strings in all eight locales.
+- **Teams auth failure classification and truthful session health (V6-14).**
+  A Teams sign-in failure is now classified into a stable, language-neutral
+  `TeamsFailureCode` (device-code flow disabled by tenant policy, admin consent
+  required, Conditional Access/MFA, expired or declined code, network/throttle,
+  expired/revoked refresh token, missing Teams scope, permission/licence) and
+  the Settings card renders actionable localised copy from that code in all
+  eight locales instead of a bare error string. Classification reads only
+  signals a token response actually carries (the OAuth `error` code, its
+  description, `suberror` and `error_codes`) and interprets no exact `AADSTS`
+  number, so a future Microsoft change cannot silently produce a wrong message.
+  The card now shows a truthful `TeamsSessionState` — a token Microsoft has
+  rejected never renders as Connected — behind one reconnect action, plus a
+  scope rationale section, and `get_teams_connection_health` exposes the same
+  non-secret snapshot (presence flags, timestamps, granted and missing required
+  scopes, last refresh outcome, last failure code) to Diagnostics as the
+  additive `teams_health` field. No token value crosses the IPC boundary.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured

@@ -1387,7 +1387,12 @@ describe('Settings Teams reconnect failure (#816)', () => {
     expect(teamsCard.querySelector('.ui-badge--success')?.textContent).toContain(
       t('common.connected')
     );
-    expect(teamsCard.querySelector('.error-message')?.textContent).toBe('device code rejected');
+    // V6-14: an unclassified failure (no stable code from the backend) is
+    // still rendered on the card, in the failure block rather than the old
+    // `.error-message` paragraph.
+    expect(teamsCard.querySelector('.failure-guidance .failure-body')?.textContent).toBe(
+      'device code rejected'
+    );
 
     // The retry the card offers clears the reason and starts a new attempt.
     await fireEvent.click(getByRole('button', { name: t('reconnect.reconnectTeams') }));
