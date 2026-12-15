@@ -758,6 +758,37 @@ export const en = {
   // --- #966 / #981 Settings draft actions ---
   'settings.revertChanges': 'Revert changes',
   'rules.undoRemove': 'Undo remove',
+
+  // --- V6 Studio app shell + History view ---
+  'shell.navLabel': 'Primary navigation',
+  'shell.now': 'Now',
+  'shell.history': 'History',
+  'shell.settings': 'Settings',
+  'shell.logs': 'Logs',
+  'shell.diagnostics': 'Diagnostics',
+  'shell.about': 'About',
+  'shell.topStatusIdle': 'Idle',
+  'shell.topStatusSyncing': 'Syncing',
+  'shell.topStatusGated': 'Gated',
+  'shell.topStatusPaused': 'Paused',
+  'history.title': 'History',
+  'history.subtitle': 'Recent status decisions and the track behind each one.',
+  'history.loading': 'Loading history…',
+  'history.error': 'Could not load history.',
+  'history.retry': 'Retry',
+  'history.emptyTitle': 'No history yet',
+  'history.emptyBody':
+    'Status decisions will appear here as PresenceJam syncs your playback.',
+  'history.kind.presenceUpdated': 'Status updated',
+  'history.kind.presenceGated': 'Status gated',
+  'history.kind.snoozeStart': 'Snooze started',
+  'history.kind.snoozeEnd': 'Snooze ended',
+  'history.kind.preferredPresenceArmed': 'Preferred presence armed',
+  'history.kind.preferredPresenceCleared': 'Preferred presence cleared',
+  'history.kind.other': 'Other',
+  'history.postedStatus': 'Posted status',
+  'history.gateReason': 'Gate reason',
+  'history.track': 'Track',
 };
 
 export type Dict = { readonly [K in keyof typeof en]: string };

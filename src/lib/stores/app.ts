@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
 
-export type View = 'onboarding' | 'dashboard' | 'settings' | 'logs' | 'about' | 'reconnect' | 'diagnostics';
+export type View = 'onboarding' | 'dashboard' | 'history' | 'settings' | 'logs' | 'about' | 'reconnect' | 'diagnostics';
 
 export const currentView = writable<View>('dashboard');
 // #817: Settings publishes its draft state here so the root page's `navigate`
