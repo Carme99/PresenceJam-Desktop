@@ -32,6 +32,11 @@ export const authFlow = $state({
     // first read; `sessionState` is authoritative for whether Teams may be
     // shown as connected.
     health: null as TeamsConnectionHealth | null,
+    // True while the cached health snapshot predates a fresh sign-in's
+    // post-success read. The card ignores it for that window; the fresh
+    // post-success snapshot clears this so a later dead-session health read
+    // is never ignored forever.
+    healthStale: false,
     // Device-code flow state, lifted from Onboarding/Settings so the
     // always-mounted layout listener (issue #157) can drive the flow and
     // any view can render the code/verification URI from the store.
@@ -59,6 +64,10 @@ export function setTeamsPhase(phase: AuthPhase, error: string | null = null) {
   // describes the live flow. Keeping it on `error` lets a generic caller
   // set the message while `refreshTeamsHealth()` supplies the stable code.
   if (phase !== 'error') authFlow.teams.failureCode = null;
+  // Waiting on a sign-in: any cached health snapshot is stale until the
+  // post-success (or post-failure) read arrives. Error/idle let health apply.
+  if (phase === 'waiting') authFlow.teams.healthStale = true;
+  else if (phase === 'error' || phase === 'idle') authFlow.teams.healthStale = false;
 }
 
 /** Record a stable failure classification (and optionally the message). */
@@ -87,10 +96,11 @@ export function applyTeamsHealth(health: TeamsConnectionHealth | null) {
   }
   authFlow.teams.health = health;
   // Reconnect guidance must not come back from a stale health snapshot while
-  // a fresh sign-in is running or has just succeeded (`done`). The fresh
-  // flow's own verdict arrives through poll success / failure.
-  const phase = authFlow.teams.phase;
-  if (phase === 'waiting' || phase === 'done') return;
+  // a fresh sign-in is running or its post-success refresh is still pending
+  // (`healthStale`). Once that fresh snapshot lands it clears the flag and
+  // may update the failure code again, so a later dead-session read is
+  // honoured instead of being ignored forever.
+  if (authFlow.teams.phase === 'waiting' || authFlow.teams.healthStale) return;
   if (
     health.lastFailureCode &&
     (health.sessionState === 'reauth_required' ||
@@ -178,6 +188,7 @@ export function resetTeamsAuthFlow() {
   authFlow.teams.phase = 'idle';
   authFlow.teams.error = null;
   authFlow.teams.failureCode = null;
+  authFlow.teams.healthStale = false;
   // Drop the previous session's health snapshot too: the card must not keep
   // rendering a dead-session/reauth state while a fresh sign-in is starting.
   // The next health read (mount, failure, or the successful poll below)
@@ -305,10 +316,18 @@ export async function pollTeamsAuth(onDone?: () => void): Promise<void> {
       return;
     }
     setTeamsPhase('done');
+    authFlow.teams.healthStale = true;
     // A successful poll is the proof the old failed session is gone: refresh
     // health before declaring completion so the card leaves its stale failed
     // state without needing a remount or a manual health refresh.
-    await refreshTeamsHealth();
+    const fresh = await refreshTeamsHealth();
+    // The fresh post-success snapshot is now authoritative: clear the stale
+    // guard and re-apply it so the card either shows the healthy state or a
+    // freshly-observed dead-session state (never the pre-sign-in snapshot).
+    if (authFlow.teams.healthStale && isCurrentTeamsPoll(deviceCode)) {
+      authFlow.teams.healthStale = false;
+      applyTeamsHealth(fresh);
+    }
     onDone?.();
   } catch (e) {
     console.error('[AUTHFLOW] pollTeamsAuth failed:', e);

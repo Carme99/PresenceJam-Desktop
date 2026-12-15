@@ -1172,11 +1172,11 @@ export const en = {
   'teams.connectHint': 'Connect your Microsoft account to start syncing your status to Teams.',
   'teams.reconnectHint': 'Reconnect clears the dead session and starts a fresh Microsoft sign-in.',
   'teams.refreshHealth': 'Refresh connection details',
-  'teams.scope.asks': 'Read your Teams presence and update your status message and presence session.',
+  'teams.scope.asks': 'Presence.ReadWrite and Presence.Read read your Teams presence and update your status message and presence session. Calendars.ReadBasic reads basic properties of upcoming calendar events (subject, start and end time, show-as and all-day/cancelled flags) for the meeting gate — not event bodies or attachments. MailboxSettings.Read reads your working hours for the working-hours import.',
   'teams.scope.current': 'Granted permissions',
-  'teams.scope.intro': 'PresenceJam signs in with the Microsoft Graph Command Line Tools app and asks only for what it needs to keep your Teams status in step with what you are playing.',
+  'teams.scope.intro': 'PresenceJam signs in with the Microsoft Graph Command Line Tools app and requests these Microsoft Graph permissions. The Teams presence permissions are required; the calendar and mailbox permissions are optional and simply stay off if your organisation refuses them.',
   'teams.scope.none': 'No Microsoft Teams token is stored.',
-  'teams.scope.notDoing': 'It does not read your chats, channels, files, mail, calendar contents or contacts, and it never posts on your behalf.',
+  'teams.scope.notDoing': 'It does not read your chats, channels, files, mail, contacts or calendar event bodies, and it never posts on your behalf.',
   'teams.scope.title': 'What PresenceJam asks for',
 };
 

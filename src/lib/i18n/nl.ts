@@ -1159,10 +1159,10 @@ export const nl: Dict = {
   'teams.connectHint': 'Verbind je Microsoft-account om je status met Teams te synchroniseren.',
   'teams.reconnectHint': 'Opnieuw verbinden wist de dode sessie en start een nieuwe Microsoft-aanmelding.',
   'teams.refreshHealth': 'Verbindingsdetails vernieuwen',
-  'teams.scope.asks': 'Je Teams-aanwezigheid lezen en je statusbericht en aanwezigheidssessie bijwerken.',
+  'teams.scope.asks': 'Presence.ReadWrite en Presence.Read lezen je Teams-aanwezigheid en werken je statusbericht en aanwezigheidssessie bij. Calendars.ReadBasic leest basisgegevens van aankomende agenda-afspraken (onderwerp, begin- en eindtijd, beschikbaarheidsstatus en vlaggen voor hele dag/geannuleerd) voor de vergadersperre — niet de tekst van afspraken of bijlagen. MailboxSettings.Read leest je werktijden voor de werktijden-import.',
   'teams.scope.current': 'Verleende machtigingen',
-  'teams.scope.intro': 'PresenceJam meldt zich aan met de app Microsoft Graph Command Line Tools en vraagt alleen wat nodig is om je Teams-status gelijk te houden met wat je luistert.',
+  'teams.scope.intro': 'PresenceJam meldt zich aan met de app Microsoft Graph Command Line Tools en vraagt deze Microsoft Graph-machtigingen. De Teams-aanwezigheidsmachtigingen zijn vereist; de agenda- en postbusmachtigingen zijn optioneel en blijven eenvoudig uit als je organisatie ze weigert.',
   'teams.scope.none': 'Er is geen Microsoft Teams-token opgeslagen.',
-  'teams.scope.notDoing': 'Het leest geen chats, kanalen, bestanden, e-mail, agenda-inhoud of contacten en plaatst nooit iets namens jou.',
+  'teams.scope.notDoing': 'Het leest geen chats, kanalen, bestanden, e-mail, contacten of de tekst van agenda-afspraken en plaatst nooit iets namens jou.',
   'teams.scope.title': 'Wat PresenceJam vraagt',
 };

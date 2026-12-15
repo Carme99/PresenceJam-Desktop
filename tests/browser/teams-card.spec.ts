@@ -458,6 +458,46 @@ test('a successful reconnect leaves the failed state and shows connected', async
   }
 });
 
+test('a dead health snapshot after a successful reconnect is not ignored', async ({
+  browser
+}) => {
+  const context = await browser.newContext({
+    baseURL: baseUrl(),
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openConnections(page, {
+      reportedConnected: true,
+      reconnect: true,
+      health: health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid',
+        lastFailureMessage: 'refresh token revoked'
+      }),
+      reconnectHealth: health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid',
+        lastFailureMessage: 'refresh token revoked'
+      })
+    });
+
+    const card = teamsCard(page);
+    await card.getByRole('button', { name: 'Reconnect Teams' }).click();
+    await expect(card.getByText('ABCD-EFGH')).toBeVisible();
+
+    // The post-success health read reports the token is dead again while the
+    // sync-status flag still claims connected. The card must follow health.
+    await expect(card.getByText('Reconnect needed', { exact: true })).toBeVisible({
+      timeout: 10_000
+    });
+    await expect(card.getByText('Your sign-in is no longer valid')).toBeVisible();
+    await expect(card.getByText('Connected', { exact: true })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a first-time connection shows the connect hint, not the dead-session hint', async ({
   browser
 }) => {

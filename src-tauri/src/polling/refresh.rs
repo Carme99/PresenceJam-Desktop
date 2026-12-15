@@ -222,7 +222,7 @@ pub(crate) fn teams_refresh_requires_reauth(e: &TeamsApiError) -> bool {
     matches!(
         e,
         TeamsApiError::InvalidGrant
-            | TeamsApiError::ReauthRequired(_)
+            | TeamsApiError::ReauthRequired { .. }
             | TeamsApiError::ExpiredToken(_)
     )
 }
@@ -629,9 +629,10 @@ mod tests {
         // Issue #787: the interaction-gated 400s end the session once via
         // `ReauthRequired` — no per-poll retry loop.
         assert!(
-            teams_refresh_requires_reauth(&TeamsApiError::ReauthRequired(
-                "interaction_required - user interaction needed".to_string()
-            )),
+            teams_refresh_requires_reauth(&TeamsApiError::ReauthRequired {
+                code: crate::teams::TeamsFailureCode::ConditionalAccessRequired,
+                detail: "interaction_required - user interaction needed".to_string(),
+            }),
             "an interaction-gated 400 must force re-auth"
         );
         assert!(

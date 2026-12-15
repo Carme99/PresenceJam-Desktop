@@ -65,10 +65,12 @@
 
   const phase = $derived(authFlow.teams.phase);
   const health = $derived(authFlow.teams.health);
-  // While a fresh sign-in is waiting or has just succeeded, an older health
-  // snapshot must not resurrect the previous failed session: the flow's own
-  // phase (and the post-success health refresh) owns the verdict.
-  const healthStale = $derived(phase === 'waiting' || phase === 'done');
+  // While a fresh sign-in is waiting or its post-success health read is still
+  // pending, an older health snapshot must not resurrect the previous failed
+  // session: the flow's own phase (and the post-success health refresh) owns
+  // the verdict. `healthStale` clears once that fresh read is applied, so a
+  // later dead-session snapshot is never ignored forever.
+  const healthStale = $derived(phase === 'waiting' || authFlow.teams.healthStale);
   const failureCode = $derived(
     phase === 'waiting'
       ? null

@@ -1158,10 +1158,10 @@ export const pt: Dict = {
   'teams.connectHint': 'Conecte a sua conta Microsoft para sincronizar o seu estado com o Teams.',
   'teams.reconnectHint': 'Reconectar limpa a sessão morta e inicia um novo login da Microsoft.',
   'teams.refreshHealth': 'Atualizar detalhes da conexão',
-  'teams.scope.asks': 'Ler sua presença no Teams e atualizar sua mensagem de status e sessão de presença.',
+  'teams.scope.asks': 'Presence.ReadWrite e Presence.Read leem sua presença no Teams e atualizam sua mensagem de status e sessão de presença. Calendars.ReadBasic lê propriedades básicas dos próximos eventos da agenda (assunto, horário de início e fim, status de disponibilidade e sinalizações de dia inteiro/cancelado) para o bloqueio por reunião — não o corpo dos eventos nem anexos. MailboxSettings.Read lê seu horário de trabalho para a importação do horário.',
   'teams.scope.current': 'Permissões concedidas',
-  'teams.scope.intro': 'O PresenceJam entra com o aplicativo Microsoft Graph Command Line Tools e solicita apenas o necessário para manter seu status no Teams em sincronia com o que você ouve.',
+  'teams.scope.intro': 'O PresenceJam entra com o aplicativo Microsoft Graph Command Line Tools e solicita estas permissões do Microsoft Graph. As permissões de presença do Teams são obrigatórias; as de calendário e caixa de correio são opcionais e simplesmente ficam desativadas se sua organização as recusar.',
   'teams.scope.none': 'Nenhum token do Microsoft Teams está armazenado.',
-  'teams.scope.notDoing': 'Não lê seus chats, canais, arquivos, e-mails, conteúdo do calendário ou contatos, e nunca publica em seu nome.',
+  'teams.scope.notDoing': 'Não lê seus chats, canais, arquivos, e-mails, contatos nem o corpo dos eventos da agenda, e nunca publica em seu nome.',
   'teams.scope.title': 'O que o PresenceJam solicita',
 };

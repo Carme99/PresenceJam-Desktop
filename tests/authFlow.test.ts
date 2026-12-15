@@ -514,6 +514,45 @@ describe('teams failure classification and health (V6-14)', () => {
     expect(authFlow.teams.phase).toBe('done');
     expect(authFlow.teams.failureCode).toBeNull();
     expect(authFlow.teams.health?.sessionState).toBe('connected');
+    expect(authFlow.teams.healthStale).toBe(false);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('honours a dead-session health snapshot after a successful reconnect', async () => {
+    resetTeamsAuthFlow();
+    setTeamsDeviceCode({
+      userCode: 'ABCD-EFGH',
+      verificationUrl: 'https://microsoft.com/devicelogin',
+      deviceCode: 'device-code',
+      interval: 5,
+      expiresAt: Date.now() + 60_000
+    });
+    invoke
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(
+        health({
+          sessionState: 'reauth_required',
+          lastFailureCode: 'refresh_token_invalid',
+          lastFailureMessage: 'refresh token revoked'
+        })
+      );
+
+    await pollTeamsAuth();
+
+    // The post-success health refresh is applied and the stale guard clears,
+    // so the freshly observed dead session is not ignored forever.
+    expect(authFlow.teams.phase).toBe('done');
+    expect(authFlow.teams.healthStale).toBe(false);
+    expect(authFlow.teams.health?.sessionState).toBe('reauth_required');
+    expect(authFlow.teams.failureCode).toBe('refresh_token_invalid');
+
+    // A later health snapshot is also honoured while the phase stays done.
+    applyTeamsHealth(
+      health({
+        sessionState: 'action_required',
+        lastFailureCode: 'admin_consent_required'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBe('admin_consent_required');
   });
 });

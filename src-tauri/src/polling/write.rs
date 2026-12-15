@@ -313,7 +313,7 @@ pub(crate) fn classify_teams_write_failure<E: ErrorEventEmitter>(
     match e {
         TeamsApiError::ExpiredToken(_)
         | TeamsApiError::InvalidGrant
-        | TeamsApiError::ReauthRequired(_) => {
+        | TeamsApiError::ReauthRequired { .. } => {
             log::warn!(
                 "[POLLING] {}: Teams auth failure detected, emitting teams-reconnect-required",
                 log_tag
@@ -362,7 +362,7 @@ pub(crate) fn emit_paused_clear_failure<E: ErrorEventEmitter>(emitter: &E, e: &T
         }
         TeamsApiError::ExpiredToken(_)
         | TeamsApiError::InvalidGrant
-        | TeamsApiError::ReauthRequired(_)
+        | TeamsApiError::ReauthRequired { .. }
         | TeamsApiError::Forbidden(_, _) => {
             // The shared helper already emitted `teams-reconnect-required`
             // (auth) or logged Forbidden as permission/license.
@@ -3304,7 +3304,10 @@ mod tests {
         for classified in [
             TeamsApiError::ExpiredToken(401),
             TeamsApiError::InvalidGrant,
-            TeamsApiError::ReauthRequired("interaction_required".to_string()),
+            TeamsApiError::ReauthRequired {
+                code: crate::teams::TeamsFailureCode::ConditionalAccessRequired,
+                detail: "interaction_required".to_string(),
+            },
             TeamsApiError::Forbidden(403, "insufficient_claims".to_string()),
         ] {
             let emitter = CapturingEmitter::new();

@@ -1189,10 +1189,10 @@ export const de: Dict = {
   'teams.connectHint': 'Verbinde dein Microsoft-Konto, um deinen Status mit Teams zu synchronisieren.',
   'teams.reconnectHint': 'Neuverbinden verwirft die tote Sitzung und startet eine neue Microsoft-Anmeldung.',
   'teams.refreshHealth': 'Verbindungsdetails aktualisieren',
-  'teams.scope.asks': 'Deine Teams-Präsenz lesen und Statusnachricht sowie Präsenzsitzung aktualisieren.',
+  'teams.scope.asks': 'Presence.ReadWrite und Presence.Read lesen deine Teams-Präsenz und aktualisieren deine Statusnachricht und Präsenzsitzung. Calendars.ReadBasic liest einfache Eigenschaften bevorstehender Kalendertermine (Betreff, Start- und Endzeit, Anzeige-Status sowie Ganztägig-/Abgesagt-Kennzeichen) für die Besprechungssperre — nicht Termintexte oder Anhänge. MailboxSettings.Read liest deine Arbeitszeiten für den Arbeitszeiten-Import.',
   'teams.scope.current': 'Erteilte Berechtigungen',
-  'teams.scope.intro': 'PresenceJam meldet sich über die App „Microsoft Graph-Befehlszeilentools“ an und fordert nur, was nötig ist, um deinen Teams-Status mit deiner Wiedergabe abzugleichen.',
+  'teams.scope.intro': 'PresenceJam meldet sich über die App „Microsoft Graph-Befehlszeilentools“ an und fordert diese Microsoft-Graph-Berechtigungen an. Die Teams-Präsenzberechtigungen sind erforderlich; die Kalender- und Postfachberechtigungen sind optional und bleiben einfach aus, wenn deine Organisation sie verweigert.',
   'teams.scope.none': 'Es ist kein Microsoft-Teams-Token gespeichert.',
-  'teams.scope.notDoing': 'Es liest keine Chats, Kanäle, Dateien, E-Mails, Kalenderinhalte oder Kontakte und veröffentlicht nie in deinem Namen.',
+  'teams.scope.notDoing': 'Es liest keine Chats, Kanäle, Dateien, E-Mails, Kontakte oder Kalendertermintexte und veröffentlicht nie in deinem Namen.',
   'teams.scope.title': 'Was PresenceJam anfordert',
 };

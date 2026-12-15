@@ -149,8 +149,14 @@ tenant that refuses the optional `Calendars.ReadBasic` or
 The last failure and the last refresh verdict are recorded process-wide in
 `teams.rs` (a `parking_lot::Mutex` beside the API surface rather than in
 `AppState`) so every call site — the device-code poller, the token refresh, the
-Graph write paths and pure classifiers — records the same verdict. A verified
-success clears it. `get_teams_connection_health` exposes the snapshot over IPC;
+Graph read and write paths and pure classifiers — records the same verdict. The
+refresh path carries the classified `TeamsFailureCode` on
+`TeamsApiError::ReauthRequired` so the recorded code is the one derived from the
+full token-endpoint envelope (including `error_codes` and `suberror`), not a
+re-parse of a truncated detail; every Graph error return — transport, parse and
+status — routes through `record_api_failure`, and a `/me` 404 only records once
+the documented `/users/{oid}` fallback also fails. A verified success clears
+it. `get_teams_connection_health` exposes the snapshot over IPC;
 `diagnostics.rs` embeds it as the additive `teams_health` field on
 `TokenMetadata`.
 

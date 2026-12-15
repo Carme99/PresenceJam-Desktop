@@ -89,11 +89,20 @@ renamed to the released version and a fresh empty one is opened on top (see
   known Conditional Access/MFA `AADSTS` numbers (50076, 50079, 50158) are
   matched, numerically and as corroborating signals when the text is generic;
   arbitrary `AADSTS` numbers are not interpreted, so a future Microsoft change
-  cannot silently produce a wrong message. A verified successful Graph read or
-  write clears the recorded failure instead of leaving stale card guidance.
+  cannot silently produce a wrong message. The classified code is carried on
+  the typed refresh error so the recorded verdict reflects the full
+  token-endpoint envelope, every Graph error return is recorded (with a `/me`
+  404 awaiting the documented `/users/{oid}` fallback before recording), and
+  a verified successful Graph read or write clears the recorded failure instead
+  of leaving stale card guidance. After a successful reconnect the fresh
+  health snapshot is re-applied and its stale guard cleared, so a later
+  dead-session snapshot is honoured rather than ignored.
   The card now shows a truthful `TeamsSessionState` — a token Microsoft has
   rejected never renders as Connected — behind one reconnect action, plus a
-  scope rationale section, and `get_teams_connection_health` exposes the same
+  scope rationale section that names the four requested Graph scopes (Teams
+  presence, basic calendar event properties for the meeting gate, and working
+  hours for the import) without claiming it cannot read calendar data, and
+  `get_teams_connection_health` exposes the same
   non-secret snapshot (presence flags, timestamps, granted and missing required
   scopes, last refresh outcome, last failure code) to Diagnostics as the
   additive `teams_health` field. No token value crosses the IPC boundary.

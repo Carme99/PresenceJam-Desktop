@@ -1162,10 +1162,10 @@ export const pl: Dict = {
   'teams.connectHint': 'Połącz swoje konto Microsoft, aby synchronizować status z Teams.',
   'teams.reconnectHint': 'Ponowne połączenie usuwa martwą sesję i rozpoczyna nowe logowanie Microsoft.',
   'teams.refreshHealth': 'Odśwież szczegóły połączenia',
-  'teams.scope.asks': 'Odczyt obecności w Teams oraz aktualizacja komunikatu statusu i sesji obecności.',
+  'teams.scope.asks': 'Presence.ReadWrite i Presence.Read czytają Twoją obecność w Teams oraz aktualizują komunikat statusu i sesję obecności. Calendars.ReadBasic czyta podstawowe właściwości nadchodzących wydarzeń kalendarza (temat, czas rozpoczęcia i zakończenia, status dostępności oraz znaczniki całodniowe/anulowane) na potrzeby blokady spotkań — nie treść wydarzeń ani załączniki. MailboxSettings.Read czyta Twoje godziny pracy na potrzeby ich importu.',
   'teams.scope.current': 'Przyznane uprawnienia',
-  'teams.scope.intro': 'PresenceJam loguje się aplikacją Microsoft Graph Command Line Tools i prosi tylko o to, co potrzebne do synchronizacji statusu Teams z odtwarzaną muzyką.',
+  'teams.scope.intro': 'PresenceJam loguje się aplikacją Microsoft Graph Command Line Tools i prosi o te uprawnienia Microsoft Graph. Uprawnienia obecności Teams są wymagane; uprawnienia kalendarza i skrzynki są opcjonalne i po prostu pozostają wyłączone, jeśli Twoja organizacja je odrzuci.',
   'teams.scope.none': 'Nie zapisano tokenu Microsoft Teams.',
-  'teams.scope.notDoing': 'Nie czyta czatów, kanałów, plików, poczty, zawartości kalendarza ani kontaktów i nigdy nie publikuje w Twoim imieniu.',
+  'teams.scope.notDoing': 'Nie czyta czatów, kanałów, plików, poczty, kontaktów ani treści wydarzeń kalendarza i nigdy nie publikuje w Twoim imieniu.',
   'teams.scope.title': 'O co prosi PresenceJam',
 };

@@ -1191,10 +1191,10 @@ export const fr: Dict = {
   'teams.connectHint': 'Connectez votre compte Microsoft pour synchroniser votre statut avec Teams.',
   'teams.reconnectHint': 'La reconnexion efface la session morte et démarre une nouvelle connexion Microsoft.',
   'teams.refreshHealth': 'Actualiser les détails de connexion',
-  'teams.scope.asks': 'Lire votre présence Teams et mettre à jour votre message de statut et votre session de présence.',
+  'teams.scope.asks': 'Presence.ReadWrite et Presence.Read lisent votre présence Teams et mettent à jour votre message de statut et votre session de présence. Calendars.ReadBasic lit les propriétés de base des événements à venir du calendrier (objet, heure de début et de fin, état de disponibilité et indicateurs toute la journée/annulé) pour le blocage en réunion : pas le corps des événements ni les pièces jointes. MailboxSettings.Read lit vos horaires de travail pour leur importation.',
   'teams.scope.current': 'Autorisations accordées',
-  'teams.scope.intro': 'PresenceJam se connecte avec l’application Microsoft Graph Command Line Tools et ne demande que le nécessaire pour synchroniser votre statut Teams avec votre écoute.',
+  'teams.scope.intro': 'PresenceJam se connecte avec l’application Microsoft Graph Command Line Tools et demande ces autorisations Microsoft Graph. Les autorisations de présence Teams sont requises ; celles de calendrier et de boîte aux lettres sont facultatives et restent simplement inactives si votre organisation les refuse.',
   'teams.scope.none': 'Aucun jeton Microsoft Teams n’est stocké.',
-  'teams.scope.notDoing': 'Elle ne lit ni vos conversations, ni vos canaux, fichiers, e-mails, contenus de calendrier ou contacts, et ne publie jamais en votre nom.',
+  'teams.scope.notDoing': 'Elle ne lit ni vos conversations, ni vos canaux, fichiers, e-mails, contacts ou corps d’événements de calendrier, et ne publie jamais en votre nom.',
   'teams.scope.title': 'Ce que PresenceJam demande',
 };
