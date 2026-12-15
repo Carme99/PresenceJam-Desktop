@@ -320,10 +320,12 @@ impl ListeningHistoryStore {
 
     /// Read valid entries oldest-first plus the number of malformed lines.
     /// A missing file is an empty history. Read failures other than
-    /// `NotFound` are returned as an error.
+    /// `NotFound` are returned as an error. Lines that are not valid UTF-8 are
+    /// counted as malformed and skipped, so a single corrupt byte sequence can
+    /// never make the whole store unreadable.
     fn read_entries(&self) -> Result<(Vec<ListeningEntry>, usize), String> {
-        let contents = match fs::read_to_string(&self.path) {
-            Ok(contents) => contents,
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok((Vec::new(), 0));
             }
@@ -337,8 +339,17 @@ impl ListeningHistoryStore {
         };
         let mut entries = Vec::new();
         let mut malformed = 0usize;
-        for line in contents.lines() {
-            let trimmed = line.trim();
+        for raw in bytes.split(|b| *b == b'\n') {
+            if raw.is_empty() {
+                continue;
+            }
+            let trimmed = match std::str::from_utf8(raw) {
+                Ok(line) => line.trim(),
+                Err(_) => {
+                    malformed += 1;
+                    continue;
+                }
+            };
             if trimmed.is_empty() {
                 continue;
             }
@@ -962,6 +973,39 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].title, "Good");
         // Append rewrites atomically, dropping the corrupt lines.
+        let outcome = store
+            .append(
+                &entry("Next", "B", now + ChronoDuration::minutes(1)),
+                &cfg,
+                now,
+            )
+            .unwrap();
+        assert_eq!(outcome, AppendOutcome::Compacted);
+        let raw = fs::read_to_string(store.path()).unwrap();
+        assert_eq!(raw.lines().count(), 2);
+        assert!(raw
+            .lines()
+            .all(|l| serde_json::from_str::<ListeningEntry>(l).is_ok()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_utf8_lines_are_skipped_and_repaired_on_append() {
+        let dir = temp_dir("non-utf8");
+        let store = store_in(&dir);
+        let cfg = enabled_cfg();
+        let now = Utc::now();
+        store.append(&entry("Good", "A", now), &cfg, now).unwrap();
+        {
+            let mut f = fs::OpenOptions::new()
+                .append(true)
+                .open(store.path())
+                .unwrap();
+            f.write_all(b"\xff\xfe garbage bytes\n").unwrap();
+        }
+        let loaded = store.load_all().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].title, "Good");
         let outcome = store
             .append(
                 &entry("Next", "B", now + ChronoDuration::minutes(1)),

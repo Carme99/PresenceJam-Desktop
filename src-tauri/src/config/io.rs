@@ -520,6 +520,7 @@ pub(crate) fn load_config_from(
     clamp_teams(&mut config.teams);
     clamp_rules(&mut config.status_rules);
     clamp_logging(&mut config.logging);
+    clamp_history(&mut config.history);
     // Issue #869: enforce name uniqueness + ≤ 32 chars + active-profile
     // validity on every load, mirroring the other `clamp_*` calls. The
     // active-profile pointer is cleared if the named profile has been

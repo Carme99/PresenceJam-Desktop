@@ -4540,6 +4540,19 @@ mod tests {
         assert!(!quarantine_backup_path(&path).exists());
         let _ = std::fs::remove_dir_all(&dir);
 
+        // A hand-edited file with out-of-range values is clamped on load, the
+        // same contract as the save and import paths.
+        let (clamped_dir, clamped_path) = temp_config_file(
+            "history-load-clamped",
+            r#"{"history": {"enabled": true, "retention_days": 1, "max_entries": 99999999}}"#,
+        );
+        let clamped = load_config_from(&caches, &clamped_path)
+            .expect("out-of-range history config must load");
+        assert!(clamped.history.enabled);
+        assert_eq!(clamped.history.retention_days, 7);
+        assert_eq!(clamped.history.max_entries, 500_000);
+        let _ = std::fs::remove_dir_all(&clamped_dir);
+
         let prepared = prepare_import(
             r#"{"history": {"enabled": true, "retention_days": 1, "max_entries": 9999999}}"#,
         )
