@@ -23,6 +23,7 @@ renamed to the released version and a fresh empty one is opened on top (see
 
 ### Changed
 
+- **Studio Settings Rules, Appearance and Advanced (V6-06).** Rules are rebuilt as compact RuleCard summaries with a focus-trapped editor Sheet for quiet hours and track rules (preserving every field, working-hours import, rule tester, undoable removal and validation), Appearance keeps the theme/density/language controls and follow-system language in Studio rows, and Advanced groups Polling, Notifications, Logging, Backup, Shortcuts and Updates with Logs/Diagnostics links and a confirmed Restore defaults action.
 - **Studio Settings shell + Connections/Presence (V6-05).** Settings is now a keyboard-accessible five-section shell (Connections, Presence, Rules, Appearance, Advanced) with one active panel, preserved unsaved drafts across section switches, and the existing Save/Save-and-leave/Discard/Stay/Revert semantics. Connections rebuilds Teams (required) and Spotify (optional) as Studio cards with live connection state, scope warnings and reconnect/manage flows. Presence rebuilds the status-format editor around an exact, live Teams status preview, one-line presence switches, presence profiles, and Windows-only presentation/idle rows disabled with a visible reason off Windows.
 - **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**
   `@sveltejs/kit` 3.5, `@sveltejs/adapter-static` 4.0, `@sveltejs/vite-plugin-svelte` 7.3,

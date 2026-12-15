@@ -4,6 +4,11 @@
   import { t } from '#lib/i18n';
   import type { AppConfig } from '#lib/types';
   import SettingsCard from './SettingsCard.svelte';
+  import SettingRow from '#lib/ui/SettingRow.svelte';
+  import Switch from '#lib/ui/Switch.svelte';
+  import Field from '#lib/ui/Field.svelte';
+  import Select from '#lib/ui/Select.svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   interface Props {
     /** Bindable slice: the card edits `logging.*` in place. */
@@ -20,6 +25,7 @@
    * Shown verbatim: identifiers a log reader is looking for, not prose to translate.
    */
   const LOG_LEVELS = ['Off', 'Error', 'Warn', 'Info', 'Debug', 'Trace'] as const;
+  const LOG_LEVEL_OPTIONS = LOG_LEVELS.map((level) => ({ value: level, label: level }));
 
   // Issue #979: surface in-pane via the existing `saveMessage` channel
   // (same toast the rest of this view uses) instead of a console-only
@@ -51,21 +57,25 @@
      are read once when the log plugin is built, i.e. at the next launch —
      the hint says so rather than implying an immediate effect. -->
 <SettingsCard title={t('settings.sectionLogging')}>
-  <div class="toggle-row">
-    <label for="logging-enabled">{t('settings.loggingEnabledLabel')}</label>
-    <input id="logging-enabled" type="checkbox" bind:checked={logging.enabled} />
-  </div>
-  <div class="form-group">
-    <label for="log-level">{t('settings.logLevelLabel')}</label>
-    <select id="log-level" bind:value={logging.log_level}>
-      {#each LOG_LEVELS as level (level)}
-        <option value={level}>{level}</option>
-      {/each}
-    </select>
-  </div>
+  <SettingRow label={t('settings.loggingEnabledLabel')}>
+    <Switch
+      id="logging-enabled"
+      checked={logging.enabled}
+      ariaLabel={t('settings.loggingEnabledLabel')}
+      onchange={(checked) => (logging.enabled = checked)}
+    />
+  </SettingRow>
+  <Field label={t('settings.logLevelLabel')} id="log-level">
+    <Select
+      id="log-level"
+      ariaLabel={t('settings.logLevelLabel')}
+      options={LOG_LEVEL_OPTIONS}
+      value={logging.log_level}
+      onchange={(value) => (logging.log_level = value)}
+    />
+  </Field>
   <div class="row-2">
-    <div class="form-group">
-      <label for="log-max-size">{t('settings.logMaxSizeLabel')}</label>
+    <Field label={t('settings.logMaxSizeLabel')} id="log-max-size">
       <input
         id="log-max-size"
         type="number"
@@ -73,9 +83,8 @@
         max={LOG_MAX_FILE_SIZE_MB.max}
         bind:value={logging.max_file_size_mb}
       />
-    </div>
-    <div class="form-group">
-      <label for="log-keep-files">{t('settings.logKeepFilesLabel')}</label>
+    </Field>
+    <Field label={t('settings.logKeepFilesLabel')} id="log-keep-files">
       <input
         id="log-keep-files"
         type="number"
@@ -83,28 +92,20 @@
         max={LOG_KEEP_FILES.max}
         bind:value={logging.keep_files}
       />
-    </div>
+    </Field>
   </div>
   <p class="hint">{t('settings.logRotationHint')}</p>
-  <button class="btn-secondary btn-full" onclick={openLogs}>
-    {t('settings.openLogsFolder')}
-  </button>
+  <div class="actions-row">
+    <Button variant="outline" icon="logs" onclick={openLogs}>
+      {t('settings.openLogsFolder')}
+    </Button>
+  </div>
   {#if saveMessage}
     <p class="hint" role="status">{saveMessage}</p>
   {/if}
 </SettingsCard>
 
 <style>
-  .form-group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-  }
-  .form-group label {
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: var(--fg);
-  }
   .row-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -115,18 +116,9 @@
       grid-template-columns: 1fr;
     }
   }
-  .toggle-row {
+  .actions-row {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-3);
-    padding: var(--sp-2) 0;
-  }
-  .toggle-row label {
-    font-size: var(--fs-base);
-    color: var(--fg);
-  }
-  .btn-full.btn-secondary {
-    background: var(--bg-elevated);
+    flex-wrap: wrap;
+    gap: var(--sp-2);
   }
 </style>

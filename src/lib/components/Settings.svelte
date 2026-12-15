@@ -23,6 +23,7 @@
   import AppearanceCard from './settings/AppearanceCard.svelte';
   import ProfilesCard from './settings/ProfilesCard.svelte';
   import UpdatesCard from './settings/UpdatesCard.svelte';
+  import AdvancedCard from './settings/AdvancedCard.svelte';
   import { shortcutReasonLabel } from '#lib/utils/shortcuts';
   import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER } from '#lib/stores/config';
   import type { AppConfig, SyncStatus } from '#lib/types';
@@ -31,7 +32,8 @@
   import PageHeader from './PageHeader.svelte';
   import { t, i18n, type TKey } from '#lib/i18n';
   import { theme, density } from '#lib/stores/theme';
-  import { NOTIFICATION_CLASSES } from '#lib/stores/notifications';
+  import { get } from 'svelte/store';
+  import { NOTIFICATION_CLASSES, notificationPreferences, setNotificationPreference } from '#lib/stores/notifications';
   import { clearAuthPersistWarning } from '#lib/stores/presence';
   import { devLog } from '#lib/utils/dev';
 
@@ -182,6 +184,45 @@
     localConfig.polling = structuredClone(defaultConfig.polling);
     markDirty();
   }
+  /**
+   * V6-06: Restore defaults for the whole Settings draft, wired to the same
+   * reset-to-default path the per-section buttons use — no backend command.
+   * Every draft slice returns to its shipped default, appearance stores reset
+   * to their defaults, and the change stays a draft until Save. The pending
+   * rule removal is cleared for the same reason `resetRulesDefaults` clears
+   * it: a stale splice would write a removed row back into fresh defaults.
+   */
+  function resetAllDefaults() {
+    localConfig.status_rules = structuredClone(defaultConfig.status_rules);
+    localConfig.teams = structuredClone(defaultConfig.teams);
+    localConfig.polling = structuredClone(defaultConfig.polling);
+    localConfig.logging = structuredClone(defaultConfig.logging);
+    localConfig.updates = structuredClone(defaultConfig.updates);
+    localConfig.shortcuts = structuredClone(defaultConfig.shortcuts);
+    localConfig.notifications = structuredClone(defaultConfig.notifications);
+    localConfig.playback = structuredClone(defaultConfig.playback);
+    localConfig.presence_profiles = structuredClone(defaultConfig.presence_profiles);
+    localConfig.active_profile = defaultConfig.active_profile;
+    localConfig.autostart = defaultConfig.autostart;
+    localConfig.locale = 'en';
+    extraWordsText = '';
+    theme.set('system');
+    density.set('comfortable');
+    followSystemChecked = false;
+    void i18n.set('en');
+    // Notifications apply immediately (toggling them writes the shared store
+    // and backend, not the Save draft), so Restore defaults must converge them
+    // through the same path — otherwise the $effect below copies the previous
+    // preferences back over the defaults.
+    for (const cls of NOTIFICATION_CLASSES) {
+      const want = defaultConfig.notifications[cls];
+      if (get(notificationPreferences)[cls] !== want) {
+        void setNotificationPreference(cls, want);
+      }
+    }
+    rulesCard?.clearRemoval();
+    markDirty();
+  }
 
   // ── 4.6 findings #634/#635/#637 + issue #538 consumption sites ──────────
   //
@@ -216,6 +257,8 @@
     theme.set('system');
     density.set('comfortable');
     localConfig.locale = 'en';
+    // i18n.set('en') leaves follow-system mode; keep the mirror switch in step.
+    followSystemChecked = false;
     void i18n.set('en');
     localConfig.autostart = defaultConfig.autostart;
     markDirty();
@@ -681,10 +724,31 @@
    * main-window-only, so anything that would move it forwards the target and
    * closes this window (C7 pattern from the onboarding link).
    */
-  function forwardToMain(view: 'settings' | 'onboarding') {
+  function forwardToMain(view: 'settings' | 'onboarding' | 'logs' | 'diagnostics') {
     void emitTo('main', 'navigate', view);
     // #403: fire-and-forget close with the same catch-and-surface guard.
     popIn('settings').catch((e: unknown) => console.warn('[SETTINGS] popIn failed:', e));
+  }
+
+  /**
+   * V6-06: Advanced section's diagnostics/logs links. Same dirty gate as Back
+   * and onboarding so a draft edit is not dropped; a detached pane forwards to
+   * the main window like every other cross-view navigation (#550).
+   */
+  function performViewNav(target: 'logs' | 'diagnostics') {
+    if (detached) {
+      forwardToMain(target);
+      return;
+    }
+    currentView.set(target);
+  }
+
+  function goToView(target: 'logs' | 'diagnostics') {
+    if (isDirty && !isSaving) {
+      pendingNav = target;
+      return;
+    }
+    performViewNav(target);
   }
 
   function performOnboarding() {
@@ -714,6 +778,10 @@
     }
     if (target === 'onboarding') {
       performOnboarding();
+      return;
+    }
+    if (target === 'logs' || target === 'diagnostics') {
+      performViewNav(target);
       return;
     }
     currentView.set(target);
@@ -953,6 +1021,11 @@
         <BackupCard onimported={handleBackupImported} />
         <ShortcutsCard bind:shortcuts={localConfig.shortcuts} onchange={markDirty} bind:this={shortcutsCard} />
         <UpdatesCard bind:updates={localConfig.updates} />
+        <AdvancedCard
+          onOpenLogs={() => goToView('logs')}
+          onOpenDiagnostics={() => goToView('diagnostics')}
+          onRestoreDefaults={resetAllDefaults}
+        />
       </div>
     </div>
 

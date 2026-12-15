@@ -7,6 +7,8 @@
     type NotificationClass
   } from '#lib/stores/notifications';
   import SettingsCard from './SettingsCard.svelte';
+  import SettingRow from '#lib/ui/SettingRow.svelte';
+  import Switch from '#lib/ui/Switch.svelte';
 
   // Keys are `TKey`, so a class added on the Rust side cannot be rendered
   // with a missing dictionary entry.
@@ -23,14 +25,28 @@
   // answer decides whether a class may notify, and a denied permission must
   // not leave a checked toggle behind.
   let notificationsMessage = $state('');
+  // The switches are controlled by this mirror so a refused permission can
+  // put the control back where the store says it is without leaving the
+  // click's optimistic flip behind (#549).
+  let switchState = $state<Record<NotificationClass, boolean>>({
+    track_change: false,
+    sync_stopped: false,
+    auth_required: false,
+    update_staged: false
+  });
 
-  async function toggleNotificationClass(cls: NotificationClass, e: Event) {
-    const target = e.currentTarget as HTMLInputElement;
-    const applied = await setNotificationPreference(cls, target.checked);
+  $effect(() => {
+    for (const cls of NOTIFICATION_CLASSES) {
+      const stored = $notificationPreferences[cls];
+      if (switchState[cls] !== stored) switchState[cls] = stored;
+    }
+  });
+
+  async function toggleNotificationClass(cls: NotificationClass, checked: boolean) {
+    switchState[cls] = checked;
+    const applied = await setNotificationPreference(cls, checked);
     if (!applied) {
-      // The store kept the class off, so reset the DOM property this click
-      // already flipped.
-      target.checked = false;
+      switchState[cls] = !checked;
       notificationsMessage = t('settings.notificationsDenied');
       return;
     }
@@ -39,18 +55,18 @@
 </script>
 
 <SettingsCard title={t('settings.sectionNotifications')}>
-  {#each NOTIFICATION_CLASSES as cls (cls)}
-    <div class="toggle-row">
-      <label for={`notifications-${cls}`}>{t(NOTIFICATION_LABELS[cls])}</label>
-      <input
-        id={`notifications-${cls}`}
-        data-no-draft
-        type="checkbox"
-        checked={$notificationPreferences[cls]}
-        onchange={(e) => toggleNotificationClass(cls, e)}
-      />
-    </div>
-  {/each}
+  <div class="rows" data-no-draft>
+    {#each NOTIFICATION_CLASSES as cls (cls)}
+      <SettingRow label={t(NOTIFICATION_LABELS[cls])}>
+        <Switch
+          id={`notifications-${cls}`}
+          checked={switchState[cls]}
+          ariaLabel={t(NOTIFICATION_LABELS[cls])}
+          onchange={(checked) => toggleNotificationClass(cls, checked)}
+        />
+      </SettingRow>
+    {/each}
+  </div>
   <p class="hint">{t('settings.notificationsHint')}</p>
   {#if notificationsMessage}
     <p class="error-message" role="alert">{notificationsMessage}</p>
@@ -58,15 +74,9 @@
 </SettingsCard>
 
 <style>
-  .toggle-row {
+  .rows {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-3);
-    padding: var(--sp-2) 0;
-  }
-  .toggle-row label {
-    font-size: var(--fs-base);
-    color: var(--fg);
+    flex-direction: column;
+    min-width: 0;
   }
 </style>

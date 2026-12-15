@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   interface Props {
     /** Title text already resolved by the caller, not the key itself. */
@@ -26,7 +27,7 @@
           {@render actions()}
         {/if}
         {#if resetLabel !== undefined && onreset !== undefined}
-        <button type="button" class="btn-link" onclick={onreset}>{resetLabel}</button>
+          <Button variant="ghost" size="sm" onclick={onreset}>{resetLabel}</Button>
         {/if}
       </span>
     {/if}

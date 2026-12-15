@@ -5,6 +5,15 @@
   import type { AppConfig } from '#lib/types';
   import type { TrackRuleAction } from '#lib/types-generated/TrackRuleAction';
   import SettingsCard from './SettingsCard.svelte';
+  import RuleCard from '#lib/ui/RuleCard.svelte';
+  import Sheet from '#lib/ui/Sheet.svelte';
+  import Field from '#lib/ui/Field.svelte';
+  import Select from '#lib/ui/Select.svelte';
+  import Switch from '#lib/ui/Switch.svelte';
+  import Button from '#lib/ui/Button.svelte';
+  import IconButton from '#lib/ui/IconButton.svelte';
+  import EmptyState from '#lib/ui/EmptyState.svelte';
+  import Card from '#lib/ui/Card.svelte';
 
   interface Props {
     /** Bindable slice: the card edits `status_rules.*` in place. */
@@ -36,8 +45,7 @@
   /**
    * The five availability/activity pairs Graph `presence: setPresence`
    * accepts. Mirrors `config.rs::PRESENCE_COMBINATIONS` — the closed set the
-   * backend normalizes against — and deliberately omits the two the docs say
-   * have no effect.
+   * backend normalizes against — the two the docs say have no effect omitted.
    *
    * #955: the wire pair is the value; the visible text is a dictionary key, so
    * the dropdown is translated like the rest of the card.
@@ -61,6 +69,38 @@
       labelKey: 'rules.presenceDndPresenting'
     }
   ];
+
+  let presenceOptions = $derived([
+    { value: '', label: t('rules.presenceNone') },
+    ...PRESENCE_OPTIONS.map((option) => ({
+      value: `${option.availability}|${option.activity}`,
+      label: t(option.labelKey)
+    }))
+  ]);
+
+  const MATCH_KIND_KEYS: readonly { value: 'substring' | 'exact' | 'glob'; labelKey: TKey }[] = [
+    { value: 'substring', labelKey: 'rules.matchKindSubstring' },
+    { value: 'exact', labelKey: 'rules.matchKindExact' },
+    { value: 'glob', labelKey: 'rules.matchKindGlob' }
+  ];
+
+  const ACTION_KINDS: readonly { value: string; labelKey: TKey }[] = [
+    { value: 'suppress', labelKey: 'rules.actionSuppress' },
+    { value: 'replace', labelKey: 'rules.actionReplace' },
+    { value: 'snoozeminutes', labelKey: 'rules.actionSnoozeMinutes' },
+    { value: 'profile', labelKey: 'rules.actionProfile' },
+    { value: 'presence', labelKey: 'rules.actionPresence' }
+  ];
+
+  let matchKindOptions = $derived(
+    MATCH_KIND_KEYS.map((kind) => ({ value: kind.value, label: t(kind.labelKey) }))
+  );
+  let actionKindOptions = $derived(
+    ACTION_KINDS.map((kind) => ({ value: kind.value, label: t(kind.labelKey) }))
+  );
+  let weekdayOptions = $derived(
+    [1, 2, 3, 4, 5, 6, 7].map((day) => ({ value: String(day), label: t(WEEKDAY_KEYS[day]) }))
+  );
 
   type PresenceFields = { presence_availability: string; presence_activity: string };
 
@@ -90,7 +130,7 @@
     return h * 60 + mm;
   }
 
-  // S4 (issue #672): a track rule's window END spans 0..=1440, where 1440 is
+  // S4 (issue #672): a rule's window END spans 0..=1440, where 1440 is
   // the end of the day (the config default). `<input type="time">` can only
   // express 00:00–23:59, and a picked 00:00 is midnight — the same instant as
   // 1440 — so it is stored as 1440 instead of 0, which would be an empty
@@ -110,6 +150,7 @@
     const target = index + delta;
     if (target < 0 || target >= rules.length) return;
     const [moved] = rules.splice(index, 1);
+    if (moved === undefined) return;
     rules.splice(target, 0, moved);
     onchange();
   }
@@ -175,6 +216,156 @@
   /** #981: the draft was abandoned — its pending removal goes with it. */
   export function clearRemoval(): void {
     pendingRemoval = null;
+  }
+
+  // -----------------------------------------------------------------
+  // V6-06: compact RuleCard summaries with an editor Sheet.
+  // -----------------------------------------------------------------
+
+  type QuietEditor = { kind: 'quiet'; index: number | null; draft: QuietHoursEntry };
+  type TrackEditor = { kind: 'track'; index: number | null; draft: TrackRule };
+  let editor = $state<QuietEditor | TrackEditor | null>(null);
+
+  function newQuietEntry(): QuietHoursEntry {
+    return {
+      enabled: true,
+      start_minutes: 1320,
+      end_minutes: 420,
+      days: [],
+      replacement_status: '',
+      presence_availability: '',
+      presence_activity: '',
+      pause_polling: false
+    };
+  }
+
+  function newTrackRule(): TrackRule {
+    return {
+      enabled: false,
+      artist_substring: '',
+      track_substring: '',
+      match_kind: 'substring',
+      album_substring: '',
+      show_substring: '',
+      device_substring: '',
+      playlist_uri: '',
+      min_duration_seconds: 0,
+      negate: false,
+      replacement_status: '',
+      presence_availability: '',
+      presence_activity: '',
+      action: { kind: 'suppress' },
+      days: [],
+      start_minutes: 0,
+      end_minutes: 1440
+    };
+  }
+
+  function cloneDraft<T>(value: T): T {
+    return structuredClone($state.snapshot(value)) as T;
+  }
+
+  function openNewQuietHours(): void {
+    editor = { kind: 'quiet', index: null, draft: newQuietEntry() };
+  }
+
+  function openQuietHoursEditor(index: number): void {
+    const entry = statusRules.quiet_hours[index];
+    if (entry === undefined) return;
+    editor = { kind: 'quiet', index, draft: cloneDraft(entry) };
+  }
+
+  function openNewTrackRule(): void {
+    editor = { kind: 'track', index: null, draft: newTrackRule() };
+  }
+
+  function openTrackRuleEditor(index: number): void {
+    const rule = statusRules.track_rules[index];
+    if (rule === undefined) return;
+    editor = { kind: 'track', index, draft: cloneDraft(rule) };
+  }
+
+  function closeEditor(): void {
+    editor = null;
+  }
+
+  /** Commit the editor draft into the list and mark the draft dirty. */
+  function applyEditor(): void {
+    const current = editor;
+    if (current === null) return;
+    if (current.kind === 'quiet') {
+      const entry = cloneDraft(current.draft);
+      // Validation: never store an inert 00:00–00:00 window — that is the
+      // whole day (0..1440), the same mapping the time picker uses.
+      if (entry.start_minutes === 0 && entry.end_minutes === 0) entry.end_minutes = 1440;
+      if (current.index === null) statusRules.quiet_hours.push(entry);
+      else statusRules.quiet_hours[current.index] = entry;
+    } else {
+      const rule = cloneDraft(current.draft);
+      if (rule.start_minutes === 0 && rule.end_minutes === 0) rule.end_minutes = 1440;
+      if (current.index === null) statusRules.track_rules.push(rule);
+      else statusRules.track_rules[current.index] = rule;
+    }
+    editor = null;
+    onchange();
+  }
+
+  let editorTitle = $derived(
+    editor === null
+      ? ''
+      : editor.kind === 'quiet'
+        ? t(editor.index === null ? 'rules.editorAddQuietTitle' : 'rules.editorEditQuietTitle')
+        : t(editor.index === null ? 'rules.editorAddTrackRuleTitle' : 'rules.editorEditTrackRuleTitle')
+  );
+
+  function daysSummary(days: number[]): string {
+    if (days.length === 0) return t('rules.dayEveryDay');
+    return days.map((day) => t(WEEKDAY_KEYS[day])).join(', ');
+  }
+
+  function quietTitle(entry: QuietHoursEntry): string {
+    return `${minutesToTime(entry.start_minutes)}–${minutesToTime(entry.end_minutes)}`;
+  }
+
+  function quietDescription(entry: QuietHoursEntry): string {
+    const parts = [daysSummary(entry.days)];
+    if (entry.pause_polling) parts.push(t('rules.pausePollingLabel'));
+    if (entry.replacement_status.trim().length > 0) parts.push(entry.replacement_status.trim());
+    return parts.join(' · ');
+  }
+
+  function trackActionLabel(action: unknown): string {
+    const kind = (action as { kind?: string } | null)?.kind ?? 'suppress';
+    const found = ACTION_KINDS.find((entry) => entry.value === kind);
+    return t(found?.labelKey ?? 'rules.actionSuppress');
+  }
+
+  function trackTitle(rule: TrackRule): string {
+    const bits = [rule.artist_substring, rule.track_substring]
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+    return bits.length > 0 ? bits.join(' · ') : t('rules.untitledTrackRule');
+  }
+
+  function trackDescription(rule: TrackRule): string {
+    const parts = [trackActionLabel(rule.action)];
+    const windowStart = minutesToTime(rule.start_minutes);
+    const windowEnd = minutesToTime(rule.end_minutes);
+    if (rule.days.length > 0) parts.push(daysSummary(rule.days));
+    if (rule.start_minutes !== 0 || rule.end_minutes !== 1440) {
+      parts.push(`${windowStart}–${windowEnd}`);
+    }
+    return parts.join(' · ');
+  }
+
+  function actionKind(rule: TrackRule): string {
+    return (rule.action as { kind?: string } | null)?.kind ?? 'suppress';
+  }
+
+  function toggleDay(target: { days: number[] }, day: number, on: boolean): void {
+    target.days = on
+      ? [...target.days, day].filter((d, i, all) => all.indexOf(d) === i).sort((a, b) => a - b)
+      : target.days.filter((d) => d !== day);
   }
 
   // -----------------------------------------------------------------
@@ -391,684 +582,866 @@
          back. It lives here, not on each row, because a row that was just
          removed is by definition not on screen to host its own control. -->
     {#if pendingRemoval !== null && isDirty}
-      <button type="button" class="btn-link btn-link-tap" onclick={undoRemove}>
-        {t('rules.undoRemove')}
-      </button>
+      <Button variant="ghost" size="sm" onclick={undoRemove}>{t('rules.undoRemove')}</Button>
     {/if}
   {/snippet}
   <p class="hint">{t('rules.sectionHint')}</p>
   {#if statusRules == null}
     <p class="hint">{t('rules.noQuietHours')}</p>
   {:else}
-    <div class="form-group">
-      <span class="form-label">{t('rules.quietHoursLabel')}</span>
-      <p class="hint">{t('rules.quietWindowHint')}</p>
-      {#if statusRules.quiet_hours.length === 0}
-        <p class="hint">{t('rules.noQuietHours')}</p>
-      {/if}
-      {#each statusRules.quiet_hours as entry, i}
-        <!-- #746: the ordinal is appended so two rows are not announced under
-             the same group name; the label keys carry no `{n}` placeholder. -->
-        <div
-          class="rule-row rule-col"
-          role="group"
-          aria-label={`${t('rules.quietHoursLabel')} ${i + 1}`}
-          data-rule-list="quiet_hours"
-          data-rule-index={i}
-        >
-          <div class="rule-row">
-            <input
-              type="checkbox"
-              bind:checked={entry.enabled}
-              aria-label={t('rules.ruleEnabled')}
-            />
-            <input
-              type="time"
-              value={minutesToTime(entry.start_minutes)}
-              onchange={(e) => {
-                entry.start_minutes = timeToMinutes(
-                  (e.currentTarget as HTMLInputElement).value,
-                  entry.start_minutes
-                );
-              }}
-              aria-label={t('rules.quietStart')}
-            />
-            <span aria-hidden="true">–</span>
-            <!-- S4 (issue #672): the same `00:00`-means-midnight mapping the
-                 track-rule window uses, so the picker can never save a
-                 silently inert `00:00–00:00` quiet window. -->
-            <input
-              type="time"
-              value={minutesToTime(entry.end_minutes)}
-              onchange={(e) => {
-                entry.end_minutes = endMinutesFromTime(
-                  (e.currentTarget as HTMLInputElement).value,
-                  entry.end_minutes
-                );
-              }}
-              aria-label={t('rules.quietEnd')}
-            />
-            <button type="button" class="btn-link btn-link-tap" onclick={() => removeQuietHours(i)}>
-              {t('rules.removeRule')}
-            </button>
-          </div>
-          <div class="rule-row days-row" role="group" aria-label={t('rules.quietDays')}>
-            {#each [1, 2, 3, 4, 5, 6, 7] as day}
-              <label class="rule-check day-check">
-                <input
-                  type="checkbox"
-                  checked={entry.days.includes(day)}
-                  onchange={(e) => {
-                    const on = (e.currentTarget as HTMLInputElement).checked;
-                    entry.days = on
-                      ? [...entry.days, day].sort()
-                      : entry.days.filter((d) => d !== day);
-                  }}
-                />
-                <span>{t(WEEKDAY_KEYS[day])}</span>
-              </label>
-            {/each}
-          </div>
-          <div class="rule-row">
-            <label class="rule-check">
-              <input type="checkbox" bind:checked={entry.pause_polling} />
-              <span>{t('rules.pausePollingLabel')}</span>
-            </label>
-          </div>
-          <p class="hint">{t('rules.pausePollingHint')}</p>
-          <div class="rule-row">
-            <!-- Issue #538: the quiet-hours replacement status was config-only
-                 until 4.6 — this is its editor. Finding #634: the same row
-                 carries the rule's Teams presence action. -->
-            <input
-              type="text"
-              bind:value={entry.replacement_status}
-              maxlength={MAX_RULE_STATUS_CHARS}
-              placeholder={t('rules.replacementPlaceholder')}
-              aria-label={t('rules.replacementPlaceholder')}
-            />
-            <select
-              value={presenceValue(entry.presence_availability, entry.presence_activity)}
-              onchange={(e) =>
-                applyPresenceValue(entry, (e.currentTarget as HTMLSelectElement).value)}
-              aria-label={t('rules.presenceLabel')}
-            >
-              <option value="">{t('rules.presenceNone')}</option>
-              {#each PRESENCE_OPTIONS as option}
-                <option value={`${option.availability}|${option.activity}`}
-                  >{t(option.labelKey)}</option
-                >
-              {/each}
-            </select>
-          </div>
-          {#if entry.replacement_status.length >= MAX_RULE_STATUS_CHARS}
-            <p class="clamp-hint" role="status">
-              {t('rules.replacementClampHint', { max: MAX_RULE_STATUS_CHARS })}
-            </p>
-          {/if}
-          <p class="hint">{t('rules.presenceHint')}</p>
+    <!-- Quiet hours -->
+    <section class="rules-block" aria-labelledby="rules-quiet-heading">
+      <header class="block-header">
+        <div class="block-heading">
+          <h3 id="rules-quiet-heading">{t('rules.quietHoursLabel')}</h3>
+          <p class="hint">{t('rules.quietWindowHint')}</p>
         </div>
-      {/each}
-      <button
-        type="button"
-        class="btn-secondary"
-        onclick={() => {
-          statusRules.quiet_hours.push({
-            enabled: true,
-            start_minutes: 1320,
-            end_minutes: 420,
-            days: [],
-            replacement_status: '',
-            presence_availability: '',
-            presence_activity: '',
-            pause_polling: false
-          });
-          onchange();
-        }}>{t('rules.addQuietHours')}</button
-      >
+        <div class="block-actions">
+          <Button variant="outline" size="sm" icon="plus" onclick={openNewQuietHours}>
+            {t('rules.addQuietHours')}
+          </Button>
+        </div>
+      </header>
+      {#if statusRules.quiet_hours.length === 0}
+        <EmptyState small title={t('rules.noQuietHours')} />
+      {:else}
+        <div class="rule-cards">
+          {#each statusRules.quiet_hours as entry, i}
+            <!-- #746: the ordinal is appended so two rows are not announced under
+                 the same group name; the label keys carry no `{n}` placeholder. -->
+            <div
+              class="rule-item"
+              role="group"
+              aria-label={`${t('rules.quietHoursLabel')} ${i + 1}`}
+              data-rule-list="quiet_hours"
+              data-rule-index={i}
+            >
+              <RuleCard
+                title={quietTitle(entry)}
+                description={quietDescription(entry)}
+                enabled={entry.enabled}
+                toggleLabel={t('rules.ruleEnabled')}
+                onToggle={(next) => {
+                  entry.enabled = next;
+                  onchange();
+                }}
+                editable={true}
+                editLabel={t('rules.editRule')}
+                onedit={() => openQuietHoursEditor(i)}
+                deletable={true}
+                deleteLabel={t('rules.removeRule')}
+                ondelete={() => removeQuietHours(i)}
+              />
+            </div>
+          {/each}
+        </div>
+      {/if}
       <!-- Issue #876: Outlook "Work hours" import. The button fires a
-           `preview_working_hours` IPC call (issue #876 reads Graph
+           `import_working_hours` IPC call (issue #876 reads Graph
            `mailboxSettings.workingHours`, returns a list of
            `QuietHoursEntry` candidates). The preview renders below so
            the user can see and reject the new rules before they
            overwrite the existing quiet_hours table. -->
-      <button
-        type="button"
-        class="btn-link"
-        onclick={requestWorkingHoursPreview}
-        disabled={workingHoursBusy}>{t('rules.importWorkingHours')}</button
-      >
-      <p class="hint">{t('rules.importWorkingHoursHint')}</p>
+      <div class="import-row">
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={requestWorkingHoursPreview}
+          disabled={workingHoursBusy}>{t('rules.importWorkingHours')}</Button
+        >
+        <span class="hint">{t('rules.importWorkingHoursHint')}</span>
+      </div>
       {#if workingHoursError}
         <p class="hint error" role="status">{workingHoursError}</p>
       {/if}
       {#if workingHoursPreview && workingHoursPreview.entries.length > 0}
-        <div
-          class="rule-col import-preview"
-          role="group"
-          aria-label={t('rules.importWorkingHoursPreviewTitle')}
-        >
-          <span class="form-label">{t('rules.importWorkingHoursPreviewTitle')}</span>
-          {#if workingHoursPreview.working}
-            <p class="hint">{formatWorkingHoursSummary(workingHoursPreview.working)}</p>
-          {/if}
-          <ol class="hint preview-list">
-            {#each workingHoursPreview.entries as entry, idx}
-              <li>
-                {previewEntryLine(entry, idx)}
-              </li>
-            {/each}
-          </ol>
-          <label class="rule-check">
-            <input type="checkbox" bind:checked={workingHoursReplaceExisting} />
-            <span>{t('rules.importWorkingHoursReplace')}</span>
-          </label>
-          <p class="hint">{t('rules.importWorkingHoursReplaceHint')}</p>
-          <div class="rule-row">
-            <button
-              type="button"
-              class="btn-secondary"
-              onclick={applyWorkingHoursPreview}>{t('rules.importWorkingHoursApply')}</button
-            >
-            <button
-              type="button"
-              class="btn-link"
-              onclick={cancelWorkingHoursPreview}>{t('rules.importWorkingHoursCancel')}</button
-            >
-          </div>
-        </div>
-      {/if}
-    </div>
-    <div class="form-group">
-      <span class="form-label">{t('rules.trackRulesLabel')}</span>
-      <p class="hint">{t('rules.trackRulesOrderHint')}</p>
-      {#if statusRules.track_rules.length === 0}
-        <p class="hint">{t('rules.noTrackRules')}</p>
-      {/if}
-      {#each statusRules.track_rules as rule, j}
-        <!-- #746: same ordinal as the Move up/down buttons below. -->
-        <div
-          class="rule-row rule-col"
-          role="group"
-          aria-label={`${t('rules.trackRulesLabel')} ${j + 1}`}
-          data-rule-list="track_rules"
-          data-rule-index={j}
-        >
-          <div class="rule-row">
-            <label class="rule-check">
-              <input type="checkbox" bind:checked={rule.enabled} />
-              <span>{t('rules.ruleEnabled')}</span>
-            </label>
-            <!-- #741: `.btn-link` is `padding: 0`, so these two arrows were
-                 a ~14x21px hit area 8px apart — under the WCAG 2.5.8 24x24
-                 target. `btn-link-tap` widens the target and keeps the
-                 glyph and its aria-label. -->
-            <button
-              type="button"
-              class="btn-link btn-link-tap"
-              disabled={j === 0}
-              aria-label={t('rules.moveRuleUp', { n: j + 1 })}
-              onclick={() => moveRule(statusRules.track_rules, j, -1)}>↑</button
-            >
-            <button
-              type="button"
-              class="btn-link btn-link-tap"
-              disabled={j === statusRules.track_rules.length - 1}
-              aria-label={t('rules.moveRuleDown', { n: j + 1 })}
-              onclick={() => moveRule(statusRules.track_rules, j, 1)}>↓</button
-            >
-            <button
-              type="button"
-              class="btn-link btn-link-tap"
-              onclick={() => removeTrackRule(j)}>{t('rules.removeRule')}</button
-            >
-          </div>
-          <div class="rule-row">
-            <input
-              type="text"
-              bind:value={rule.artist_substring}
-              placeholder={t('rules.artistPlaceholder')}
-              aria-label={t('rules.artistPlaceholder')}
-            />
-            <input
-              type="text"
-              bind:value={rule.track_substring}
-              placeholder={t('rules.trackPlaceholder')}
-              aria-label={t('rules.trackPlaceholder')}
-            />
-          </div>
-          <div class="rule-row">
-            <input
-              type="text"
-              bind:value={rule.replacement_status}
-              maxlength={MAX_RULE_STATUS_CHARS}
-              placeholder={t('rules.replacementPlaceholder')}
-              aria-label={t('rules.replacementPlaceholder')}
-            />
-            <select
-              value={presenceValue(rule.presence_availability, rule.presence_activity)}
-              onchange={(e) =>
-                applyPresenceValue(rule, (e.currentTarget as HTMLSelectElement).value)}
-              aria-label={t('rules.presenceLabel')}
-            >
-              <option value="">{t('rules.presenceNone')}</option>
-              {#each PRESENCE_OPTIONS as option}
-                <option value={`${option.availability}|${option.activity}`}
-                  >{t(option.labelKey)}</option
-                >
+        <Card padding="sm" tone="inset">
+          <div
+            class="import-preview"
+            role="group"
+            aria-label={t('rules.importWorkingHoursPreviewTitle')}
+          >
+            <span class="block-label">{t('rules.importWorkingHoursPreviewTitle')}</span>
+            {#if workingHoursPreview.working}
+              <p class="hint">{formatWorkingHoursSummary(workingHoursPreview.working)}</p>
+            {/if}
+            <ol class="hint preview-list">
+              {#each workingHoursPreview.entries as entry, idx}
+                <li>
+                  {previewEntryLine(entry, idx)}
+                </li>
               {/each}
-            </select>
-          </div>
-          {#if rule.replacement_status.length >= MAX_RULE_STATUS_CHARS}
-            <p class="clamp-hint" role="status">
-              {t('rules.replacementClampHint', { max: MAX_RULE_STATUS_CHARS })}
-            </p>
-          {/if}
-          <!-- S4 (issue #672): the rule's own window, reusing the quiet-hours
-               time inputs and weekday picker verbatim. -->
-          <div class="rule-row">
-            <input
-              type="time"
-              value={minutesToTime(rule.start_minutes)}
-              onchange={(e) => {
-                rule.start_minutes = timeToMinutes(
-                  (e.currentTarget as HTMLInputElement).value,
-                  rule.start_minutes
-                );
-              }}
-              aria-label={t('rules.ruleStart')}
+            </ol>
+            <Switch
+              checked={workingHoursReplaceExisting}
+              label={t('rules.importWorkingHoursReplace')}
+              description={t('rules.importWorkingHoursReplaceHint')}
+              onchange={(checked) => (workingHoursReplaceExisting = checked)}
             />
-            <span aria-hidden="true">–</span>
-            <input
-              type="time"
-              value={minutesToTime(rule.end_minutes)}
-              onchange={(e) => {
-                rule.end_minutes = endMinutesFromTime(
-                  (e.currentTarget as HTMLInputElement).value,
-                  rule.end_minutes
-                );
-              }}
-              aria-label={t('rules.ruleEnd')}
-            />
-          </div>
-          <div class="rule-row days-row" role="group" aria-label={t('rules.ruleDays')}>
-            {#each [1, 2, 3, 4, 5, 6, 7] as day}
-              <label class="rule-check day-check">
-                <input
-                  type="checkbox"
-                  checked={rule.days.includes(day)}
-                  onchange={(e) => {
-                    const on = (e.currentTarget as HTMLInputElement).checked;
-                    rule.days = on
-                      ? [...rule.days, day].sort()
-                      : rule.days.filter((d) => d !== day);
-                  }}
-                />
-                <span>{t(WEEKDAY_KEYS[day])}</span>
-              </label>
-            {/each}
-          </div>
-          <p class="hint">{t('rules.presenceHint')}</p>
-          <!-- Issue #868: the new match-kind / album / show / device /
-               playlist-uri / duration / negate / action surfaces.
-            -->
-          <div class="rule-row">
-            <select
-              aria-label={t('rules.matchKindLabel')}
-              value={rule.match_kind ?? 'substring'}
-              onchange={(e) => {
-                rule.match_kind = (e.currentTarget as HTMLSelectElement).value as
-                  | 'substring'
-                  | 'exact'
-                  | 'glob';
-              }}
-            >
-              <option value="substring">{t('rules.matchKindSubstring')}</option>
-              <option value="exact">{t('rules.matchKindExact')}</option>
-              <option value="glob">{t('rules.matchKindGlob')}</option>
-            </select>
-            <input
-              type="number"
-              min="0"
-              placeholder={t('rules.minDurationLabel')}
-              aria-label={t('rules.minDurationLabel')}
-              value={rule.min_duration_seconds ?? 0}
-              onchange={(e) => {
-                rule.min_duration_seconds = Math.max(
-                  0,
-                  parseInt((e.currentTarget as HTMLInputElement).value, 10) || 0
-                );
-              }}
-            />
-          </div>
-          <div class="rule-row">
-            <input
-              type="text"
-              placeholder={t('rules.albumSubstringLabel')}
-              aria-label={t('rules.albumSubstringLabel')}
-              bind:value={rule.album_substring}
-            />
-            <input
-              type="text"
-              placeholder={t('rules.showSubstringLabel')}
-              aria-label={t('rules.showSubstringLabel')}
-              bind:value={rule.show_substring}
-            />
-          </div>
-          <div class="rule-row">
-            <input
-              type="text"
-              placeholder={t('rules.deviceSubstringLabel')}
-              aria-label={t('rules.deviceSubstringLabel')}
-              bind:value={rule.device_substring}
-            />
-            <input
-              type="text"
-              placeholder={t('rules.playlistUriLabel')}
-              aria-label={t('rules.playlistUriLabel')}
-              bind:value={rule.playlist_uri}
-            />
-          </div>
-          <div class="rule-row">
-            <label class="rule-check">
-              <input type="checkbox" bind:checked={rule.negate} />
-              <span>{t('rules.negateLabel')}</span>
-            </label>
-          </div>
-          <div class="rule-row">
-            <select
-              aria-label={t('rules.actionLabel')}
-              value={(rule.action as { kind: string })?.kind ?? 'suppress'}
-              onchange={(e) => {
-                const next = (e.currentTarget as HTMLSelectElement).value;
-                rule.action = actionForKind(next);
-              }}
-            >
-              <option value="suppress">{t('rules.actionSuppress')}</option>
-              <option value="replace">{t('rules.actionReplace')}</option>
-              <option value="snoozeminutes">{t('rules.actionSnoozeMinutes')}</option>
-              <option value="profile">{t('rules.actionProfile')}</option>
-              <option value="presence">{t('rules.actionPresence')}</option>
-            </select>
-          </div>
-          {#if (rule.action as { kind: string })?.kind === 'replace'}
-            <div class="rule-row">
-              <input
-                type="text"
-                placeholder={t('rules.actionReplaceStatusPlaceholder')}
-                aria-label={t('rules.actionReplaceStatusPlaceholder')}
-                value={(rule.action as { status?: string }).status ?? ''}
-                oninput={(e) => {
-                  rule.action = {
-                    kind: 'replace',
-                    status: (e.currentTarget as HTMLInputElement).value
-                  };
-                }}
-              />
+            <div class="block-actions">
+              <Button variant="outline" size="sm" onclick={applyWorkingHoursPreview}>
+                {t('rules.importWorkingHoursApply')}
+              </Button>
+              <Button variant="ghost" size="sm" onclick={cancelWorkingHoursPreview}>
+                {t('rules.importWorkingHoursCancel')}
+              </Button>
             </div>
-          {/if}
-          {#if (rule.action as { kind: string })?.kind === 'snoozeminutes'}
-            <div class="rule-row">
-              <input
-                type="number"
-                min="1"
-                placeholder={t('rules.actionSnoozePlaceholder')}
-                aria-label={t('rules.actionSnoozePlaceholder')}
-                value={(rule.action as { value?: number }).value ?? 30}
-                oninput={(e) => {
-                  rule.action = {
-                    kind: 'snoozeminutes',
-                    value: Math.max(
-                      1,
-                      parseInt((e.currentTarget as HTMLInputElement).value, 10) || 30
-                    )
-                  };
-                }}
-              />
-            </div>
-          {/if}
-          {#if (rule.action as { kind: string })?.kind === 'profile'}
-            <div class="rule-row">
-              <input
-                type="text"
-                placeholder={t('rules.actionProfilePlaceholder')}
-                aria-label={t('rules.actionProfilePlaceholder')}
-                value={(rule.action as { id?: string }).id ?? ''}
-                oninput={(e) => {
-                  rule.action = {
-                    kind: 'profile',
-                    id: (e.currentTarget as HTMLInputElement).value
-                  };
-                }}
-              />
-            </div>
-          {/if}
-          {#if (rule.action as { kind: string })?.kind === 'presence'}
-            <div class="rule-row">
-              <input
-                type="text"
-                placeholder={t('rules.actionAvailabilityPlaceholder')}
-                aria-label={t('rules.actionAvailabilityPlaceholder')}
-                value={(rule.action as { availability?: string }).availability ?? ''}
-                oninput={(e) => {
-                  const prev = rule.action as { availability?: string; activity?: string };
-                  rule.action = {
-                    kind: 'presence',
-                    availability: (e.currentTarget as HTMLInputElement).value,
-                    activity: prev.activity ?? ''
-                  };
-                }}
-              />
-              <input
-                type="text"
-                placeholder={t('rules.actionActivityPlaceholder')}
-                aria-label={t('rules.actionActivityPlaceholder')}
-                value={(rule.action as { activity?: string }).activity ?? ''}
-                oninput={(e) => {
-                  const prev = rule.action as { availability?: string; activity?: string };
-                  rule.action = {
-                    kind: 'presence',
-                    availability: prev.availability ?? '',
-                    activity: (e.currentTarget as HTMLInputElement).value
-                  };
-                }}
-              />
-            </div>
-          {/if}
+          </div>
+        </Card>
+      {/if}
+    </section>
+
+    <!-- Track rules -->
+    <section class="rules-block" aria-labelledby="rules-track-heading">
+      <header class="block-header">
+        <div class="block-heading">
+          <h3 id="rules-track-heading">{t('rules.trackRulesLabel')}</h3>
+          <p class="hint">{t('rules.trackRulesOrderHint')}</p>
         </div>
-      {/each}
-      <button
-        type="button"
-        class="btn-secondary"
-        onclick={() => {
-          statusRules.track_rules.push({
-            enabled: false,
-            artist_substring: '',
-            track_substring: '',
-            match_kind: 'substring',
-            album_substring: '',
-            show_substring: '',
-            device_substring: '',
-            playlist_uri: '',
-            min_duration_seconds: 0,
-            negate: false,
-            replacement_status: '',
-            presence_availability: '',
-            presence_activity: '',
-            action: { kind: 'suppress' },
-            days: [],
-            start_minutes: 0,
-            end_minutes: 1440
-          });
-          onchange();
-        }}>{t('rules.addTrackRule')}</button
-      >
+        <div class="block-actions">
+          <Button variant="outline" size="sm" icon="plus" onclick={openNewTrackRule}>
+            {t('rules.addTrackRule')}
+          </Button>
+        </div>
+      </header>
+      {#if statusRules.track_rules.length === 0}
+        <EmptyState small title={t('rules.noTrackRules')} />
+      {:else}
+        <div class="rule-cards">
+          {#each statusRules.track_rules as rule, j}
+            <!-- #746: same ordinal as the Move up/down buttons below. -->
+            <div
+              class="rule-item"
+              role="group"
+              aria-label={`${t('rules.trackRulesLabel')} ${j + 1}`}
+              data-rule-list="track_rules"
+              data-rule-index={j}
+            >
+              <RuleCard
+                title={trackTitle(rule)}
+                description={trackDescription(rule)}
+                enabled={rule.enabled}
+                toggleLabel={t('rules.ruleEnabled')}
+                onToggle={(next) => {
+                  rule.enabled = next;
+                  onchange();
+                }}
+                editable={true}
+                editLabel={t('rules.editRule')}
+                onedit={() => openTrackRuleEditor(j)}
+                deletable={true}
+                deleteLabel={t('rules.removeRule')}
+                ondelete={() => removeTrackRule(j)}
+              >
+                <div class="rule-order">
+                  <IconButton
+                    icon="arrow-up"
+                    label={t('rules.moveRuleUp', { n: j + 1 })}
+                    size="sm"
+                    disabled={j === 0}
+                    onclick={() => moveRule(statusRules.track_rules, j, -1)}
+                  />
+                  <IconButton
+                    icon="arrow-down"
+                    label={t('rules.moveRuleDown', { n: j + 1 })}
+                    size="sm"
+                    disabled={j === statusRules.track_rules.length - 1}
+                    onclick={() => moveRule(statusRules.track_rules, j, 1)}
+                  />
+                </div>
+              </RuleCard>
+            </div>
+          {/each}
+        </div>
+      {/if}
       <!-- Issue #868: dry-run tester for the live track-rule walker. The
            user types a synthetic track / minute / weekday and we invoke
            `explain_rules`, which runs the same matcher the live
            `process_track` path uses. -->
-      <div class="rule-test" role="group" aria-label={t('rules.testTitle')}>
-        <span class="form-label">{t('rules.testTitle')}</span>
-        <p class="hint">{t('rules.testHint')}</p>
-        <div class="rule-row">
-          <input
-            type="text"
-            placeholder={t('rules.testArtistLabel')}
-            aria-label={t('rules.testArtistLabel')}
-            bind:value={ruleTest.artist}
-          />
-          <input
-            type="text"
-            placeholder={t('rules.testTrackLabel')}
-            aria-label={t('rules.testTrackLabel')}
-            bind:value={ruleTest.track}
-          />
+      <Card padding="md" tone="inset">
+        <div class="rule-test" role="group" aria-label={t('rules.testTitle')}>
+          <h4 class="block-label">{t('rules.testTitle')}</h4>
+          <p class="hint">{t('rules.testHint')}</p>
+          <div class="test-grid">
+            <Field label={t('rules.testArtistLabel')} id="rule-test-artist">
+              <input
+                id="rule-test-artist"
+                type="text"
+                placeholder={t('rules.testArtistLabel')}
+                aria-label={t('rules.testArtistLabel')}
+                bind:value={ruleTest.artist}
+              />
+            </Field>
+            <Field label={t('rules.testTrackLabel')} id="rule-test-track">
+              <input
+                id="rule-test-track"
+                type="text"
+                placeholder={t('rules.testTrackLabel')}
+                aria-label={t('rules.testTrackLabel')}
+                bind:value={ruleTest.track}
+              />
+            </Field>
+            <Field label={t('rules.testAlbumLabel')} id="rule-test-album">
+              <input
+                id="rule-test-album"
+                type="text"
+                placeholder={t('rules.testAlbumLabel')}
+                aria-label={t('rules.testAlbumLabel')}
+                bind:value={ruleTest.album}
+              />
+            </Field>
+            <Field label={t('rules.testShowLabel')} id="rule-test-show">
+              <input
+                id="rule-test-show"
+                type="text"
+                placeholder={t('rules.testShowLabel')}
+                aria-label={t('rules.testShowLabel')}
+                bind:value={ruleTest.show}
+              />
+            </Field>
+            <Field label={t('rules.testDeviceLabel')} id="rule-test-device">
+              <input
+                id="rule-test-device"
+                type="text"
+                placeholder={t('rules.testDeviceLabel')}
+                aria-label={t('rules.testDeviceLabel')}
+                bind:value={ruleTest.device}
+              />
+            </Field>
+            <Field label={t('rules.testPlaylistLabel')} id="rule-test-playlist">
+              <input
+                id="rule-test-playlist"
+                type="text"
+                placeholder={t('rules.testPlaylistLabel')}
+                aria-label={t('rules.testPlaylistLabel')}
+                bind:value={ruleTest.playlist_uri}
+              />
+            </Field>
+            <Field label={t('rules.testDurationLabel')} id="rule-test-duration">
+              <input
+                id="rule-test-duration"
+                type="text"
+                placeholder={t('rules.testDurationLabel')}
+                aria-label={t('rules.testDurationLabel')}
+                bind:value={ruleTestDurationInput}
+              />
+            </Field>
+            <Field label={t('rules.testWeekdayLabel')} id="rule-test-weekday">
+              <Select
+                id="rule-test-weekday"
+                ariaLabel={t('rules.testWeekdayLabel')}
+                options={weekdayOptions}
+                value={String(ruleTest.weekday)}
+                onchange={(value) => (ruleTest.weekday = Number(value))}
+              />
+            </Field>
+            <Field label={t('rules.testMinuteLabel')} id="rule-test-minute">
+              <input
+                id="rule-test-minute"
+                type="time"
+                aria-label={t('rules.testMinuteLabel')}
+                bind:value={ruleTestMinuteInput}
+              />
+            </Field>
+          </div>
+          <div class="block-actions">
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={runRuleTest}
+              disabled={ruleTestRunning}
+              loading={ruleTestRunning}
+            >
+              {ruleTestRunning ? t('rules.testRunning') : t('rules.testRun')}
+            </Button>
+          </div>
+          {#if ruleTestError}
+            <p class="hint error" role="status">{ruleTestError}</p>
+          {/if}
+          {#if ruleTestResult}
+            <p class="hint" role="status">
+              {#if ruleTestResult.matched_index !== null && ruleTestResult.matched_index !== undefined}
+                {t('rules.testSummaryRuleMatched', {
+                  index: ruleTestResult.matched_index + 1,
+                  summary: ruleTestResult.summary
+                })}
+              {:else}
+                {t('rules.testSummaryNoMatch')}
+              {/if}
+            </p>
+            <ol class="rule-test-chain">
+              {#each ruleTestResult.reason_chain as step, stepIdx}
+                <li class:matched={step.matched}>
+                  <strong>{`#${stepIdx + 1}`}</strong>
+                  {' — '}
+                  {step.matched ? t('rules.testStepMatched') : t('rules.testStepNotMatched')}
+                  {#if step.reason}
+                    <span class="reason">{t('rules.testStepReason', { reason: step.reason })}</span>
+                  {/if}
+                  {#if step.negated}
+                    <span class="reason">{t('rules.testStepNegated')}</span>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          {/if}
         </div>
-        <div class="rule-row">
-          <input
-            type="text"
-            placeholder={t('rules.testAlbumLabel')}
-            aria-label={t('rules.testAlbumLabel')}
-            bind:value={ruleTest.album}
-          />
-          <input
-            type="text"
-            placeholder={t('rules.testShowLabel')}
-            aria-label={t('rules.testShowLabel')}
-            bind:value={ruleTest.show}
-          />
+      </Card>
+    </section>
+
+    <!-- Manual status texts -->
+    <section class="rules-block" aria-labelledby="rules-manual-heading">
+      <header class="block-header">
+        <div class="block-heading">
+          <h3 id="rules-manual-heading">{t('rules.manualStatusLabel')}</h3>
+          <p class="hint">{t('rules.manualStatusHint')}</p>
         </div>
-        <div class="rule-row">
+      </header>
+      <div class="editor-row-2">
+        <Field label={t('rules.pausedStatusLabel')} id="paused-status-format">
           <input
+            id="paused-status-format"
             type="text"
-            placeholder={t('rules.testDeviceLabel')}
-            aria-label={t('rules.testDeviceLabel')}
-            bind:value={ruleTest.device}
+            bind:value={pausedStatusFormat}
+            maxlength={MAX_RULE_STATUS_CHARS}
+            placeholder={t('rules.pausedStatusPlaceholder')}
+            aria-label={t('rules.pausedStatusPlaceholder')}
           />
+        </Field>
+        <Field label={t('rules.stoppedStatusLabel')} id="stopped-status-format">
           <input
+            id="stopped-status-format"
             type="text"
-            placeholder={t('rules.testPlaylistLabel')}
-            aria-label={t('rules.testPlaylistLabel')}
-            bind:value={ruleTest.playlist_uri}
+            bind:value={stoppedStatusFormat}
+            maxlength={MAX_RULE_STATUS_CHARS}
+            placeholder={t('rules.stoppedStatusPlaceholder')}
+            aria-label={t('rules.stoppedStatusPlaceholder')}
           />
-        </div>
-        <div class="rule-row">
-          <input
-            type="text"
-            placeholder={t('rules.testDurationLabel')}
-            aria-label={t('rules.testDurationLabel')}
-            bind:value={ruleTestDurationInput}
-          />
-          <select aria-label={t('rules.testWeekdayLabel')} bind:value={ruleTest.weekday}>
-            {#each [1, 2, 3, 4, 5, 6, 7] as day}
-              <option value={day}>{t(WEEKDAY_KEYS[day])}</option>
-            {/each}
-          </select>
-          <input
-            type="time"
-            aria-label={t('rules.testMinuteLabel')}
-            bind:value={ruleTestMinuteInput}
-          />
-        </div>
-        <div class="rule-row">
-          <button
-            type="button"
-            class="btn-secondary"
-            onclick={runRuleTest}
-            disabled={ruleTestRunning}
-            >{ruleTestRunning ? t('rules.testRunning') : t('rules.testRun')}</button
-          >
-        </div>
-        {#if ruleTestError}
-          <p class="hint error" role="status">{ruleTestError}</p>
-        {/if}
-        {#if ruleTestResult}
-          <p class="hint" role="status">
-            {#if ruleTestResult.matched_index !== null && ruleTestResult.matched_index !== undefined}
-              {t('rules.testSummaryRuleMatched', {
-                index: ruleTestResult.matched_index + 1,
-                summary: ruleTestResult.summary
-              })}
-            {:else}
-              {t('rules.testSummaryNoMatch')}
-            {/if}
-          </p>
-          <ol class="rule-test-chain">
-            {#each ruleTestResult.reason_chain as step, stepIdx}
-              <li class:matched={step.matched}>
-                <strong>{`#${stepIdx + 1}`}</strong>
-                {' — '}
-                {step.matched ? t('rules.testStepMatched') : t('rules.testStepNotMatched')}
-                {#if step.reason}
-                  <span class="reason">{t('rules.testStepReason', { reason: step.reason })}</span>
-                {/if}
-                {#if step.negated}
-                  <span class="reason">{t('rules.testStepNegated')}</span>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        {/if}
+        </Field>
       </div>
-    </div>
-    <div class="form-group">
-      <span class="form-label">{t('rules.manualStatusLabel')}</span>
-      <p class="hint">{t('rules.manualStatusHint')}</p>
-      <div class="rule-row">
-        <input
-          type="text"
-          bind:value={pausedStatusFormat}
-          maxlength={MAX_RULE_STATUS_CHARS}
-          placeholder={t('rules.pausedStatusPlaceholder')}
-          aria-label={t('rules.pausedStatusPlaceholder')}
-        />
-        <input
-          type="text"
-          bind:value={stoppedStatusFormat}
-          maxlength={MAX_RULE_STATUS_CHARS}
-          placeholder={t('rules.stoppedStatusPlaceholder')}
-          aria-label={t('rules.stoppedStatusPlaceholder')}
-        />
-      </div>
-    </div>
+    </section>
   {/if}
 </SettingsCard>
 
+<Sheet
+  open={editor !== null}
+  title={editorTitle}
+  closeLabel={t('rules.editorClose')}
+  onclose={closeEditor}
+>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={closeEditor}>{t('rules.editorCancel')}</Button>
+    <Button variant="primary" onclick={applyEditor}>{t('rules.editorApply')}</Button>
+  {/snippet}
+  {#if editor !== null && editor.kind === 'quiet'}
+    {@const q = editor.draft}
+    <div class="editor-form" data-no-draft>
+      <Switch
+        id="quiet-enabled"
+        checked={q.enabled}
+        label={t('rules.ruleEnabled')}
+        ariaLabel={t('rules.ruleEnabled')}
+        onchange={(checked) => (q.enabled = checked)}
+      />
+      <div class="editor-row-2">
+        <Field label={t('rules.quietStart')} id="quiet-start">
+          <input
+            id="quiet-start"
+            type="time"
+            aria-label={t('rules.quietStart')}
+            value={minutesToTime(q.start_minutes)}
+            onchange={(e) => {
+              q.start_minutes = timeToMinutes(
+                (e.currentTarget as HTMLInputElement).value,
+                q.start_minutes
+              );
+            }}
+          />
+        </Field>
+        <Field label={t('rules.quietEnd')} id="quiet-end">
+          <!-- S4 (issue #672): the same `00:00`-means-midnight mapping the
+               track-rule window uses, so the picker can never save a
+               silently inert `00:00–00:00` quiet window. -->
+          <input
+            id="quiet-end"
+            type="time"
+            aria-label={t('rules.quietEnd')}
+            value={minutesToTime(q.end_minutes)}
+            onchange={(e) => {
+              q.end_minutes = endMinutesFromTime(
+                (e.currentTarget as HTMLInputElement).value,
+                q.end_minutes
+              );
+            }}
+          />
+        </Field>
+      </div>
+      <div class="field-group">
+        <span class="field-label">{t('rules.quietDays')}</span>
+        <div class="days-row" role="group" aria-label={t('rules.quietDays')}>
+          {#each [1, 2, 3, 4, 5, 6, 7] as day}
+            <label class="day-check">
+              <input
+                type="checkbox"
+                checked={q.days.includes(day)}
+                onchange={(e) => toggleDay(q, day, (e.currentTarget as HTMLInputElement).checked)}
+              />
+              <span>{t(WEEKDAY_KEYS[day])}</span>
+            </label>
+          {/each}
+        </div>
+      </div>
+      <Switch
+        id="quiet-pause-polling"
+        checked={q.pause_polling}
+        label={t('rules.pausePollingLabel')}
+        description={t('rules.pausePollingHint')}
+        onchange={(checked) => (q.pause_polling = checked)}
+      />
+      <Field label={t('rules.replacementLabel')} id="quiet-replacement">
+        <input
+          id="quiet-replacement"
+          type="text"
+          bind:value={q.replacement_status}
+          maxlength={MAX_RULE_STATUS_CHARS}
+          placeholder={t('rules.replacementPlaceholder')}
+          aria-label={t('rules.replacementPlaceholder')}
+        />
+      </Field>
+      {#if q.replacement_status.length >= MAX_RULE_STATUS_CHARS}
+        <p class="clamp-hint" role="status">
+          {t('rules.replacementClampHint', { max: MAX_RULE_STATUS_CHARS })}
+        </p>
+      {/if}
+      <Field label={t('rules.presenceLabel')} hint={t('rules.presenceHint')} id="quiet-presence">
+        <Select
+          id="quiet-presence"
+          ariaLabel={t('rules.presenceLabel')}
+          options={presenceOptions}
+          value={presenceValue(q.presence_availability, q.presence_activity)}
+          onchange={(value) => applyPresenceValue(q, value)}
+        />
+      </Field>
+    </div>
+  {:else if editor !== null && editor.kind === 'track'}
+    {@const r = editor.draft}
+    <div class="editor-form" data-no-draft>
+      <div class="editor-switches">
+        <Switch
+          id="track-enabled"
+          checked={r.enabled}
+          label={t('rules.ruleEnabled')}
+          ariaLabel={t('rules.ruleEnabled')}
+          onchange={(checked) => (r.enabled = checked)}
+        />
+        <Switch
+          id="track-negate"
+          checked={r.negate}
+          label={t('rules.negateLabel')}
+          onchange={(checked) => (r.negate = checked)}
+        />
+      </div>
+      <div class="editor-row-2">
+        <Field label={t('rules.artistPlaceholder')} id="track-artist">
+          <input
+            id="track-artist"
+            type="text"
+            bind:value={r.artist_substring}
+            placeholder={t('rules.artistPlaceholder')}
+            aria-label={t('rules.artistPlaceholder')}
+          />
+        </Field>
+        <Field label={t('rules.trackPlaceholder')} id="track-title">
+          <input
+            id="track-title"
+            type="text"
+            bind:value={r.track_substring}
+            placeholder={t('rules.trackPlaceholder')}
+            aria-label={t('rules.trackPlaceholder')}
+          />
+        </Field>
+      </div>
+      <div class="editor-row-2">
+        <Field label={t('rules.albumSubstringLabel')} id="track-album">
+          <input
+            id="track-album"
+            type="text"
+            placeholder={t('rules.albumSubstringLabel')}
+            aria-label={t('rules.albumSubstringLabel')}
+            bind:value={r.album_substring}
+          />
+        </Field>
+        <Field label={t('rules.showSubstringLabel')} id="track-show">
+          <input
+            id="track-show"
+            type="text"
+            placeholder={t('rules.showSubstringLabel')}
+            aria-label={t('rules.showSubstringLabel')}
+            bind:value={r.show_substring}
+          />
+        </Field>
+      </div>
+      <div class="editor-row-2">
+        <Field label={t('rules.deviceSubstringLabel')} id="track-device">
+          <input
+            id="track-device"
+            type="text"
+            placeholder={t('rules.deviceSubstringLabel')}
+            aria-label={t('rules.deviceSubstringLabel')}
+            bind:value={r.device_substring}
+          />
+        </Field>
+        <Field label={t('rules.playlistUriLabel')} id="track-playlist">
+          <input
+            id="track-playlist"
+            type="text"
+            placeholder={t('rules.playlistUriLabel')}
+            aria-label={t('rules.playlistUriLabel')}
+            bind:value={r.playlist_uri}
+          />
+        </Field>
+      </div>
+      <div class="editor-row-2">
+        <Field label={t('rules.matchKindLabel')} id="track-match-kind">
+          <Select
+            id="track-match-kind"
+            ariaLabel={t('rules.matchKindLabel')}
+            options={matchKindOptions}
+            value={r.match_kind ?? 'substring'}
+            onchange={(value) => {
+              r.match_kind = value as 'substring' | 'exact' | 'glob';
+            }}
+          />
+        </Field>
+        <Field label={t('rules.minDurationLabel')} id="track-min-duration">
+          <input
+            id="track-min-duration"
+            type="number"
+            min="0"
+            placeholder={t('rules.minDurationLabel')}
+            aria-label={t('rules.minDurationLabel')}
+            value={r.min_duration_seconds ?? 0}
+            onchange={(e) => {
+              r.min_duration_seconds = Math.max(
+                0,
+                parseInt((e.currentTarget as HTMLInputElement).value, 10) || 0
+              );
+            }}
+          />
+        </Field>
+      </div>
+      <Field label={t('rules.replacementLabel')} id="track-replacement">
+        <input
+          id="track-replacement"
+          type="text"
+          bind:value={r.replacement_status}
+          maxlength={MAX_RULE_STATUS_CHARS}
+          placeholder={t('rules.replacementPlaceholder')}
+          aria-label={t('rules.replacementPlaceholder')}
+        />
+      </Field>
+      {#if r.replacement_status.length >= MAX_RULE_STATUS_CHARS}
+        <p class="clamp-hint" role="status">
+          {t('rules.replacementClampHint', { max: MAX_RULE_STATUS_CHARS })}
+        </p>
+      {/if}
+      <Field label={t('rules.presenceLabel')} hint={t('rules.presenceHint')} id="track-presence">
+        <Select
+          id="track-presence"
+          ariaLabel={t('rules.presenceLabel')}
+          options={presenceOptions}
+          value={presenceValue(r.presence_availability, r.presence_activity)}
+          onchange={(value) => applyPresenceValue(r, value)}
+        />
+      </Field>
+      <!-- S4 (issue #672): the rule's own window. -->
+      <div class="editor-row-2">
+        <Field label={t('rules.ruleStart')} id="track-start">
+          <input
+            id="track-start"
+            type="time"
+            aria-label={t('rules.ruleStart')}
+            value={minutesToTime(r.start_minutes)}
+            onchange={(e) => {
+              r.start_minutes = timeToMinutes(
+                (e.currentTarget as HTMLInputElement).value,
+                r.start_minutes
+              );
+            }}
+          />
+        </Field>
+        <Field label={t('rules.ruleEnd')} id="track-end">
+          <input
+            id="track-end"
+            type="time"
+            aria-label={t('rules.ruleEnd')}
+            value={minutesToTime(r.end_minutes)}
+            onchange={(e) => {
+              r.end_minutes = endMinutesFromTime(
+                (e.currentTarget as HTMLInputElement).value,
+                r.end_minutes
+              );
+            }}
+          />
+        </Field>
+      </div>
+      <div class="field-group">
+        <span class="field-label">{t('rules.ruleDays')}</span>
+        <div class="days-row" role="group" aria-label={t('rules.ruleDays')}>
+          {#each [1, 2, 3, 4, 5, 6, 7] as day}
+            <label class="day-check">
+              <input
+                type="checkbox"
+                checked={r.days.includes(day)}
+                onchange={(e) => toggleDay(r, day, (e.currentTarget as HTMLInputElement).checked)}
+              />
+              <span>{t(WEEKDAY_KEYS[day])}</span>
+            </label>
+          {/each}
+        </div>
+      </div>
+      <!-- Issue #868: action surface. -->
+      <Field label={t('rules.actionLabel')} id="track-action">
+        <Select
+          id="track-action"
+          ariaLabel={t('rules.actionLabel')}
+          options={actionKindOptions}
+          value={actionKind(r)}
+          onchange={(value) => {
+            r.action = actionForKind(value);
+          }}
+        />
+      </Field>
+      {#if actionKind(r) === 'replace'}
+        <Field label={t('rules.actionReplace')} id="track-action-replace">
+          <input
+            id="track-action-replace"
+            type="text"
+            placeholder={t('rules.actionReplaceStatusPlaceholder')}
+            aria-label={t('rules.actionReplaceStatusPlaceholder')}
+            value={(r.action as { status?: string }).status ?? ''}
+            oninput={(e) => {
+              r.action = {
+                kind: 'replace',
+                status: (e.currentTarget as HTMLInputElement).value
+              };
+            }}
+          />
+        </Field>
+      {/if}
+      {#if actionKind(r) === 'snoozeminutes'}
+        <Field label={t('rules.actionSnoozeMinutes')} id="track-action-snooze">
+          <input
+            id="track-action-snooze"
+            type="number"
+            min="1"
+            placeholder={t('rules.actionSnoozePlaceholder')}
+            aria-label={t('rules.actionSnoozePlaceholder')}
+            value={(r.action as { value?: number }).value ?? 30}
+            oninput={(e) => {
+              r.action = {
+                kind: 'snoozeminutes',
+                value: Math.max(
+                  1,
+                  parseInt((e.currentTarget as HTMLInputElement).value, 10) || 30
+                )
+              };
+            }}
+          />
+        </Field>
+      {/if}
+      {#if actionKind(r) === 'profile'}
+        <Field label={t('rules.actionProfile')} id="track-action-profile">
+          <input
+            id="track-action-profile"
+            type="text"
+            placeholder={t('rules.actionProfilePlaceholder')}
+            aria-label={t('rules.actionProfilePlaceholder')}
+            value={(r.action as { id?: string }).id ?? ''}
+            oninput={(e) => {
+              r.action = {
+                kind: 'profile',
+                id: (e.currentTarget as HTMLInputElement).value
+              };
+            }}
+          />
+        </Field>
+      {/if}
+      {#if actionKind(r) === 'presence'}
+        <div class="editor-row-2">
+          <Field label={t('rules.actionAvailabilityPlaceholder')} id="track-action-availability">
+            <input
+              id="track-action-availability"
+              type="text"
+              placeholder={t('rules.actionAvailabilityPlaceholder')}
+              aria-label={t('rules.actionAvailabilityPlaceholder')}
+              value={(r.action as { availability?: string }).availability ?? ''}
+              oninput={(e) => {
+                const prev = r.action as { availability?: string; activity?: string };
+                r.action = {
+                  kind: 'presence',
+                  availability: (e.currentTarget as HTMLInputElement).value,
+                  activity: prev.activity ?? ''
+                };
+              }}
+            />
+          </Field>
+          <Field label={t('rules.actionActivityPlaceholder')} id="track-action-activity">
+            <input
+              id="track-action-activity"
+              type="text"
+              placeholder={t('rules.actionActivityPlaceholder')}
+              aria-label={t('rules.actionActivityPlaceholder')}
+              value={(r.action as { activity?: string }).activity ?? ''}
+              oninput={(e) => {
+                const prev = r.action as { availability?: string; activity?: string };
+                r.action = {
+                  kind: 'presence',
+                  availability: prev.availability ?? '',
+                  activity: (e.currentTarget as HTMLInputElement).value
+                };
+              }}
+            />
+          </Field>
+        </div>
+      {/if}
+    </div>
+  {/if}
+</Sheet>
+
 <style>
-  .form-group {
+  .rules-block {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-2);
+    gap: var(--sp-3);
+    min-width: 0;
   }
-  .form-group .form-label {
-    font-size: var(--fs-sm);
+  .block-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    flex-wrap: wrap;
+  }
+  .block-heading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+  .block-heading h3 {
+    margin: 0;
+    font-size: var(--fs-md);
     font-weight: 600;
     color: var(--fg);
   }
-  /* Issue #432: status-rule rows reuse the card's form rhythm — a
-  wrapping flex row for quiet-hours entries, column variant for the
-  four-field track rules. */
-  .rule-row {
+  .block-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--sp-2);
+    flex-shrink: 0;
   }
-  .rule-row input[type='text'],
-  .rule-row input[type='time'] {
-    flex: 1 1 120px;
+  .rule-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
     min-width: 0;
   }
-  .rule-col {
-    flex-direction: column;
-    align-items: stretch;
+  .rule-item {
+    min-width: 0;
   }
-  .rule-check {
+  .rule-order {
     display: flex;
     align-items: center;
+    gap: var(--sp-1);
+  }
+  .import-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--sp-2);
+  }
+  .import-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .preview-list {
+    margin: 0;
+    padding-left: var(--sp-5);
+  }
+  .block-label {
+    margin: 0;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .hint.error {
+    color: var(--danger);
+  }
+  .rule-test {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+  .test-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: var(--sp-3);
+  }
+  .rule-test-chain {
+    margin: 0;
+    padding-left: var(--sp-5);
+    font-size: var(--fs-sm);
+    color: var(--fg-muted);
+  }
+  .rule-test-chain .matched {
+    color: var(--success);
+  }
+  .rule-test-chain .reason {
+    color: var(--fg-subtle);
+  }
+  .editor-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+  .editor-row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-3);
+  }
+  .editor-switches {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+  .field-label {
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+  .days-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+  .day-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
     font-size: var(--fs-sm);
     color: var(--fg);
   }
-  /* #750 slice 2: `.clamp-hint` lives in app.css now — this copy deleted. */
+  @media (max-width: 480px) {
+    .editor-row-2 {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>
