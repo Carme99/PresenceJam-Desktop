@@ -95,13 +95,15 @@ increase backoff while polling continues (#568, finding PollCore#0):
   The three implementations behind `playback.source` are
   `sources::spotify::SpotifySource` (wraps `get_currently_playing` and owns the
   `If-None-Match` ETag cache), `sources::smc::SmcSource` (Windows
-  `GlobalSystemMediaTransportControlsSessionManager`, most-recently-updated
-  `Playing` session) and `sources::mpris::MprisSource` (Linux `zbus`, walks
-  `org.mpris.MediaPlayer2.*`, prefers the previous winner). A kind change
-  rebuilds the source on the next poll, dropping the ETag cache and the
-  system-source singletons with the old source. On Windows and Linux the system
-  source runs even without Spotify connected; on macOS there is no OS source and
-  the onboarding wizard explains the Spotify-only fallback.
+  `GlobalSystemMediaTransportControlsSessionManager`) and
+  `sources::mpris::MprisSource` (Linux `zbus`, walks
+  `org.mpris.MediaPlayer2.*`). Both OS sources enumerate **every** session and
+  hand the list to the shared policy in `sources::selection` (V6-15 — see
+  [Media-session selection and the MPRIS event relay](#media-session-selection-and-the-mpris-event-relay-v6-15)).
+  A kind change rebuilds the source on the next poll, dropping the ETag cache
+  and the system-source singletons with the old source. On Windows and Linux the
+  system source runs even without Spotify connected; on macOS there is no OS
+  source and the onboarding wizard explains the Spotify-only fallback.
   Spotify only after the OS source has no track or fails.
 - All non-auth source variants — including `SourceError::Unauthenticated`,
   `SourceError::Transient`, and `SourceError::Other` — feed a **separate**
@@ -441,3 +443,79 @@ Both commands are main-window-guarded and offload their blocking probes via
 `spawn_blocking`. Source probe seams (`probe_with_source`, `AutoSource` with
 injected sources) let the unit tests cover every state deterministically
 without real D-Bus, SMTC or network IO.
+
+`get_source_health` also reports the V6-15 session facts
+(`system.player_count`, `system.selected`). They are populated only when the
+probe actually enumerated a platform — a `Ready`/`NoSession` answer — and are
+`null` for `Unsupported`/`Error`, so "0 players" can never be shown for "did
+not look". Never a title, never metadata.
+
+### Media-session selection and the MPRIS event relay (V6-15)
+
+**One policy, two platforms.** `sources::selection` is pure, has no I/O, and is
+compiled on every target (the Linux CI boxes cannot build the Windows source, so
+the decision cannot live only in `smc.rs`). `select_session(candidates, previous)`
+applies, in order:
+
+1. **Playback rank** — `Playing` (3) beats `Paused` (2). `Stopped` (1) and
+   unreadable/`Unknown` (0) can never answer: a stopped session has no current
+   item and an unreadable status cannot be trusted. Their ranks still exist so
+   the ordering is total.
+2. **Recency of the last relevant activity** — a known timestamp beats an
+   unknown one, then the larger value wins. Linux takes the MPRIS signal relay's
+   timestamp for the player (resolved through `GetNameOwner`, since the relay
+   sees the bus's unique name) and falls back to this source's own "last poll
+   that saw the player `Playing`" clock when no signal exists. Windows uses the
+   session's `LastUpdatedTime`.
+3. **Stickiness** — the session that answered the previous poll keeps the slot
+   on a full tie, so a paused Spotify does not hand over to a paused browser tab
+   that registered a moment later.
+4. **Stable key order** — otherwise the lexicographically smallest key (MPRIS
+   bus name, SMTC app id) wins. This is what makes two identical polls identical
+   when `ListNames`/`GetSessions` order changes.
+
+A paused-only desktop is now a real answer (`Some(paused)`), which the existing
+paused branch handles; before V6-15 it was `Ok(None)` and `Auto` fell through to
+Spotify while a local player was the truthful answer.
+
+**MPRIS signal relay (`sources/mpris_events.rs`).** One detached thread
+subscribes to the signals players emit on `/org/mpris/MediaPlayer2`
+(`PropertiesChanged` and `Seeked` — anything else on that path is ignored) and
+records, per sender, when it last spoke. It is deliberately *not* a second poll
+loop:
+
+- **It does not wake the poll loop.** The driver waits on its own stop channel
+  (`polling/loop.rs`, four `stop_rx.recv_timeout` sites pinned by that module's
+  structural test), and V6-15 does not restructure it. There is no wake channel
+  to piggyback on and a send on the stop channel means "stop", so the relay
+  feeds the existing polling path (the source's next poll) rather than changing
+  the cadence. The interval, the track-end clock and the smart sleep are
+  untouched.
+- **It degrades quietly.** No session bus (headless host, sandbox without
+  `DBUS_SESSION_BUS_ADDRESS`, daemon not started yet): 6 attempts with bounded
+  exponential backoff (250 ms → 4 s, ≈7.7 s in total), then it stops for the
+  process lifetime and `status().is_live()` is false. Bus death mid-stream ends
+  the iterator and retries under the same schedule. Nothing panics, nothing
+  busy-loops, and the source keeps polling with its own observation clock.
+- **Its storage is bounded** to 64 senders; past that the map restarts, because
+  a fresh map is always correct and merely less informative.
+
+**Windows SMTC: the cadence stands.** `windows` 0.62 does expose
+`SessionsChanged` / `MediaPropertiesChanged` / `PlaybackInfoChanged`, but the
+manager is a process-wide singleton while the `PlaybackSource` is rebuilt on a
+`playback.source` change, so a handler would be attached to a dropped object and
+would need an `IInspectable`/`TypedEventHandler` kept alive per rebuild. With no
+wake channel to feed, a callback could only set a flag the next poll reads
+anyway. An AppHandle-level subscription that signals the loop is a documented
+follow-up, not something faked here.
+
+**What the UI shows.** The Now page's source chip is derived from
+`get_source_health` alone (`src/lib/utils/sourceChip.ts`, unit-tested, then
+browser-tested at 600/760/1200): the concrete source (`Spotify` /
+`This computer · Windows media session` / `This computer · MPRIS`), the health
+state (checking / unknown / ready / no session / not available / not configured
+/ unavailable), and the backend detail plus session count in the tooltip and
+`aria-label`. In `auto` mode a ready OS session is shown as the answering
+source; a `NoSession` probe falls through to Spotify's *local* state, which is
+why the chip can say "not configured" but never "offline" — no network call is
+made to produce it.

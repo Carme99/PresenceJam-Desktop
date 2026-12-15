@@ -94,4 +94,13 @@ export interface LogPayload {
 export type { PresenceProfile } from './types-generated/PresenceProfile';
 export type { PresenceHistoryEntry } from './types-generated/PresenceHistoryEntry';
 export type { TrackFingerprint } from './types-generated/TrackFingerprint';
+/**
+ * V6-15: the read-only source-health report behind the Now page's source
+ * chip. Generated from `src-tauri/src/commands/sources.rs`; the chip only
+ * reads `state`, `source_id`, the two session facts and the configured
+ * source, never token or secret values (there are none on the wire).
+ */
+export type { SourceHealthReport } from './types-generated/SourceHealthReport';
+export type { SourceProbeHealth } from './types-generated/SourceProbeHealth';
+export type { SourceHealthState } from './types-generated/SourceHealthState';
 

@@ -30,6 +30,10 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "linux")]
 pub mod mpris;
+/// Pure, platform-independent session-selection policy shared by the OS
+/// media-session sources (V6-15). Always compiled so it is tested on every
+/// host, including the Linux CI boxes that cannot build the Windows source.
+pub mod selection;
 #[cfg(target_os = "windows")]
 pub mod smc;
 pub mod spotify;
@@ -153,6 +157,22 @@ impl fmt::Display for SourceError {
 
 impl std::error::Error for SourceError {}
 
+/// Additive, optional session facts a source can report for the read-only
+/// health probe (V6-15). Deliberately small: how many sessions the platform
+/// enumerated, and which one answered — never metadata, never a title.
+///
+/// The trait method that returns this has a default of `None`, so every
+/// existing source (and every test fake) keeps compiling untouched.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProbeDetails {
+    /// Sessions the platform reported on the last poll (`org.mpris.MediaPlayer2.*`
+    /// names on Linux, SMTC sessions on Windows).
+    pub player_count: Option<u32>,
+    /// Stable key of the session that answered the last poll — the MPRIS
+    /// well-known bus name or the SMTC app id. `None` when nothing answered.
+    pub selected: Option<String>,
+}
+
 /// A source of "what is playing" data.
 ///
 /// Implementations are stateless across polls except for whatever
@@ -201,6 +221,14 @@ pub trait PlaybackSource: Send + Sync + std::any::Any {
     /// token into a `SpotifySource`. Default returns `None`; the
     /// Spotify impl downcasts `self`.
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+
+    /// Enumerated-session facts from the most recent poll, for the read-only
+    /// source-health probe (V6-15). Default `None`: a source that has nothing
+    /// useful to say about sessions simply omits it, and the health report
+    /// stays truthful rather than inventing a count.
+    fn last_probe_details(&self) -> Option<ProbeDetails> {
+        None
+    }
 }
 
 /// `NowPlaying → TrackInfo` is the only conversion the poll loop needs:
@@ -341,10 +369,29 @@ pub enum SystemProbeState {
 }
 
 /// Outcome of probing one source without mutating app/poll state.
+///
+/// V6-15 adds the two optional session facts so the health report (and the
+/// Now page's source chip) can say *how many* sessions the platform had and
+/// *which one* answered, instead of only "ready / no session".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemProbeOutcome {
     pub state: SystemProbeState,
     pub detail: Option<String>,
+    pub player_count: Option<u32>,
+    pub selected: Option<String>,
+}
+
+impl SystemProbeOutcome {
+    /// A state-and-detail outcome with no session facts. Used by the
+    /// unsupported and spawn-failure paths, where no enumeration happened.
+    pub fn state_only(state: SystemProbeState, detail: Option<String>) -> Self {
+        Self {
+            state,
+            detail,
+            player_count: None,
+            selected: None,
+        }
+    }
 }
 
 /// Timeout for the live OS media-session probe. The poll itself runs on
@@ -413,28 +460,28 @@ where
 {
     use std::sync::atomic::Ordering;
     if SYSTEM_PROBE_IN_FLIGHT.swap(true, Ordering::SeqCst) {
-        return SystemProbeOutcome {
-            state: SystemProbeState::Error,
-            detail: Some("a system source probe is already in progress".to_string()),
-        };
+        return SystemProbeOutcome::state_only(
+            SystemProbeState::Error,
+            Some("a system source probe is already in progress".to_string()),
+        );
     }
     let built = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(build)) {
         Ok(built) => built,
         Err(_) => {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
-            return SystemProbeOutcome {
-                state: SystemProbeState::Error,
-                detail: Some("source probe builder panicked".to_string()),
-            };
+            return SystemProbeOutcome::state_only(
+                SystemProbeState::Error,
+                Some("source probe builder panicked".to_string()),
+            );
         }
     };
     match built {
         None => {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
-            SystemProbeOutcome {
-                state: SystemProbeState::Unsupported,
-                detail: Some("OS media-session source is not available on this platform".into()),
-            }
+            SystemProbeOutcome::state_only(
+                SystemProbeState::Unsupported,
+                Some("OS media-session source is not available on this platform".into()),
+            )
         }
         Some(source) => probe_with_source_inner(source, timeout, move || {
             SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
@@ -451,10 +498,10 @@ pub(crate) fn probe_optional_system_source(
     timeout: std::time::Duration,
 ) -> SystemProbeOutcome {
     match source {
-        None => SystemProbeOutcome {
-            state: SystemProbeState::Unsupported,
-            detail: Some("OS media-session source is not available on this platform".into()),
-        },
+        None => SystemProbeOutcome::state_only(
+            SystemProbeState::Unsupported,
+            Some("OS media-session source is not available on this platform".into()),
+        ),
         Some(source) => probe_with_source(source, timeout),
     }
 }
@@ -504,37 +551,55 @@ where
                     Ok(Ok(Some(_))) => SystemProbeOutcome {
                         state: SystemProbeState::Ready,
                         detail: None,
+                        ..SystemProbeOutcome::state_only(SystemProbeState::Ready, None)
                     },
                     Ok(Ok(None)) => SystemProbeOutcome {
                         state: SystemProbeState::NoSession,
                         detail: Some("no active media session".to_string()),
+                        ..SystemProbeOutcome::state_only(SystemProbeState::NoSession, None)
                     },
-                    Ok(Err(err)) => SystemProbeOutcome {
-                        state: SystemProbeState::Error,
-                        detail: Some(safe_probe_detail(&err.to_string())),
-                    },
-                    Err(_) => SystemProbeOutcome {
-                        state: SystemProbeState::Error,
-                        detail: Some("source probe panicked".to_string()),
-                    },
+                    Ok(Err(err)) => SystemProbeOutcome::state_only(
+                        SystemProbeState::Error,
+                        Some(safe_probe_detail(&err.to_string())),
+                    ),
+                    Err(_) => SystemProbeOutcome::state_only(
+                        SystemProbeState::Error,
+                        Some("source probe panicked".to_string()),
+                    ),
                 };
+            // V6-15: the session facts are only meaningful when the poll
+            // actually ran, so they are merged after the state is decided —
+            // and only for the two "the source answered" states.
+            let outcome = match outcome.state {
+                SystemProbeState::Ready | SystemProbeState::NoSession => {
+                    match source.last_probe_details() {
+                        Some(details) => SystemProbeOutcome {
+                            player_count: details.player_count,
+                            selected: details.selected,
+                            ..outcome
+                        },
+                        None => outcome,
+                    }
+                }
+                SystemProbeState::Unsupported | SystemProbeState::Error => outcome,
+            };
             let _ = tx.send(outcome);
         });
     if spawned.is_err() {
-        return SystemProbeOutcome {
-            state: SystemProbeState::Error,
-            detail: Some("could not start source probe thread".to_string()),
-        };
+        return SystemProbeOutcome::state_only(
+            SystemProbeState::Error,
+            Some("could not start source probe thread".to_string()),
+        );
     }
     match rx.recv_timeout(timeout) {
         Ok(outcome) => outcome,
-        Err(_) => SystemProbeOutcome {
-            state: SystemProbeState::Error,
-            detail: Some(format!(
+        Err(_) => SystemProbeOutcome::state_only(
+            SystemProbeState::Error,
+            Some(format!(
                 "source probe timed out after {} ms",
                 timeout.as_millis()
             )),
-        },
+        ),
     }
 }
 

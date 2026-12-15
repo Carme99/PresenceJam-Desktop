@@ -29,6 +29,7 @@
     Sheet,
     StatusPreview
   } from '#lib/ui';
+  import SourceChip from './SourceChip.svelte';
   // #888: the mount-time config read + status snapshot live in a store, so a
   // remount inside the TTL hydrates from memory instead of paying a keychain
   // probe and a lock-taking status snapshot again. The connection strip reads
@@ -1096,6 +1097,10 @@
       <h1 data-view-heading tabindex="-1">{t('shell.now')}</h1>
       <p class="now__subtitle">{t('now.subtitle')}</p>
     </div>
+    <!-- V6-15: which concrete source is answering right now, and its health.
+         Non-interactive, so it adds no tab stop and no layout weight: at the
+         narrow layout it wraps under the heading instead of widening the row. -->
+    <SourceChip />
   </header>
 
   {#if displayWarning}
@@ -1613,9 +1618,12 @@
   }
   .now__header {
     display: flex;
+    /* V6-15: the source chip sits opposite the heading and drops below it at
+       the narrow layout instead of forcing a horizontal scroll. */
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
-    gap: var(--sp-3);
+    gap: var(--sp-2) var(--sp-3);
     min-width: 0;
   }
   .now__heading {

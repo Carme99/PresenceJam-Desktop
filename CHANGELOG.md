@@ -13,6 +13,25 @@ renamed to the released version and a fresh empty one is opened on top (see
 
 ### Added
 
+- **System media source hardening + the Now page's source chip (V6-15).**
+  Both OS media-session sources now enumerate **every** session and pick the
+  answer through one pure, cross-platform policy
+  (`src-tauri/src/sources/selection.rs`): `Playing` beats `Paused`, then the
+  most recent relevant activity wins, then the session that answered the
+  previous poll, then the lexicographically smallest bus name/app id — a total
+  order, so two identical polls can no longer disagree because the D-Bus/WinRT
+  enumeration order changed. A paused-only desktop is now a real answer instead
+  of "nothing playing". Linux adds a bounded MPRIS signal relay
+  (`sources/mpris_events.rs`) that subscribes to `PropertiesChanged` / `Seeked`
+  on `/org/mpris/MediaPlayer2` and feeds per-player recency into that policy;
+  it degrades quietly (no bus, bus death, bounded retries, capped sender map)
+  and never touches the poll loop's cadence. `get_source_health` gains two
+  additive fields — `system.player_count` and `system.selected` — populated
+  only when the probe actually enumerated, so the UI can never show "0
+  players" for "did not look". The Now page shows a truthful source chip
+  (Spotify / This computer · Windows media session / This computer · MPRIS)
+  with the health state, backend detail and session count in its tooltip and
+  `aria-label`, in all eight locales.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured

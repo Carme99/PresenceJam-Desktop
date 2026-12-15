@@ -15,18 +15,43 @@
 //!   `IAsyncOperation`-based. The `windows` crate's `.join()` blocks the
 //!   current thread on the operation, so the polling thread can drive
 //!   the read synchronously without an async runtime.
-//! - The active session is whichever session has the most recent
-//!   `LastUpdatedTime`. SMTC does not surface a single "currently
-//!   playing" session — the spec exposes every registered session and
-//!   lets the caller pick — and "most recently updated" is the closest
-//!   semantic match for "what is playing right now". A paused session
-//!   still updates its timeline, so a paused Spotify-desktop can out-
-//!   rank an actively-playing YouTube in a background tab; we filter on
-//!   `PlaybackStatus == Playing` to keep the actively-playing session.
+//! - V6-15: the source enumerates **every** session with
+//!   `GetSessions()` and hands the list to the shared, cross-platform
+//!   [`super::selection`] policy — the same rule Linux uses. `Playing` beats
+//!   `Paused`; then the session whose `LastUpdatedTime` is newest wins; then
+//!   the session that answered the previous poll; then the lexicographically
+//!   smallest app id. `Stopped`/unreadable sessions never answer. Before
+//!   V6-15 the pick was "first `Playing` session in enumeration order", and a
+//!   paused-only desktop produced "no track" even though a paused session has
+//!   a current item.
+//! - The previous winner is stored on the source instance, and the poll loop
+//!   rebuilds the source when `playback.source` changes — which is exactly when
+//!   a fresh stickiness state is wanted.
 //! - Errors are converted into [`SourceError::Transient`] (WinRT
 //!   transport glitches) or [`SourceError::Other`] (parse failures); an
 //!   `Unauthenticated` variant is not used — SMTC does not require the
 //!   user to sign into PresenceJam.
+//!
+//! ## Why the poll cadence stands (no SMTC event listener)
+//!
+//! The `windows` 0.62 crate does expose `SessionsChanged`,
+//! `MediaPropertiesChanged` and `PlaybackInfoChanged` as `TypedEventHandler`
+//! registrations, but wiring them here would be wrong for this architecture:
+//!
+//! - the session manager is a process-wide singleton while the
+//!   `PlaybackSource` object is rebuilt per config change, so a handler would
+//!   be attached to a source that is dropped with the old config;
+//! - WinRT event callbacks arrive on the thread that registered them and need
+//!   an `IInspectable`/`TypedEventHandler` that must outlive the registration —
+//!   keeping it alive from a `Box<dyn PlaybackSource>` would leak per rebuild;
+//! - there is no wake channel in the poll loop to feed (see the note in
+//!   `src-tauri/src/sources/mpris_events.rs`), so the callback could only set
+//!   a flag the next poll reads anyway.
+//!
+//! A handler is therefore a *documented follow-up* (AppHandle-level
+//! subscription that signals the loop), not something faked here. The existing
+//! cadence — interval polling plus the track-end window derived from the
+//! reported duration — is unchanged and is what actually drives updates.
 //!
 //! This module compiles only on Windows; the cfg gate at the file root
 //! keeps non-Windows builds free of the `windows` crate dependency.
@@ -40,7 +65,8 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 
-use super::{NowPlaying, PlaybackSource, PlaybackSourceId, SourceCaps, SourceError};
+use super::selection::{self, SessionCandidate, SessionPlayback};
+use super::{NowPlaying, PlaybackSource, PlaybackSourceId, ProbeDetails, SourceCaps, SourceError};
 
 /// Cached singleton session manager. The first successful `RequestAsync`
 /// is reused on every subsequent poll — WinRT's `RequestAsync` is the
@@ -56,11 +82,20 @@ fn manager_slot(
 }
 
 /// `SmcSource` — the SMTC-backed playback source.
-pub struct SmcSource {}
+pub struct SmcSource {
+    /// App id of the session that answered the previous poll (the policy's
+    /// step-3 stickiness tie-break).
+    last_selected: Option<String>,
+    /// Session facts from the last poll, for the read-only health probe.
+    probe: Option<ProbeDetails>,
+}
 
 impl SmcSource {
     pub fn new() -> Self {
-        Self {}
+        Self {
+            last_selected: None,
+            probe: None,
+        }
     }
 }
 
@@ -76,11 +111,46 @@ impl PlaybackSource for SmcSource {
         let sessions = manager
             .GetSessions()
             .map_err(|e| SourceError::Other(format!("SMTC GetSessions failed: {e}")))?;
-        let active = pick_active_session(&sessions);
-        let Some(session) = active else {
-            log::debug!("[SOURCES] SmcSource: no active SMTC session");
+        let enumerated = enumerate_sessions(&sessions);
+        let count = enumerated.len();
+        if count == 0 {
+            log::debug!("[SOURCES] SmcSource: no SMTC sessions registered");
+            self.probe = Some(ProbeDetails {
+                player_count: Some(0),
+                selected: None,
+            });
+            return Ok(None);
+        }
+
+        let candidates: Vec<SessionCandidate> = enumerated
+            .iter()
+            .map(|live| live.candidate.clone())
+            .collect();
+        let Some(idx) = selection::select_session(&candidates, self.last_selected.as_deref())
+        else {
+            log::debug!(
+                "[SOURCES] SmcSource: {count} sessions registered, none can answer \
+                 (stopped or unreadable)"
+            );
+            self.probe = Some(ProbeDetails {
+                player_count: Some(count as u32),
+                selected: None,
+            });
             return Ok(None);
         };
+
+        let chosen = &enumerated[idx];
+        self.last_selected = Some(chosen.candidate.key.clone());
+        self.probe = Some(ProbeDetails {
+            player_count: Some(count as u32),
+            selected: Some(chosen.candidate.key.clone()),
+        });
+        log::debug!(
+            "[SOURCES] SmcSource: selected {} of {count} session(s) ({:?})",
+            chosen.candidate.key,
+            chosen.candidate.playback
+        );
+        let session = &chosen.session;
 
         let media_op = session.TryGetMediaPropertiesAsync().map_err(|e| {
             SourceError::Other(format!("SMTC TryGetMediaPropertiesAsync failed: {e}"))
@@ -94,7 +164,7 @@ impl PlaybackSource for SmcSource {
             .map_err(|e| SourceError::Other(format!("SMTC GetPlaybackInfo failed: {e}")))?;
 
         Ok(Some(media_properties_to_now_playing(
-            &props, &playback, &session,
+            &props, &playback, session,
         )))
     }
 
@@ -113,6 +183,12 @@ impl PlaybackSource for SmcSource {
 
     fn id(&self) -> PlaybackSourceId {
         PlaybackSourceId::Smtc
+    }
+
+    /// Session count + chosen app id from the last poll, for the read-only
+    /// health probe (V6-15). No metadata, no title.
+    fn last_probe_details(&self) -> Option<ProbeDetails> {
+        self.probe.clone()
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -141,47 +217,75 @@ fn acquire_manager() -> Result<GlobalSystemMediaTransportControlsSessionManager,
     Ok(manager)
 }
 
-/// Pick the active session — the most-recently-updated one whose
-/// playback status is `Playing`. A paused session still ticks
-/// `LastUpdatedTime`, so without the playback-status filter a paused
-/// Spotify-desktop could out-rank a live YouTube tab.
-fn pick_active_session(
+/// One enumerated SMTC session, paired with the policy's view of it.
+struct LiveSession {
+    session: GlobalSystemMediaTransportControlsSession,
+    candidate: SessionCandidate,
+}
+
+/// Map a WinRT playback status onto the shared policy's vocabulary. `Playing`
+/// and `Paused` are the only answerable states; `Closed`/`Opened`/`Changing`
+/// (no current item, or mid-transition) and an unreadable status are treated as
+/// non-answerable. `Unknown` is reserved for "the status could not be read", so
+/// a genuinely stopped session still outranks an unreadable one.
+fn playback_from_smtc(
+    status: Option<GlobalSystemMediaTransportControlsSessionPlaybackStatus>,
+) -> SessionPlayback {
+    match status {
+        Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) => {
+            SessionPlayback::Playing
+        }
+        Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused) => {
+            SessionPlayback::Paused
+        }
+        Some(_) => SessionPlayback::Stopped,
+        None => SessionPlayback::Unknown,
+    }
+}
+
+/// Enumerate every registered session into policy candidates.
+///
+/// The stable key is the session's `SourceAppUserModelId` (the app's identity,
+/// e.g. `Spotify.exe`); a session that cannot report one falls back to its
+/// enumeration index so the key is still stable within a poll. A session whose
+/// playback info or timeline cannot be read still becomes a candidate — with
+/// `Unknown` status or no recency — so one broken app cannot hide the others.
+fn enumerate_sessions(
     sessions: &windows_collections::IVectorView<GlobalSystemMediaTransportControlsSession>,
-) -> Option<GlobalSystemMediaTransportControlsSession> {
+) -> Vec<LiveSession> {
     let count = sessions.Size().ok().map(|s| s as usize).unwrap_or_default();
-    let mut best: Option<(i64, GlobalSystemMediaTransportControlsSession)> = None;
+    let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let Ok(session) = sessions.GetAt(i as u32) else {
             continue;
         };
-        // Read playback status; ignore the session if it cannot answer.
-        let Ok(playback) = session.GetPlaybackInfo() else {
-            continue;
-        };
-        let status = playback
-            .PlaybackStatus()
+        let status = session
+            .GetPlaybackInfo()
             .ok()
-            .unwrap_or(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Stopped);
-        if status != GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
-            continue;
-        }
-        // `LastUpdatedTime` lives on the timeline object in 0.62 (it was
-        // a session method in 0.61). The returned `DateTime` is a plain
-        // struct in 0.62 whose `UniversalTime` field is the i64 ticks —
-        // no method call. A session whose timeline cannot be read still
-        // degrades gracefully to a zero timestamp.
-        let ts = session
+            .and_then(|p| p.PlaybackStatus().ok());
+        let playback = playback_from_smtc(status);
+        let app_id = session
+            .SourceAppUserModelId()
+            .ok()
+            .map(|id| id.to_string())
+            .filter(|id| !id.is_empty());
+        let key = app_id.unwrap_or_else(|| format!("session-{i}"));
+        // `LastUpdatedTime` lives on the timeline object in 0.62 (it was a
+        // session method in 0.61). The returned `DateTime` is a plain struct
+        // in 0.62 whose `UniversalTime` field is the i64 ticks — no method
+        // call. A session whose timeline cannot be read degrades to "no
+        // recency" rather than a fake zero timestamp.
+        let last_activity = session
             .GetTimelineProperties()
             .ok()
             .and_then(|t| t.LastUpdatedTime().ok())
-            .map(|t| t.UniversalTime)
-            .unwrap_or_default();
-        match &best {
-            Some((best_ts, _)) if *best_ts >= ts => {}
-            _ => best = Some((ts, session)),
-        }
+            .map(|t| t.UniversalTime);
+        out.push(LiveSession {
+            session,
+            candidate: SessionCandidate::new(key, playback).with_activity(last_activity),
+        });
     }
-    best.map(|(_, s)| s)
+    out
 }
 
 /// Translate SMTC's `MediaProperties` + `PlaybackInfo` + session-timeline
@@ -258,7 +362,43 @@ mod tests {
         assert!(caps.has_album_art);
     }
 
-    // The empty-vector path through `pick_active_session` is exercised
-    // on Windows in integration tests; `windows_collections::IVectorView`
-    // has no `Default` impl, so it cannot be hand-built in a unit test.
+    /// The enum mapping the policy depends on: only `Playing`/`Paused` can
+    /// answer, every other WinRT status is non-answerable, and only "could not
+    /// read" is `Unknown`. Windows-only (the WinRT type cannot be built on a
+    /// Linux host) — see the module docs for the honest platform split.
+    #[test]
+    fn playback_status_maps_onto_the_shared_policy() {
+        use GlobalSystemMediaTransportControlsSessionPlaybackStatus as WinRt;
+        assert_eq!(
+            playback_from_smtc(Some(WinRt::Playing)),
+            SessionPlayback::Playing
+        );
+        assert_eq!(
+            playback_from_smtc(Some(WinRt::Paused)),
+            SessionPlayback::Paused
+        );
+        assert_eq!(
+            playback_from_smtc(Some(WinRt::Stopped)),
+            SessionPlayback::Stopped
+        );
+        assert_eq!(playback_from_smtc(None), SessionPlayback::Unknown);
+        assert!(playback_from_smtc(Some(WinRt::Playing)).can_answer());
+        assert!(!playback_from_smtc(Some(WinRt::Stopped)).can_answer());
+        assert!(!playback_from_smtc(None).can_answer());
+    }
+
+    /// A fresh source reports no session facts until it has polled — the health
+    /// probe must not invent a count.
+    #[test]
+    fn a_fresh_source_has_no_probe_details() {
+        assert!(SmcSource::new().last_probe_details().is_none());
+    }
+
+    // The session *enumeration* itself (`enumerate_sessions`) needs a live
+    // SMTC manager: `IVectorView` has no `Default`/constructor, so it cannot be
+    // hand-built in a unit test. That is exactly why V6-15 moved the decision
+    // into `super::selection`, which is pure, always compiled and tested on
+    // every host. `windows-cli-smoke` still builds and runs a lib test binary
+    // on `windows-latest`, so this module is compiled and its pure helpers run
+    // there even though the full suite does not.
 }

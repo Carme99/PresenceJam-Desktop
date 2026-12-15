@@ -7,11 +7,29 @@
 //! `…vlc`, `…mpd`, `…spotifyd`, `…firefox`, etc.) and exposes its
 //! `Metadata` + `PlaybackStatus` properties over the session bus.
 //!
-//! PresenceJam's `MprisSource` walks every name under the well-known
-//! MPRIS prefix, picks the one whose `PlaybackStatus == "Playing"`,
-//! and reads its `Metadata` map. The map's keys are the spec-defined
-//! `xesam:title`, `xesam:artist` (array), `xesam:album`, `mpris:artUrl`,
-//! `mpris:length` (microseconds), plus `mpris:trackid`.
+//! PresenceJam's `MprisSource` walks **every** name under the well-known
+//! MPRIS prefix, reads each one's `PlaybackStatus`, and hands the whole list
+//! to the shared selection policy in [`super::selection`]. That policy — not
+//! enumeration order — decides which player answers: a `Playing` session beats
+//! a `Paused` one, then the most recent relevant activity wins, then the
+//! previous winner, then the lexicographically smallest bus name. The chosen
+//! player's `Metadata` map is then read once. The map's keys are the
+//! spec-defined `xesam:title`, `xesam:artist` (array), `xesam:album`,
+//! `mpris:artUrl`, `mpris:length` (microseconds), plus `mpris:trackid`.
+//!
+//! V6-15 adds two things on top of the original `Playing`-only scan:
+//!
+//! - **Multi-player selection.** A paused session is now a valid answer (the
+//!   poll loop has a paused branch and `clear_on_pause` applies to it); the old
+//!   code returned `Ok(None)` for a paused-only desktop, which made Auto fall
+//!   back to Spotify while a paused local player was the truthful answer.
+//! - **Event-driven recency.** The [`events`] relay subscribes to the
+//!   `PropertiesChanged` / `Seeked` signals on `/org/mpris/MediaPlayer2` and
+//!   records when each player last spoke. Its per-player recency is the
+//!   policy's documented second tie-break, layered over this source's own
+//!   "last seen playing" observation clock so selection stays useful when no
+//!   bus or no signals are available. The relay never wakes or restructures
+//!   the poll loop — see the module docs in `mpris_events.rs`.
 //!
 //! Implementation notes:
 //!
@@ -19,9 +37,11 @@
 //!   and reused. `zbus::blocking::Connection::session` is the documented
 //!   entry point; the polling thread does not have an async runtime,
 //!   so the blocking flavour is required.
-//! - If no session is registered or no session reports `Playing`, the
-//!   source returns `Ok(None)`. A transport error on the bus becomes
-//!   `SourceError::Transient` so the next poll can retry.
+//! - If no session is registered, or every session is `Stopped`/unreadable,
+//!   the source returns `Ok(None)`. A transport error on the bus becomes
+//!   `SourceError::Transient` so the next poll can retry. A single player
+//!   that cannot answer (`read_playback_status` → `Ok(None)`) is skipped
+//!   rather than failing the whole poll.
 //! - `mpris:length` is in microseconds; convert to milliseconds with
 //!   integer division. A track without a known duration (a live radio,
 //!   a podcast episode that has not advertised one) reports `length == 0`,
@@ -32,25 +52,52 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::names::OwnedBusName;
 
-use super::{NowPlaying, PlaybackSource, PlaybackSourceId, SourceCaps, SourceError};
+use super::selection::{self, SessionCandidate, SessionPlayback};
+use super::{NowPlaying, PlaybackSource, PlaybackSourceId, ProbeDetails, SourceCaps, SourceError};
+
+/// The MPRIS signal relay (V6-15). A submodule of this file's directory so the
+/// relay's pure helpers (`relevant_member`, `backoff_ms`) stay unit-testable
+/// without a bus; see its module docs for the degradation contract.
+#[path = "mpris_events.rs"]
+mod events;
 
 /// `MprisSource` — the MPRIS-backed playback source.
 pub struct MprisSource {
-    /// Last-seen active bus name. Used as a hint when picking the
-    /// "active" session — see [`pick_active_bus`]. Sticky on its own
-    /// across polls so a momentarily paused Spotify does not flip the
-    /// source's pick to a different app on every iteration; the actual
-    /// playback-status check below still vetoes a paused session.
+    /// Key of the session that answered the previous poll. The selection
+    /// policy's step-3 stickiness tie-break (see [`super::selection`]).
     last_active: Option<String>,
+    /// Per-bus-name monotonic timestamp (ms since this source was built) of
+    /// the last poll in which the player was observed `Playing`. This is the
+    /// fallback recency clock for when no event relay is available: it is
+    /// less precise than a signal but honest, and it keeps selection from
+    /// depending on enumeration order on a bus without signals.
+    observed_playing: HashMap<String, i64>,
+    /// Start of the observation clock above.
+    started: Instant,
+    /// Enumerated-session facts from the most recent poll, for the read-only
+    /// health probe. Never contains metadata, only the count and the chosen
+    /// bus name.
+    probe: Option<ProbeDetails>,
 }
 
 impl MprisSource {
     pub fn new() -> Self {
-        Self { last_active: None }
+        Self {
+            last_active: None,
+            observed_playing: HashMap::new(),
+            started: Instant::now(),
+            probe: None,
+        }
+    }
+
+    /// Milliseconds on this source's monotonic observation clock.
+    fn now_ms(&self) -> i64 {
+        self.started.elapsed().as_millis() as i64
     }
 }
 
@@ -89,26 +136,74 @@ fn acquire_connection() -> Result<Connection, SourceError> {
 
 impl PlaybackSource for MprisSource {
     fn poll(&mut self) -> Result<Option<NowPlaying>, SourceError> {
+        // Start the signal relay on the first poll. Idempotent, non-blocking,
+        // and a no-op failure path (no bus) — recency then comes from this
+        // source's own observation clock.
+        events::ensure_started();
         let conn = acquire_connection()?;
 
         let names = list_mpris_bus_names(&conn)?;
-        if names.is_empty() {
+        let player_count = names.len();
+        if player_count == 0 {
             log::debug!("[SOURCES] MprisSource: no MPRIS sessions registered");
+            self.probe = Some(ProbeDetails {
+                player_count: Some(0),
+                selected: None,
+            });
             return Ok(None);
         }
 
-        let active = match pick_active_bus(&conn, &names, self.last_active.as_deref())? {
-            Some(bus_name) => bus_name,
-            None => {
-                log::debug!("[SOURCES] MprisSource: registered sessions, none Playing");
-                return Ok(None);
-            }
-        };
-        self.last_active = Some(active.clone());
+        // One status read per registered player. A player that cannot answer
+        // is `Unknown` (ranked last, never selected) rather than an error that
+        // would fail the whole poll.
+        let relay_live = events::status().is_live();
+        let mut sessions: Vec<(String, Option<String>, Option<i64>)> =
+            Vec::with_capacity(player_count);
+        for name in &names {
+            let bus_name = name.as_str().to_string();
+            let status = read_playback_status(&conn, &bus_name)?;
+            // Extra `GetNameOwner` round-trip only when the relay is live:
+            // the relay keys recency by the bus's unique name, not by the
+            // well-known one.
+            let relay_recency = if relay_live {
+                signal_recency(&conn, &bus_name)
+            } else {
+                None
+            };
+            sessions.push((bus_name, status, relay_recency));
+        }
 
-        let metadata = read_metadata(&conn, &active)?;
-        let playback_status = read_playback_status(&conn, &active)?;
-        Ok(Some(metadata_to_now_playing(metadata, playback_status)))
+        let now_ms = self.now_ms();
+        let candidates = build_candidates(&sessions, &mut self.observed_playing, now_ms);
+        let Some(idx) = selection::select_session(&candidates, self.last_active.as_deref()) else {
+            log::debug!(
+                "[SOURCES] MprisSource: {player_count} sessions registered, none can answer \
+                 (stopped or unreadable)"
+            );
+            self.probe = Some(ProbeDetails {
+                player_count: Some(player_count as u32),
+                selected: None,
+            });
+            return Ok(None);
+        };
+
+        let chosen = &candidates[idx];
+        self.last_active = Some(chosen.key.clone());
+        self.probe = Some(ProbeDetails {
+            player_count: Some(player_count as u32),
+            selected: Some(chosen.key.clone()),
+        });
+        log::debug!(
+            "[SOURCES] MprisSource: selected {} of {player_count} session(s) ({:?})",
+            chosen.key,
+            chosen.playback
+        );
+
+        let metadata = read_metadata(&conn, &chosen.key)?;
+        Ok(Some(metadata_to_now_playing(
+            metadata,
+            chosen.playback.as_mpris_status().map(str::to_string),
+        )))
     }
 
     fn capabilities(&self) -> SourceCaps {
@@ -125,6 +220,12 @@ impl PlaybackSource for MprisSource {
 
     fn id(&self) -> PlaybackSourceId {
         PlaybackSourceId::Mpris
+    }
+
+    /// Enumerated-session facts from the last poll (count + chosen bus name),
+    /// for the read-only health probe. Metadata never leaves `NowPlaying`.
+    fn last_probe_details(&self) -> Option<ProbeDetails> {
+        self.probe.clone()
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -163,28 +264,67 @@ fn list_mpris_bus_names(conn: &Connection) -> Result<Vec<OwnedBusName>, SourceEr
         .collect())
 }
 
-/// Pick the active MPRIS bus: prefer the previous winner if it is still
-/// `Playing`, otherwise the first name whose `PlaybackStatus == "Playing"`.
-fn pick_active_bus(
-    conn: &Connection,
-    names: &[OwnedBusName],
-    last_active: Option<&str>,
-) -> Result<Option<String>, SourceError> {
-    if let Some(prev) = last_active {
-        if let Some(prev_bus) = names.iter().find(|n| n.as_str() == prev) {
-            if read_playback_status(conn, prev_bus.as_str())?.as_deref() == Some("Playing") {
-                return Ok(Some(prev.to_string()));
-            }
+/// Compose the selection policy's candidates from one enumeration.
+///
+/// `sessions` is `(bus name, raw PlaybackStatus, relay recency)` per registered
+/// player. `observed` is this source's own fallback clock and is updated in
+/// place: a session that reports `Playing` on this poll is stamped with
+/// `now_ms`.
+///
+/// Recency is the relay's when the relay has seen that player speak, and this
+/// source's coarse observation otherwise. The two are deliberately **not**
+/// merged by `max`: the observation clock ticks at the polling interval, so
+/// every player observed playing in the same poll would tie at `now_ms` and
+/// drown out the precise signal. The signal is the better measurement whenever
+/// it exists; the observation is the honest fallback when it does not.
+///
+/// Pure apart from the `observed` map it owns — no D-Bus, so the whole
+/// multi-player decision is testable with fixture data.
+fn build_candidates(
+    sessions: &[(String, Option<String>, Option<i64>)],
+    observed: &mut HashMap<String, i64>,
+    now_ms: i64,
+) -> Vec<SessionCandidate> {
+    let mut candidates = Vec::with_capacity(sessions.len());
+    for (bus_name, raw_status, relay_recency) in sessions {
+        let playback = SessionPlayback::from_mpris_status(raw_status.as_deref());
+        if playback == SessionPlayback::Playing {
+            observed.insert(bus_name.clone(), now_ms);
         }
+        let recency = relay_recency.or_else(|| observed.get(bus_name).copied());
+        candidates.push(SessionCandidate::new(bus_name.clone(), playback).with_activity(recency));
     }
-    for name in names {
-        if let Some(status) = read_playback_status(conn, name.as_str())? {
-            if status == "Playing" {
-                return Ok(Some(name.to_string()));
-            }
-        }
-    }
-    Ok(None)
+    candidates
+}
+
+/// Relay recency for a well-known bus name, resolved through the bus's
+/// `GetNameOwner`. The relay sees signals from a player's **unique** name
+/// (`:1.42`), which is what it keys its map by. Any failure (owner looked up
+/// between the name vanishing and this call, a bus hiccup) yields `None`,
+/// which the policy treats as "recency unknown" rather than an error.
+fn signal_recency(conn: &Connection, bus_name: &str) -> Option<i64> {
+    let owner = get_name_owner(conn, bus_name).ok()?;
+    events::recency_of(&owner)
+}
+
+/// `org.freedesktop.DBus.GetNameOwner` for a well-known name.
+fn get_name_owner(conn: &Connection, bus_name: &str) -> Result<String, SourceError> {
+    let dbus_proxy: Proxy<'_> = Proxy::new(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .map_err(|e| SourceError::Transient(format!("MPRIS GetNameOwner proxy build failed: {e}")))?;
+    let owner: String = dbus_proxy
+        .call_method("GetNameOwner", &bus_name)
+        .map_err(|e| SourceError::Transient(format!("MPRIS GetNameOwner failed: {e}")))?
+        .body()
+        .deserialize()
+        .map_err(|e| {
+            SourceError::Transient(format!("MPRIS GetNameOwner deserialize failed: {e}"))
+        })?;
+    Ok(owner)
 }
 
 /// Read `PlaybackStatus` from the `org.mpris.MediaPlayer2.Player` interface
@@ -422,5 +562,151 @@ mod tests {
         // skips it for now and the gate treats `progress_ms = None`
         // like Spotify's live-track case.
         assert!(!caps.has_progress);
+    }
+
+    // -----------------------------------------------------------------
+    // V6-15: multi-player selection with fixture data (no D-Bus)
+    // -----------------------------------------------------------------
+
+    fn session(
+        name: &str,
+        status: &str,
+        relay: Option<i64>,
+    ) -> (String, Option<String>, Option<i64>) {
+        (name.to_string(), Some(status.to_string()), relay)
+    }
+
+    /// The whole point of V6-15: a `Playing` player beats a `Paused` one even
+    /// when the paused player spoke more recently.
+    #[test]
+    fn playing_player_beats_a_more_recent_paused_one() {
+        let sessions = vec![
+            session("org.mpris.MediaPlayer2.vlc", "Paused", Some(9_000)),
+            session("org.mpris.MediaPlayer2.spotify", "Playing", Some(10)),
+        ];
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&sessions, &mut observed, 100);
+        let picked = selection::selected_session(&candidates, None).expect("a session answers");
+        assert_eq!(picked.key, "org.mpris.MediaPlayer2.spotify");
+        assert_eq!(picked.playback, SessionPlayback::Playing);
+    }
+
+    /// Between two playing players the more recent activity wins, and the
+    /// enumeration order does not matter.
+    #[test]
+    fn most_recent_playing_player_wins_in_either_order() {
+        let mut forward = vec![
+            session("org.mpris.MediaPlayer2.a", "Playing", Some(1_000)),
+            session("org.mpris.MediaPlayer2.b", "Playing", Some(2_000)),
+        ];
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&forward, &mut observed, 5_000);
+        assert_eq!(
+            selection::selected_session(&candidates, None).map(|c| c.key.as_str()),
+            Some("org.mpris.MediaPlayer2.b")
+        );
+        forward.reverse();
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&forward, &mut observed, 5_000);
+        assert_eq!(
+            selection::selected_session(&candidates, None).map(|c| c.key.as_str()),
+            Some("org.mpris.MediaPlayer2.b")
+        );
+    }
+
+    /// A player that says nothing on the bus still gets a recency from this
+    /// source's own "last seen playing" clock — that is what keeps selection
+    /// deterministic when the relay is not live.
+    #[test]
+    fn observation_clock_supplies_recency_without_signals() {
+        let sessions = vec![
+            session("org.mpris.MediaPlayer2.a", "Playing", None),
+            session("org.mpris.MediaPlayer2.b", "Paused", None),
+        ];
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&sessions, &mut observed, 42);
+        let playing = candidates
+            .iter()
+            .find(|c| c.key.ends_with(".a"))
+            .expect("player a");
+        assert_eq!(playing.last_activity, Some(42));
+        let paused = candidates
+            .iter()
+            .find(|c| c.key.ends_with(".b"))
+            .expect("player b");
+        assert_eq!(paused.last_activity, None, "a paused player is not stamped");
+        assert_eq!(observed.get("org.mpris.MediaPlayer2.a"), Some(&42));
+    }
+
+    /// The signal clock is preferred over the coarse observation clock
+    /// whenever the relay has seen the player speak — even if the signal
+    /// timestamp is numerically older, because the observation only ticks at
+    /// the polling interval.
+    #[test]
+    fn signal_recency_is_preferred_over_the_observation_clock() {
+        let mut observed = HashMap::new();
+        observed.insert("org.mpris.MediaPlayer2.spotify".to_string(), 100);
+        let sessions = vec![session(
+            "org.mpris.MediaPlayer2.spotify",
+            "Playing",
+            Some(500),
+        )];
+        let candidates = build_candidates(&sessions, &mut observed, 1_000);
+        assert_eq!(candidates[0].last_activity, Some(500));
+        // With no signal for the player the observation is used instead.
+        let sessions = vec![session("org.mpris.MediaPlayer2.spotify", "Playing", None)];
+        let candidates = build_candidates(&sessions, &mut observed, 2_000);
+        assert_eq!(candidates[0].last_activity, Some(2_000));
+    }
+
+    /// An unreadable player is `Unknown`: ranked last and never selected even
+    /// though it is the only session with a fresh signal.
+    #[test]
+    fn unreadable_player_is_never_selected() {
+        let sessions = vec![
+            (
+                "org.mpris.MediaPlayer2.broken".to_string(),
+                None,
+                Some(9_999),
+            ),
+            session("org.mpris.MediaPlayer2.vlc", "Stopped", Some(9_998)),
+        ];
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&sessions, &mut observed, 10_000);
+        assert_eq!(candidates[0].playback, SessionPlayback::Unknown);
+        assert_eq!(candidates[1].playback, SessionPlayback::Stopped);
+        assert_eq!(selection::select_session(&candidates, None), None);
+    }
+
+    /// An empty enumeration produces no candidates and no answer.
+    #[test]
+    fn no_registered_players_produce_no_candidates() {
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&[], &mut observed, 1);
+        assert!(candidates.is_empty());
+        assert_eq!(selection::select_session(&candidates, None), None);
+        assert!(observed.is_empty());
+    }
+
+    /// The previous winner keeps the slot when two playing players tie.
+    #[test]
+    fn previous_winner_is_sticky_on_a_tie() {
+        let sessions = vec![
+            session("org.mpris.MediaPlayer2.alpha", "Playing", None),
+            session("org.mpris.MediaPlayer2.zulu", "Playing", None),
+        ];
+        let mut observed = HashMap::new();
+        let candidates = build_candidates(&sessions, &mut observed, 7);
+        // Both were stamped with 7 by the observation clock, so this is a
+        // genuine tie on rank and recency.
+        assert_eq!(
+            selection::selected_session(&candidates, None).map(|c| c.key.as_str()),
+            Some("org.mpris.MediaPlayer2.alpha")
+        );
+        assert_eq!(
+            selection::selected_session(&candidates, Some("org.mpris.MediaPlayer2.zulu"))
+                .map(|c| c.key.as_str()),
+            Some("org.mpris.MediaPlayer2.zulu")
+        );
     }
 }
