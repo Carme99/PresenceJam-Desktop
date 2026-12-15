@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { currentView } from '#lib/stores/app';
   import { configStore, loadConfig, clientSecretStateOf } from '#lib/stores/config';
   import type { DeviceCodeResponse, SyncStatus } from '#lib/types';
@@ -28,6 +28,8 @@
   let resetBusy = $state(false);
   let resetFeedback = $state('');
   let resetError = $state('');
+  let corruptResetActions = $state<HTMLDivElement | null>(null);
+  let disconnectResetActions = $state<HTMLDivElement | null>(null);
 
   const CORRUPT_KEY_MARKERS = [
     'encryption key is unusable',
@@ -69,11 +71,14 @@
     }
   }
 
-  function armReset(source: 'corrupt' | 'disconnect') {
+  async function armReset(source: 'corrupt' | 'disconnect') {
     resetSource = source;
     resetArmed = true;
     resetFeedback = '';
     resetError = '';
+    await tick();
+    const host = source === 'corrupt' ? corruptResetActions : disconnectResetActions;
+    host?.querySelector<HTMLButtonElement>('button')?.focus();
   }
 
   function cancelReset() {
@@ -459,7 +464,7 @@
           <strong>{t('reconnect.resetTokenStorage')}</strong>
           <p class="hint">{t('reconnect.tokenStorageUnusable')}</p>
           {#if resetArmed && resetSource === 'corrupt'}
-            <p class="hint">{t('reconnect.resetTokenConfirm')}</p>
+            <p class="hint" role="alert">{t('reconnect.resetTokenConfirm')}</p>
           {/if}
           {#if resetFeedback && resetSource === 'corrupt'}
             <p class="hint">{resetFeedback}</p>
@@ -468,7 +473,7 @@
             <p class="error-message" role="alert">{resetError}</p>
           {/if}
         </div>
-        <div class="actions-row">
+        <div class="actions-row" bind:this={corruptResetActions}>
           {#if !(resetArmed && resetSource === 'corrupt')}
             <Button variant="destructive" size="sm" onclick={() => armReset('corrupt')}>{t('reconnect.resetTokenStorage')}</Button>
           {:else}
@@ -492,8 +497,8 @@
         <p class="error-message" role="alert">{resetError}</p>
       {/if}
       {#if resetArmed && resetSource === 'disconnect'}
-        <p class="hint">{t('reconnect.disconnectConfirm')}</p>
-        <div class="actions-row">
+        <p class="hint" role="alert">{t('reconnect.disconnectConfirm')}</p>
+        <div class="actions-row" bind:this={disconnectResetActions}>
           <Button variant="destructive" size="sm" onclick={() => void confirmReset()} disabled={resetBusy} loading={resetBusy}>
             {t('reconnect.disconnectAction')}
           </Button>

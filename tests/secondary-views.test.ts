@@ -227,6 +227,28 @@ describe('Diagnostics Studio groups', () => {
     expect(payload.config).toBeUndefined();
   });
 
+  it('uses the localized group label in copy feedback while keeping the JSON namespace stable', async () => {
+    invokeMock.mockImplementation(async (cmd: string) =>
+      cmd === 'get_diagnostics_snapshot' ? snapshot() : undefined
+    );
+    await i18n.set('de');
+    const { container, getByRole } = render(Diagnostics);
+    await waitFor(() => expect(getByRole('button', { name: t('diagnostics.copyGroup', { group: 'Verbindungen' }) })).toBeTruthy());
+
+    await fireEvent.click(
+      getByRole('button', { name: t('diagnostics.copyGroup', { group: 'Verbindungen' }) })
+    );
+
+    const writeText = navigator.clipboard.writeText as unknown as Mock;
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const payload = JSON.parse(writeText.mock.calls[0][0] as string);
+    expect(Object.keys(payload)).toEqual(['connections']);
+    await waitFor(() =>
+      expect(container.textContent).toContain('Verbindungen in die Zwischenablage kopiert.')
+    );
+    expect(container.textContent).not.toContain('connections copied to clipboard');
+  });
+
   it('states what is excluded from the snapshot', async () => {
     invokeMock.mockImplementation(async (cmd: string) =>
       cmd === 'get_diagnostics_snapshot' ? snapshot() : undefined
@@ -310,7 +332,11 @@ describe('Reconnect Studio states and disconnect', () => {
     expect(container.textContent).toContain(t('reconnect.disconnectConfirm'));
     expect(invokeMock.mock.calls.some(([c]) => c === 'reset_local_token_storage')).toBe(false);
 
+    // Arming moves focus to the confirm button and announces the confirmation.
+    const confirmText = container.querySelector('[role="alert"]');
+    expect(confirmText?.textContent).toContain(t('reconnect.disconnectConfirm'));
     const buttons = getAllByRole('button', { name: t('reconnect.disconnectAction') });
+    await waitFor(() => expect(document.activeElement).toBe(buttons[buttons.length - 1]));
     await fireEvent.click(buttons[buttons.length - 1]);
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('reset_local_token_storage')

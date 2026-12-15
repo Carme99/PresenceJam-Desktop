@@ -107,6 +107,10 @@ describe('Diagnostics token-storage reset (#766)', () => {
       expect(container.textContent).toContain('tokens.json')
     );
     expect(container.textContent).toContain('sign in again');
+    // The confirmation is announced and focus moves to its confirm button.
+    expect(container.querySelector('.reset-confirm [role="alert"]')?.textContent).toContain('tokens.json');
+    const confirmButton = container.querySelector('.reset-confirm button') as HTMLButtonElement;
+    await waitFor(() => expect(document.activeElement).toBe(confirmButton));
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(['get_diagnostics_snapshot']);
   });
 

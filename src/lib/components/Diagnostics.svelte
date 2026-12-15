@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import PageHeader from './PageHeader.svelte';
   import { currentView } from '#lib/stores/app';
   import { t } from '#lib/i18n';
@@ -75,13 +75,13 @@
    * can paste a single section into an issue without the rest of the
    * snapshot, while copy-all remains the full redacted artifact.
    */
-  async function copyGroup(group: string, data: unknown) {
+  async function copyGroup(jsonKey: string, displayLabel: string, data: unknown) {
     feedback = '';
-    const text = JSON.stringify({ [group]: data }, null, 2);
+    const text = JSON.stringify({ [jsonKey]: data }, null, 2);
     await copyText(
       text,
-      t('diagnostics.groupCopied', { group }),
-      t('diagnostics.groupCopyFailed', { group })
+      t('diagnostics.groupCopied', { group: displayLabel }),
+      t('diagnostics.groupCopyFailed', { group: displayLabel })
     );
   }
 
@@ -102,9 +102,12 @@
 
   let resetArmed = $state(false);
   let resetting = $state(false);
+  let resetActionsRow = $state<HTMLDivElement | null>(null);
 
-  function armTokenReset() {
+  async function armTokenReset() {
     resetArmed = true;
+    await tick();
+    resetActionsRow?.querySelector<HTMLButtonElement>('button')?.focus();
   }
 
   function cancelTokenReset() {
@@ -242,7 +245,7 @@
             size="sm"
             label={t('diagnostics.copyGroup', { group: t('diagnostics.connections') })}
             title={t('diagnostics.copyGroup', { group: t('diagnostics.connections') })}
-            onclick={() => void copyGroup('connections', { tokens: snapshot?.tokens, keychain: snapshot?.keychain })}
+            onclick={() => void copyGroup('connections', t('diagnostics.connections'), { tokens: snapshot?.tokens, keychain: snapshot?.keychain })}
           />
         </div>
         <dl>
@@ -260,9 +263,9 @@
             <Button variant="destructive" size="sm" onclick={armTokenReset}>{t('diagnostics.resetTokenStorage')}</Button>
           </div>
         {:else}
-          <div class="reset-confirm" role="alert">
-            <span class="hint">{t('diagnostics.resetTokenConfirm')}</span>
-            <div class="reset-actions">
+          <div class="reset-confirm">
+            <span class="hint" role="alert">{t('diagnostics.resetTokenConfirm')}</span>
+            <div class="reset-actions" bind:this={resetActionsRow}>
               <Button variant="destructive" size="sm" onclick={() => void confirmTokenReset()} disabled={resetting} loading={resetting}>{t('diagnostics.resetTokenStorage')}</Button>
               <Button variant="outline" size="sm" onclick={cancelTokenReset} disabled={resetting}>{t('common.dismiss')}</Button>
             </div>
@@ -278,7 +281,7 @@
             size="sm"
             label={t('diagnostics.copyGroup', { group: t('diagnostics.configuration') })}
             title={t('diagnostics.copyGroup', { group: t('diagnostics.configuration') })}
-            onclick={() => void copyGroup('configuration', { app_version: snapshot?.app_version, tauri_version: snapshot?.tauri_version, os: snapshot?.os, config: snapshot?.config })}
+            onclick={() => void copyGroup('configuration', t('diagnostics.configuration'), { app_version: snapshot?.app_version, tauri_version: snapshot?.tauri_version, os: snapshot?.os, config: snapshot?.config })}
           />
         </div>
         <h3 class="subhead">{t('diagnostics.versions')}</h3>
@@ -335,7 +338,7 @@
             size="sm"
             label={t('diagnostics.copyGroup', { group: t('diagnostics.sync') })}
             title={t('diagnostics.copyGroup', { group: t('diagnostics.sync') })}
-            onclick={() => void copyGroup('sync', snapshot?.sync_state)}
+            onclick={() => void copyGroup('sync', t('diagnostics.sync'), snapshot?.sync_state)}
           />
         </div>
         <dl>
@@ -356,7 +359,7 @@
             size="sm"
             label={t('diagnostics.copyGroup', { group: t('diagnostics.recentLogLines') })}
             title={t('diagnostics.copyGroup', { group: t('diagnostics.recentLogLines') })}
-            onclick={() => void copyGroup('logs', { source: snapshot?.log_source_status, lines: snapshot?.recent_logs })}
+            onclick={() => void copyGroup('logs', t('diagnostics.recentLogLines'), { source: snapshot?.log_source_status, lines: snapshot?.recent_logs })}
           />
         </div>
         <p class="hint">{snapshot.log_source_status}</p>
