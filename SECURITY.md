@@ -34,7 +34,7 @@ Expected response time: within 7 days.
 
 | Token Type | Storage Location | Encryption |
 |-----------|----------------|------------|
-| Spotify access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` (hand-rolled atomic write via `src-tauri/src/token_io.rs`) | **AES-256-GCM ciphertext** (issue #140). The file is `b"PJENC" \| version byte (0x01) \| 12-byte random nonce \| AES-256-GCM ciphertext`; the 256-bit key is generated on first use and held in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service via the `keyring` crate) under the namespaced slot `tokens_aes_key:com.presencejam.app`. See "Encrypted tokens.json" below. |
+| Spotify access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` (hand-rolled atomic write via `src-tauri/src/token_io.rs`) | **AES-256-GCM ciphertext** (issue #140). The file is `b"PJENC" \| version byte (0x01) \| 12-byte random nonce \| AES-256-GCM ciphertext`; the 256-bit key is generated on first use and held in the OS keychain (Windows Credential Manager, Linux Secret Service via the `keyring` crate; the macOS Keychain path is dormant — macOS is not shipped in V6) under the namespaced slot `tokens_aes_key:com.presencejam.app`. See "Encrypted tokens.json" below. |
 | Teams access/refresh tokens | `<app-config-dir>/PresenceJam/tokens.json` when persistence succeeds (same hand-rolled atomic write); otherwise only in `AppState` until restart | **AES-256-GCM ciphertext** — same as Spotify above. |
 | Spotify OAuth pending state (PKCE verifier, state) | **Not persisted to disk.** Lives in `AppState::PendingSpotifyAuth.state` only (in-memory); the deep-link callback resolves it before the user closes the app. If the process is killed mid-OAuth, the user re-starts the OAuth flow and Spotify issues a fresh code. | N/A — in-memory only. |
 
@@ -80,7 +80,7 @@ change is required. See "File permissions (v2.8.x — issue #135 path A)"
 below for source-of-truth citations, and "Limitations → Token Storage"
 for the residual exposure.
 
-Full-disk encryption (BitLocker / FileVault / LUKS) remains the
+Full-disk encryption (BitLocker / LUKS) remains the
 strongest defense against offline-disk reads of `config.json` and of the
 OS keychain itself (which holds the tokens.json decryption key and the
 Spotify `client_secret`); revocation at the provider (Spotify / Microsoft
@@ -122,7 +122,7 @@ only file-level protection. The log holds track titles, artist names and — at 
 `config.json` — it remains plaintext JSON on disk; only the OS-level file
 mode (Unix) or default ACL (Windows) is narrowed for it. `tokens.json` is
 *additionally* encrypted (AES-256-GCM, issue #140 — see "Encrypted
-tokens.json" above). Full-disk encryption (BitLocker / FileVault / LUKS)
+tokens.json" above). Full-disk encryption (BitLocker / LUKS)
 remains the strongest defense against offline-disk reads of `config.json`
 and of the OS keychain itself; revocation at the provider (Spotify /
 Microsoft account settings) remains the only way to invalidate the
@@ -146,12 +146,16 @@ App settings are stored in two files:
 
 ```
 %APPDATA%\PresenceJam\config.json   (Windows)
-~/Library/Application Support/PresenceJam/config.json   (macOS)
+~/Library/Application Support/PresenceJam/config.json   (macOS — not shipped in V6, dormant path)
 $XDG_CONFIG_HOME/PresenceJam/config.json   (Linux; falls back to ~/.config/)
 %APPDATA%\com.presencejam.app\PresenceJam\tokens.json   (Windows — bundle-id folder, NOT the same dir as config.json; issue #300)
-~/Library/Application Support/com.presencejam.app/PresenceJam/tokens.json   (macOS)
+~/Library/Application Support/com.presencejam.app/PresenceJam/tokens.json   (macOS — not shipped in V6, dormant path)
 $XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/tokens.json   (Linux)
 ```
+
+Windows and Linux are the shipped V6 targets; the macOS paths above belong to
+the dormant `cfg`-gated code and receive no builds or updates (see
+[`docs/PLATFORMS.md`](./docs/PLATFORMS.md#macos--not-shipped-in-v6)).
 
 `config.json` contains:
 
@@ -182,8 +186,8 @@ plaintext JSON (file-mode narrowing only); `tokens.json` is *additionally*
 encrypted at rest with AES-256-GCM since v3.0 (issue #140 — see
 "Encrypted tokens.json" above). Recommendations, ordered by effort:
 
-1. Enable full-disk encryption on the OS (BitLocker on Windows, FileVault
-   on macOS, LUKS on Linux). This is the strongest defense against
+1. Enable full-disk encryption on the OS (BitLocker on Windows, LUKS on
+   Linux). This is the strongest defense against
    physical-disk theft and protects the OS keychain — which holds the
    tokens.json decryption key and the Spotify `client_secret` — against an
    offline read of the disk.
@@ -200,8 +204,9 @@ encrypted at rest with AES-256-GCM since v3.0 (issue #140 — see
    the app discards them and triggers re-auth).
 
 > **Status:** As of v2.6.0, the Spotify `client_secret` is stored in the
-> **OS keychain** (macOS Keychain, Windows DPAPI-backed credential store,
-> or Linux Secret Service via the `keyring` crate) rather than in
+> **OS keychain** (Windows DPAPI-backed credential store, or Linux Secret
+> Service via the `keyring` crate; the macOS Keychain path is dormant —
+> macOS is not shipped in V6) rather than in
 > `config.json`. This supersedes the plaintext-storage approach used
 > through v2.5.0 and earlier; on first run after upgrading, users will be
 > prompted to re-authenticate Spotify so the secret can be migrated.
@@ -237,9 +242,12 @@ Application logs are written to:
 
 ```
 %LOCALAPPDATA%\com.presencejam.app\logs\   (Windows)
-~/Library/Logs/com.presencejam.app/        (macOS)
+~/Library/Logs/com.presencejam.app/        (macOS — not shipped in V6, dormant path)
 ~/.local/share/com.presencejam.app/logs/   (Linux)
 ```
+
+The macOS log path belongs to the dormant `cfg`-gated code; no macOS build is
+published in V6.
 
 The directory is Tauri's `app_log_dir()`, which appends the **bundle identifier** (`com.presencejam.app`, `src-tauri/tauri.conf.json`) to the platform's local data directory — the same bundle-id nesting that separates `tokens.json` from `config.json` (issue #300). It is the folder tray menu → **Open Logs Folder** opens.
 
@@ -315,7 +323,8 @@ are **AES-256-GCM ciphertext on disk** in
 `<app-config-dir>/PresenceJam/tokens.json` (encrypted and written atomically by
 `src-tauri/src/token_io.rs::write_tokens_atomic`; decrypted by `read_tokens_at`).
 The 256-bit key is generated on first use and stored in the OS keychain
-(Windows Credential Manager, macOS Keychain, Linux Secret Service) under the
+(Windows Credential Manager, Linux Secret Service; the macOS Keychain path is
+dormant — macOS is not shipped in V6) under the
 namespaced slot `tokens_aes_key:com.presencejam.app`
 (`src-tauri/src/keychain.rs::get_or_create_tokens_aes_key`). Legacy plaintext
 files (≤ v2.10.0) are migrated on first read. Teams device-code sign-in keeps

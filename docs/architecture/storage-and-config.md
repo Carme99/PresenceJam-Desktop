@@ -3,15 +3,18 @@
 > Where `config.json`, `tokens.json` and `window-state.json` live, how they are written atomically, the config-integrity layers, startup loading, reconnect, and process state.
 >
 > Part of the architecture docs — start at the [architecture index](../../ARCHITECTURE.md).
+>
+> **macOS is not shipped in V6:** macOS paths and behaviour on this page describe
+> dormant `cfg`-gated code, not a supported target — see
+> [PLATFORMS.md](../PLATFORMS.md#macos--not-shipped-in-v6).
 
 ## Window geometry persistence
 
 The main window remembers its last logical size and position in
 `<app_config_dir>/window-state.json` (Tauri's `app_config_dir()` is the
 bundle-id folder, so this is `%APPDATA%\com.presencejam.app\window-state.json`
-on Windows, `~/Library/Application Support/com.presencejam.app/window-state.json`
-on macOS, and `$XDG_CONFIG_HOME/com.presencejam.app/window-state.json` on
-Linux). `src-tauri/src/window_state.rs` owns the document:
+on Windows, and `$XDG_CONFIG_HOME/com.presencejam.app/window-state.json` on
+Linux; the `~/Library/Application Support/…` macOS path is dormant). `src-tauri/src/window_state.rs` owns the document:
 `{ "width": f64, "height": f64, "x"?: f64, "y"?: f64 }` in logical pixels.
 
 - `tauri.conf.json` declares the main window at 760x860 with a 600x700 minimum
@@ -127,8 +130,8 @@ without touching disk. Existing entries remain readable and clearable while
 capture is off.
 
 - **File:** `<config dir>/listening-history.jsonl` (`%APPDATA%\PresenceJam\`
-  on Windows, `~/Library/Application Support/PresenceJam/` on macOS,
-  `$XDG_CONFIG_HOME/PresenceJam/` on Linux) — one `ListeningEntry` JSON object
+  on Windows, `$XDG_CONFIG_HOME/PresenceJam/` on Linux; the macOS path is
+  dormant) — one `ListeningEntry` JSON object
   per line, oldest first. Unix mode `0600`, re-applied on every write.
 - **Entry shape:** `started_at` (RFC 3339 UTC; derived as `now - progress_ms`
   at observation time), `title`, `artist`, optional `album`, `context`,

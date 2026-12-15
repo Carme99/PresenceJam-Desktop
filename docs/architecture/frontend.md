@@ -3,6 +3,10 @@
 > The Svelte side: directory layout, in-app pages (diagnostics, log viewer), the Rust→frontend event bus and the notification throttle.
 >
 > Part of the architecture docs — start at the [architecture index](../../ARCHITECTURE.md).
+>
+> **macOS is not shipped in V6:** the macOS-only modules in the tree below are
+> dormant `cfg`-gated code, not a supported target — see
+> [PLATFORMS.md](../PLATFORMS.md#macos--not-shipped-in-v6).
 
 ## Local Diagnostics Page (v4.0)
 
@@ -296,10 +300,10 @@ PresenceJam-Desktop/
 │   │   ├── tray/                          # System tray menu — mod, cache, dedup, snooze, devices, actions, testkit (#756)
 │   │   ├── updater_bg.rs                  # Background update checks + stage_deferred_update / PendingUpdate (v4.0)
 │   │   ├── diagnostics.rs                 # Telemetry-free get_diagnostics_snapshot (v4.0)
-│   │   ├── menu.rs                        # macOS-only app menu bar (no-op on Windows/Linux)
+│   │   ├── menu.rs                        # macOS-only app menu bar (no-op on Windows/Linux; dormant — macOS not shipped in V6)
 │   │   ├── window_state.rs                # main-window geometry persistence (window-state.json)
 │   │   ├── i18n.rs                        # Rust-side UI string table for the native surfaces (v4.7, #674)
-│   │   └── macos_deeplink.rs              # CoreServices re-claim of presencejam:// on macOS (v4.6, #66/#628)
+│   │   └── macos_deeplink.rs              # CoreServices re-claim of presencejam:// on macOS (v4.6, #66/#628; dormant — macOS not shipped in V6)
 │   ├── Cargo.toml                         # Rust deps + `ts-rs = { version = "12", features = ["chrono-impl"] }`
 │   ├── Cargo.lock                         # Commit-locked for reproducible builds
 │   ├── tauri.conf.json                    # Window + deep-link + bundle + packaged-webview CSP
