@@ -8,8 +8,8 @@
     message?: string;
     tone?: 'info' | 'success' | 'warning' | 'danger';
     dismissible?: boolean;
-    /** Caller-supplied accessible name for the dismiss control. */
-    dismissLabel: string;
+    /** Caller-supplied accessible name for the dismiss control (required when `dismissible`). */
+    dismissLabel?: string;
     actionLabel?: string;
     onDismiss?: () => void;
     onAction?: () => void;

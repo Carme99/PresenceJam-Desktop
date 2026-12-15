@@ -11,9 +11,9 @@
     disabledReason?: string;
     editable?: boolean;
     deletable?: boolean;
-    /** Caller-supplied accessible names for the row actions. */
-    editLabel: string;
-    deleteLabel: string;
+    /** Caller-supplied accessible names for the row actions (required when `editable` / `deletable`). */
+    editLabel?: string;
+    deleteLabel?: string;
     onToggle?: (enabled: boolean) => void;
     onedit?: () => void;
     ondelete?: () => void;
@@ -65,10 +65,10 @@
         />
       {/if}
       {#if editable}
-        <IconButton icon="edit" label={editLabel} size="sm" onclick={onedit} />
+        <IconButton icon="edit" label={editLabel ?? title} size="sm" onclick={onedit} />
       {/if}
       {#if deletable}
-        <IconButton icon="trash" label={deleteLabel} size="sm" variant="destructive" onclick={ondelete} />
+        <IconButton icon="trash" label={deleteLabel ?? title} size="sm" variant="destructive" onclick={ondelete} />
       {/if}
     </div>
   </header>

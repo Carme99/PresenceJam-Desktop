@@ -110,6 +110,20 @@ describe('Button', () => {
     expect(button.getAttribute('aria-describedby')).toBe('save-hint');
   });
 
+  it('keeps a kebab-case aria-label passed through rest props and lets ariaLabel win', () => {
+    const restOnly = render(Button, {
+      props: { 'aria-label': 'Close dialog', children: raw('Close') }
+    });
+    expect(restOnly.container.querySelector('button')?.getAttribute('aria-label')).toBe(
+      'Close dialog'
+    );
+
+    const both = render(Button, {
+      props: { 'aria-label': 'From rest', ariaLabel: 'From prop', children: raw('Save') }
+    });
+    expect(both.container.querySelector('button')?.getAttribute('aria-label')).toBe('From prop');
+  });
+
   it('supports an icon and aria-label for icon-led buttons', () => {
     const { container } = render(Button, {
       props: { icon: 'plus', ariaLabel: 'Add rule', fullWidth: true, children: raw('Add') }
@@ -696,7 +710,7 @@ describe('Timeline', () => {
   it('renders time, title, detail, tone and icon markers', () => {
     const { container } = render(Timeline, {
       props: {
-        ariaLabel: 'Today',
+        label: 'Today',
         events: [
           { id: '1', time: '09:12', title: 'In a meeting', detail: 'DND', tone: 'warning', icon: 'now' },
           { id: '2', title: 'Available', tone: 'success' }

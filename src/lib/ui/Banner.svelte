@@ -8,8 +8,8 @@
     title?: string;
     icon?: IconName;
     dismissible?: boolean;
-    /** Caller-supplied accessible name for the dismiss control. */
-    dismissLabel: string;
+    /** Caller-supplied accessible name for the dismiss control (required when `dismissible`). */
+    dismissLabel?: string;
     onDismiss?: () => void;
     children?: Snippet;
   }

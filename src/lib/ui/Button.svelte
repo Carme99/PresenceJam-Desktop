@@ -14,6 +14,8 @@
     fullWidth?: boolean;
     icon?: IconName;
     ariaLabel?: string;
+    /** Kebab-case accessible name accepted through the HTML rest props; `ariaLabel` wins when both are given. */
+    'aria-label'?: string;
     title?: string;
     onclick?: (event: MouseEvent) => void;
     children?: Snippet;
@@ -28,6 +30,7 @@
     fullWidth = false,
     icon,
     ariaLabel,
+    'aria-label': ariaLabelAttr,
     title,
     onclick,
     children,
@@ -46,7 +49,7 @@
   {type}
   disabled={isDisabled}
   aria-busy={loading ? 'true' : undefined}
-  aria-label={ariaLabel}
+  aria-label={ariaLabel ?? ariaLabelAttr}
   {title}
   {onclick}
 >
