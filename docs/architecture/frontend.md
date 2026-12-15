@@ -296,7 +296,8 @@ PresenceJam-Desktop/
 │   │   ├── tray/                          # System tray menu — mod, cache, dedup, snooze, devices, actions, testkit (#756)
 │   │   ├── updater_bg.rs                  # Background update checks + stage_deferred_update / PendingUpdate (v4.0)
 │   │   ├── diagnostics.rs                 # Telemetry-free get_diagnostics_snapshot (v4.0)
-│   │   ├── menu.rs                        # macOS / Windows app menu bar
+│   │   ├── menu.rs                        # macOS-only app menu bar (no-op on Windows/Linux)
+│   │   ├── window_state.rs                # main-window geometry persistence (window-state.json)
 │   │   ├── i18n.rs                        # Rust-side UI string table for the native surfaces (v4.7, #674)
 │   │   └── macos_deeplink.rs              # CoreServices re-claim of presencejam:// on macOS (v4.6, #66/#628)
 │   ├── Cargo.toml                         # Rust deps + `ts-rs = { version = "12", features = ["chrono-impl"] }`

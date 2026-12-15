@@ -44,6 +44,7 @@ pub use snooze::{
     write_active_profile, write_snooze, SnoozeMenuSelection, TraySnooze,
 };
 // Menu item IDs
+const ID_OPEN_NOW: &str = "open_now";
 const ID_SHOW_HIDE: &str = "show_hide_window";
 const ID_PAUSE_SYNC: &str = "pause_sync";
 const ID_RESUME_SYNC: &str = "resume_sync";
@@ -130,7 +131,8 @@ const PROFILE_ITEM_PREFIX: &str = "profile|";
 pub(crate) fn menu_event_id_for_log(id: &str) -> Cow<'_, str> {
     if matches!(
         id,
-        ID_SHOW_HIDE
+        ID_OPEN_NOW
+            | ID_SHOW_HIDE
             | ID_PAUSE_SYNC
             | ID_RESUME_SYNC
             | ID_CURRENT_TRACK
@@ -199,6 +201,7 @@ pub fn get_tray() -> Option<&'static TrayIcon> {
 /// reorder or a dropped arm fails the suite without any source-text scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayClickTarget {
+    OpenNow,
     ShowHide,
     PauseResume,
     Quit,
@@ -225,6 +228,7 @@ pub enum TrayClickTarget {
 /// resolve before the app-menu fallback.
 pub fn tray_click_target(id: &str) -> TrayClickTarget {
     match id {
+        ID_OPEN_NOW => TrayClickTarget::OpenNow,
         ID_SHOW_HIDE => TrayClickTarget::ShowHide,
         ID_PAUSE_SYNC | ID_RESUME_SYNC => TrayClickTarget::PauseResume,
         ID_QUIT => TrayClickTarget::Quit,
@@ -263,6 +267,20 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
     // Issue #778: dispatch through the pure decision fn above, so the
     // behavioural ordering test on `tray_click_target` pins these arms.
     match tray_click_target(id) {
+        TrayClickTarget::OpenNow => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+                if let Some(state) = app.try_state::<std::sync::Arc<crate::AppState>>() {
+                    note_window_visibility(&state.caches, true);
+                }
+                let _ = app.emit("navigate", "dashboard");
+            } else {
+                log::warn!("[TRAY] open now: main window not found");
+            }
+            refresh_tray_from_state(app);
+        }
         TrayClickTarget::ShowHide => {
             if let Some(window) = app.get_webview_window("main") {
                 if window.is_visible().unwrap_or(false) {
@@ -1064,6 +1082,16 @@ pub(crate) fn rebuild_tray_menu(
         s.show_window
     };
 
+    let open_now = MenuItemBuilder::with_id(ID_OPEN_NOW, s.open_now)
+        .build(app)
+        .map_err(|e| {
+            log::warn!(
+                "[TRAY] update_tray_menu: failed to build open_now menu item: {}",
+                e
+            );
+            e.to_string()
+        })?;
+
     let show_hide = MenuItemBuilder::with_id(ID_SHOW_HIDE, show_hide_label)
         .build(app)
         .map_err(|e| {
@@ -1348,6 +1376,7 @@ pub(crate) fn rebuild_tray_menu(
     // Build menu with optional track info
     let mut menu_builder = MenuBuilder::new(app)
         .items(&[
+            &open_now,
             &sync_status,
             &show_hide,
             &pause_resume,
@@ -1718,13 +1747,14 @@ mod tests {
     fn tray_click_target_orders_every_arm() {
         use super::{tray_click_target, TrayClickTarget};
         use super::{
-            DEVICE_ITEM_PREFIX, ID_MANUAL_STATUS_CLEAR, ID_NEXT, ID_OPEN_LOGS, ID_PAUSE_SYNC,
-            ID_PLAY_PAUSE, ID_PREVIOUS, ID_PROFILE_BASE, ID_QUIT, ID_REPEAT, ID_RESUME_SYNC,
-            ID_SETTINGS, ID_SHOW_HIDE, ID_SHUFFLE, MANUAL_STATUS_ITEM_PREFIX, PROFILE_ITEM_PREFIX,
-            SEEK_ITEM_PREFIX, SNOOZE_ITEM_PREFIX, VOLUME_ITEM_PREFIX,
+            DEVICE_ITEM_PREFIX, ID_MANUAL_STATUS_CLEAR, ID_NEXT, ID_OPEN_LOGS, ID_OPEN_NOW,
+            ID_PAUSE_SYNC, ID_PLAY_PAUSE, ID_PREVIOUS, ID_PROFILE_BASE, ID_QUIT, ID_REPEAT,
+            ID_RESUME_SYNC, ID_SETTINGS, ID_SHOW_HIDE, ID_SHUFFLE, MANUAL_STATUS_ITEM_PREFIX,
+            PROFILE_ITEM_PREFIX, SEEK_ITEM_PREFIX, SNOOZE_ITEM_PREFIX, VOLUME_ITEM_PREFIX,
         };
         // Every fixed id the tray builder emits classifies to its own arm.
         for (id, expected) in [
+            (ID_OPEN_NOW, TrayClickTarget::OpenNow),
             (ID_SHOW_HIDE, TrayClickTarget::ShowHide),
             (ID_PAUSE_SYNC, TrayClickTarget::PauseResume),
             (ID_RESUME_SYNC, TrayClickTarget::PauseResume),
@@ -1788,6 +1818,78 @@ mod tests {
             tray_click_target(ID_MANUAL_STATUS_CLEAR),
             TrayClickTarget::ManualStatusPick,
             "manual-clear must keep its exact arm, not the pick prefix (issue #778)"
+        );
+    }
+    /// V6-03b: the tray "Open Now" item sits at the top of the tray menu and
+    /// its arm shows/unminimizes/focuses the main window and navigates to the
+    /// Dashboard — it never toggles or hides.
+    #[test]
+    fn open_now_tray_item_is_top_and_raises_dashboard() {
+        use super::{
+            menu_event_id_for_log, tray_click_target, TrayClickTarget, ID_OPEN_NOW, ID_SHOW_HIDE,
+        };
+        assert_eq!(ID_OPEN_NOW, "open_now");
+        assert_eq!(
+            tray_click_target(ID_OPEN_NOW),
+            TrayClickTarget::OpenNow,
+            "open_now must classify to its own arm (V6-03b)"
+        );
+        assert_ne!(
+            tray_click_target(ID_OPEN_NOW),
+            tray_click_target(ID_SHOW_HIDE),
+            "open_now must not share the toggling Show/Hide arm"
+        );
+        assert_eq!(
+            menu_event_id_for_log(ID_OPEN_NOW),
+            "open_now",
+            "open_now is a fixed action id and stays readable in dispatch logs"
+        );
+
+        let prod = tray_prod_source();
+        let rebuild = body_of(prod, "fn rebuild_tray_menu(");
+        assert!(
+            rebuild.contains("MenuItemBuilder::with_id(ID_OPEN_NOW, s.open_now)"),
+            "the tray must build the Open Now item from the rust i18n table"
+        );
+        let menu_pos = rebuild
+            .find("MenuBuilder::new(app)")
+            .expect("the tray menu builder must exist");
+        let menu_tail = &rebuild[menu_pos..];
+        let open_pos = menu_tail.find("&open_now,").expect("open_now in menu");
+        let sync_pos = menu_tail
+            .find("&sync_status,")
+            .expect("sync_status in menu");
+        let show_pos = menu_tail.find("&show_hide,").expect("show_hide in menu");
+        assert!(
+            open_pos < sync_pos && open_pos < show_pos,
+            "Open Now must be the top tray item, above the status row and Show/Hide"
+        );
+
+        let dispatcher = body_of(prod, "pub fn handle_menu_event(");
+        let arm_pos = dispatcher
+            .find("TrayClickTarget::OpenNow =>")
+            .expect("the dispatcher must own the OpenNow arm");
+        let arm_end = dispatcher[arm_pos..]
+            .find("TrayClickTarget::ShowHide =>")
+            .map(|i| arm_pos + i)
+            .unwrap_or(dispatcher.len());
+        let arm = &dispatcher[arm_pos..arm_end];
+        for marker in [
+            "window.show()",
+            "window.unminimize()",
+            "window.set_focus()",
+            "note_window_visibility(&state.caches, true)",
+            "app.emit(\"navigate\", \"dashboard\")",
+            "main window not found",
+        ] {
+            assert!(
+                arm.contains(marker),
+                "the Open Now arm must contain `{marker}` (V6-03b)"
+            );
+        }
+        assert!(
+            !arm.contains("window.hide()") && !arm.contains("is_visible()"),
+            "Open Now must never toggle or hide the window"
         );
     }
     /// Issues #383/#386/#587/#588: the arms' offload discipline — Quit via

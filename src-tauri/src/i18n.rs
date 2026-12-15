@@ -26,6 +26,8 @@ pub struct Strings {
     pub show_window: &'static str,
     /// Show/Hide item while the main window is visible.
     pub hide_window: &'static str,
+    /// Tray item that raises the main window and opens the Dashboard.
+    pub open_now: &'static str,
     /// Pause/Resume item while sync is running.
     pub pause_sync: &'static str,
     /// Pause/Resume item while sync is stopped.
@@ -138,6 +140,7 @@ pub struct Strings {
 pub const EN: Strings = Strings {
     show_window: "Show Window",
     hide_window: "Hide Window",
+    open_now: "Open Now",
     pause_sync: "Pause Sync",
     resume_sync: "Resume Sync",
     open_settings: "Open Settings",
@@ -196,6 +199,7 @@ pub const EN: Strings = Strings {
 pub const DE: Strings = Strings {
     show_window: "Fenster anzeigen",
     hide_window: "Fenster ausblenden",
+    open_now: "Jetzt öffnen",
     pause_sync: "Synchronisierung pausieren",
     resume_sync: "Synchronisierung fortsetzen",
     open_settings: "Einstellungen öffnen",
@@ -254,6 +258,7 @@ pub const DE: Strings = Strings {
 pub const FR: Strings = Strings {
     show_window: "Afficher la fenêtre",
     hide_window: "Masquer la fenêtre",
+    open_now: "Ouvrir maintenant",
     pause_sync: "Suspendre la synchro",
     resume_sync: "Reprendre la synchro",
     open_settings: "Ouvrir les paramètres",
@@ -312,6 +317,7 @@ pub const FR: Strings = Strings {
 pub const ES: Strings = Strings {
     show_window: "Mostrar ventana",
     hide_window: "Ocultar ventana",
+    open_now: "Abrir ahora",
     pause_sync: "Pausar sincronización",
     resume_sync: "Reanudar sincronización",
     open_settings: "Abrir ajustes",
@@ -370,6 +376,7 @@ pub const ES: Strings = Strings {
 pub const IT: Strings = Strings {
     show_window: "Mostra finestra",
     hide_window: "Nascondi finestra",
+    open_now: "Apri ora",
     pause_sync: "Metti in pausa la sincronizzazione",
     resume_sync: "Riprendi la sincronizzazione",
     open_settings: "Apri impostazioni",
@@ -428,6 +435,7 @@ pub const IT: Strings = Strings {
 pub const PL: Strings = Strings {
     show_window: "Pokaż okno",
     hide_window: "Ukryj okno",
+    open_now: "Otwórz teraz",
     pause_sync: "Wstrzymaj synchronizację",
     resume_sync: "Wznów synchronizację",
     open_settings: "Otwórz ustawienia",
@@ -486,6 +494,7 @@ pub const PL: Strings = Strings {
 pub const PT: Strings = Strings {
     show_window: "Mostrar janela",
     hide_window: "Ocultar janela",
+    open_now: "Abrir agora",
     pause_sync: "Pausar sincronização",
     resume_sync: "Retomar sincronização",
     open_settings: "Abrir configurações",
@@ -544,6 +553,7 @@ pub const PT: Strings = Strings {
 pub const NL: Strings = Strings {
     show_window: "Venster tonen",
     hide_window: "Venster verbergen",
+    open_now: "Nu openen",
     pause_sync: "Synchronisatie pauzeren",
     resume_sync: "Synchronisatie hervatten",
     open_settings: "Instellingen openen",
@@ -744,6 +754,7 @@ impl Strings {
         vec![
             ("show_window", self.show_window),
             ("hide_window", self.hide_window),
+            ("open_now", self.open_now),
             ("pause_sync", self.pause_sync),
             ("resume_sync", self.resume_sync),
             ("open_settings", self.open_settings),
@@ -995,6 +1006,7 @@ mod tests {
     /// user-visible-exception justification.
     const NATIVE_LITERAL_ALLOWLIST: &[&str] = &[
         "show_hide_window",
+        "open_now",
         "pause_sync",
         "resume_sync",
         "current_track",

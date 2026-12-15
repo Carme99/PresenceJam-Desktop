@@ -1,8 +1,34 @@
 # Storage and config
 
-> Where `config.json` and `tokens.json` live, how they are written atomically, the config-integrity layers, startup loading, reconnect, and process state.
+> Where `config.json`, `tokens.json` and `window-state.json` live, how they are written atomically, the config-integrity layers, startup loading, reconnect, and process state.
 >
 > Part of the architecture docs — start at the [architecture index](../../ARCHITECTURE.md).
+
+## Window geometry persistence
+
+The main window remembers its last logical size and position in
+`<app_config_dir>/window-state.json` (Tauri's `app_config_dir()` is the
+bundle-id folder, so this is `%APPDATA%\com.presencejam.app\window-state.json`
+on Windows, `~/Library/Application Support/com.presencejam.app/window-state.json`
+on macOS, and `$XDG_CONFIG_HOME/com.presencejam.app/window-state.json` on
+Linux). `src-tauri/src/window_state.rs` owns the document:
+`{ "width": f64, "height": f64, "x"?: f64, "y"?: f64 }` in logical pixels.
+
+- `tauri.conf.json` declares the main window at 760x860 with a 600x700 minimum
+  and `visible: false`. Setup loads `window-state.json`, validates the saved
+  position against the current monitors (dropping it and centering when the
+  window would land on no monitor, e.g. after a display is disconnected), applies
+  the geometry, and only then shows the window — so it never flashes centred
+  before jumping to its restored position. Start-minimized launches stay hidden.
+- A missing, corrupt, or out-of-range file is ignored (debug log). Dimensions are
+  clamped to the V6 minimum/10000 maximum; `x`/`y` are kept only as a pair inside
+  `|x|, |y| <= 100000`. Wayland position read/write refusals are logged, never
+  fatal.
+- Geometry is captured on close-to-tray `CloseRequested` (before hiding) and on
+  `RunEvent::Exit` — never on every Resize/Move event, so dragging does not flood
+  the disk. Detached Logs/Settings panes never write this file.
+- Writes go through a sibling `window-state.json.tmp` and rename (atomic). The
+  document contains only geometry, no secrets.
 
 ## Config integrity (v4.6 → v5.0)
 

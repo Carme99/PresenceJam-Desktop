@@ -11,6 +11,7 @@ use super::state::{apply_token_load_result, AppState};
 use crate::macos_deeplink;
 use crate::{
     commands, config, diagnostics, history, menu, polling, serve, token_io, tray, updater_bg,
+    window_state,
 };
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -527,8 +528,10 @@ fn setup_keychain_cache() {
     }
 }
 
-/// Load config into `AppState`, honour start-minimized.
-fn setup_config(app: &mut tauri::App, state: &Arc<AppState>, cli_mode: bool) {
+/// Load config into `AppState`, honour start-minimized. Returns whether the
+/// main window must stay hidden at startup (so setup does not show it after
+/// restoring saved geometry).
+fn setup_config(app: &mut tauri::App, state: &Arc<AppState>, cli_mode: bool) -> bool {
     // Load config into AppState
     match config::load_config(&state.caches) {
         Ok(cfg) => {
@@ -539,6 +542,7 @@ fn setup_config(app: &mut tauri::App, state: &Arc<AppState>, cli_mode: bool) {
             config::apply_log_level(&cfg.logging);
             let mut config_guard = state.config.get_mut();
             *config_guard = Some(Arc::new(cfg.clone()));
+            drop(config_guard);
             log::info!("[APP] setup: config loaded into AppState");
 
             // Handle start_minimized setting. On macOS, also switch
@@ -559,7 +563,8 @@ fn setup_config(app: &mut tauri::App, state: &Arc<AppState>, cli_mode: bool) {
             // Issue #679: CLI mode has no window to hide and must not
             // switch the macOS activation policy either — the flag it
             // was asked for has nothing to do with the launch intent.
-            if !cli_mode && (cfg.teams.start_minimized || launched_minimized) {
+            let start_hidden = !cli_mode && (cfg.teams.start_minimized || launched_minimized);
+            if start_hidden {
                 log::info!(
                     "[APP] setup: starting hidden (config start_minimized={}, {}={})",
                     cfg.teams.start_minimized,
@@ -580,10 +585,12 @@ fn setup_config(app: &mut tauri::App, state: &Arc<AppState>, cli_mode: bool) {
                     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
             }
+            start_hidden
         }
 
         Err(e) => {
             log::warn!("[APP] setup: no config found: {}", e);
+            false
         }
     }
 }
@@ -899,8 +906,13 @@ fn setup_gui_surfaces(app: &tauri::App) {
     if let Some(window) = app.get_webview_window("main") {
         if let Err(e) = menu::setup_app_menu(app, &window) {
             log::error!("[APP] setup: Failed to setup application menu: {}", e);
-        } else {
+        } else if menu::app_menu_supported() {
             log::info!("[APP] setup: Application menu initialized successfully");
+        } else {
+            // V6-03b: Windows/Linux have no native menu bar; setup_app_menu is
+            // a deliberate no-op there, so do not log success as if a menu was
+            // installed.
+            log::debug!("[APP] setup: no native application menu on this platform (macOS only)");
         }
     } else {
         log::error!("[APP] setup: could not get main window for menu");
@@ -1139,7 +1151,7 @@ pub fn run() {
 
             let state = setup_state(app);
             setup_keychain_cache();
-            setup_config(app, &state, cli_mode);
+            let start_hidden = setup_config(app, &state, cli_mode);
             setup_secret_migration(app, &state);
             setup_tokens(app, &state, cli_mode);
             if let Some(result) = setup_sync_once(app, &state, sync_once) {
@@ -1151,6 +1163,22 @@ pub fn run() {
             if !cli_mode {
                 setup_deep_links(app);
                 setup_gui_surfaces(app);
+                window_state::apply_saved_geometry(app.handle());
+                // V6-03b: the main window starts hidden (tauri.conf.json
+                // visible:false) so restored geometry is applied before the
+                // first paint. Show it now unless start-minimized applies.
+                if !start_hidden {
+                    if let Some(window) = app.get_webview_window("main") {
+                        match window.show() {
+                            Ok(()) => {
+                                crate::tray::note_window_visibility(&state.caches, true);
+                            }
+                            Err(e) => {
+                                log::warn!("[APP] setup: failed to show main window: {}", e);
+                            }
+                        }
+                    }
+                }
             }
 
             log::info!("[APP] setup: PresenceJam {} started successfully", env!("CARGO_PKG_VERSION"));
@@ -1251,6 +1279,7 @@ pub fn run() {
                     return;
                 }
                 log::info!("[APP] window_event: CloseRequested received, hiding window");
+                window_state::save_main_window(window);
                 let _ = window.hide();
                 // Issue #886: the hide has to reach the tray's visibility mirror,
                 // which is what the dedup key is built from.
@@ -1294,6 +1323,12 @@ pub fn run() {
         // every other quit performs.
         #[cfg(desktop)]
         if matches!(event, tauri::RunEvent::Exit) && !sync_once {
+            // V6-03b: persist the main window's last geometry on the normal
+            // exit path. Detached panes never write here; CLI/daemon modes
+            // have no main window, so the lookup is a no-op.
+            if let Some(window) = app.get_webview_window("main") {
+                window_state::save_main_webview_window(&window);
+            }
             // Order is load-bearing (finding #636, issue #636): the staged
             // update is applied FIRST so a Graph round-trip can never delay an
             // install — and on Windows, where the installer exits the process

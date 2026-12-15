@@ -1,7 +1,6 @@
-use tauri::{
-    menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
-    AppHandle, Emitter, Manager, Runtime, WebviewWindow,
-};
+#[cfg(target_os = "macos")]
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 // Menu item IDs shared by the tray and app menu. The single dispatcher owns
 // the click routing; both modules import the same constants so dispatch and
@@ -88,7 +87,12 @@ pub fn request_graceful_shutdown(app: &AppHandle) {
     });
 }
 
-/// Builds the application menu bar (macOS/Windows) from the installed locale.
+/// Builds the application menu bar from the installed locale.
+///
+/// V6-03b: the native menu bar is macOS-only. Windows and Linux have no
+/// application menu bar, so [`setup_app_menu`] and [`rebuild_app_menu`] never
+/// reach this builder there; the non-macOS arm is a defensive error, not a
+/// second menu layout.
 ///
 /// Generic over the manager so the same builder serves both the startup path
 /// ([`setup_app_menu`], which holds a `&App`) and a live locale change
@@ -102,89 +106,93 @@ pub fn build_app_menu<R: Runtime, M: Manager<R>>(
     manager: &M,
     locale: &crate::i18n::LocaleState,
 ) -> Result<tauri::menu::Menu<R>, String> {
-    let s = locale.strings();
-
-    // The app's own Quit item, shared by both layouts (see the File menu below).
-    let quit_item = MenuItemBuilder::with_id(ID_QUIT, s.menu_quit)
-        .accelerator("CmdOrCtrl+Q")
-        .build(manager)
-        .map_err(|e| e.to_string())?;
-
-    // File menu
-    let file_builder = SubmenuBuilder::new(manager, s.menu_file)
-        .item(
-            &MenuItemBuilder::with_id(ID_SETTINGS, s.menu_settings)
-                .accelerator("CmdOrCtrl+,")
-                .build(manager)
-                .map_err(|e| e.to_string())?,
-        )
-        .item(
-            &MenuItemBuilder::with_id(ID_OPEN_LOGS, s.open_logs_folder)
-                .accelerator("CmdOrCtrl+Shift+L")
-                .build(manager)
-                .map_err(|e| e.to_string())?,
-        )
-        .separator();
-    // #788 item 2: on macOS Cmd+Q lives in the application submenu, where the OS
-    // expects it, so it is left out here — otherwise the bar carries two Quit
-    // items with the same accelerator. It is the SAME `ID_QUIT` item wherever it
-    // sits, so the click still reaches `request_graceful_shutdown`;
-    // `PredefinedMenuItem::quit` is deliberately not used, since it would quit
-    // through the OS and skip the graceful state flush.
     #[cfg(not(target_os = "macos"))]
-    let file_builder = file_builder.item(&quit_item);
-    let file_menu = file_builder.build().map_err(|e| e.to_string())?;
-
-    // Edit menu (standard macOS clipboard shortcuts for text fields)
-    let edit_menu = SubmenuBuilder::new(manager, s.menu_edit)
-        .item(&PredefinedMenuItem::undo(manager, None).map_err(|e| e.to_string())?)
-        .item(&PredefinedMenuItem::redo(manager, None).map_err(|e| e.to_string())?)
-        .separator()
-        .item(&PredefinedMenuItem::cut(manager, None).map_err(|e| e.to_string())?)
-        .item(&PredefinedMenuItem::copy(manager, None).map_err(|e| e.to_string())?)
-        .item(&PredefinedMenuItem::paste(manager, None).map_err(|e| e.to_string())?)
-        .item(&PredefinedMenuItem::select_all(manager, None).map_err(|e| e.to_string())?)
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    // View menu
-    let view_menu = SubmenuBuilder::new(manager, s.menu_view)
-        .item(
-            &MenuItemBuilder::with_id(ID_SHOW_DASHBOARD, s.menu_show_dashboard)
-                .accelerator("CmdOrCtrl+1")
-                .build(manager)
-                .map_err(|e| e.to_string())?,
-        )
-        .item(
-            &MenuItemBuilder::with_id(ID_SHOW_LOGS, s.menu_show_logs)
-                .accelerator("CmdOrCtrl+2")
-                .build(manager)
-                .map_err(|e| e.to_string())?,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    // Help menu
-    // No accelerator for About — intentional (no standard macOS convention)
-    let help_menu = SubmenuBuilder::new(manager, s.menu_help)
-        .item(
-            &MenuItemBuilder::with_id(ID_ABOUT, s.menu_about)
-                .build(manager)
-                .map_err(|e| e.to_string())?,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    // Build the full menu bar.
-    //
-    // #788 item 2: on macOS the FIRST submenu is what the OS renders as the
-    // application menu — the title in the menu bar, plus the conventional
-    // About/Hide/Quit items and Cmd+Q. Installing this bar app-wide without it
-    // would title the app menu "File" and drop the standard items, trading one
-    // macOS defect for a subtler one. `Menu::default` supplies exactly that
-    // submenu, so prepend it there and nowhere else.
+    {
+        let _ = (manager, locale);
+        Err("[MENU] build_app_menu is macOS-only".to_string())
+    }
     #[cfg(target_os = "macos")]
     {
+        let s = locale.strings();
+
+        // The app's own Quit item, shared by both layouts (see the File menu below).
+        let quit_item = MenuItemBuilder::with_id(ID_QUIT, s.menu_quit)
+            .accelerator("CmdOrCtrl+Q")
+            .build(manager)
+            .map_err(|e| e.to_string())?;
+
+        // File menu
+        let file_builder = SubmenuBuilder::new(manager, s.menu_file)
+            .item(
+                &MenuItemBuilder::with_id(ID_SETTINGS, s.menu_settings)
+                    .accelerator("CmdOrCtrl+,")
+                    .build(manager)
+                    .map_err(|e| e.to_string())?,
+            )
+            .item(
+                &MenuItemBuilder::with_id(ID_OPEN_LOGS, s.open_logs_folder)
+                    .accelerator("CmdOrCtrl+Shift+L")
+                    .build(manager)
+                    .map_err(|e| e.to_string())?,
+            )
+            .separator();
+        // #788 item 2: on macOS Cmd+Q lives in the application submenu, where the OS
+        // expects it, so it is left out here — otherwise the bar would carry two Quit
+        // items with the same accelerator. It is the SAME `ID_QUIT` item wherever it
+        // sits, so the click still reaches `request_graceful_shutdown`;
+        // `PredefinedMenuItem::quit` is deliberately not used, since it would quit
+        // through the OS and skip the graceful state flush.
+        let file_menu = file_builder.build().map_err(|e| e.to_string())?;
+
+        // Edit menu (standard macOS clipboard shortcuts for text fields)
+        let edit_menu = SubmenuBuilder::new(manager, s.menu_edit)
+            .item(&PredefinedMenuItem::undo(manager, None).map_err(|e| e.to_string())?)
+            .item(&PredefinedMenuItem::redo(manager, None).map_err(|e| e.to_string())?)
+            .separator()
+            .item(&PredefinedMenuItem::cut(manager, None).map_err(|e| e.to_string())?)
+            .item(&PredefinedMenuItem::copy(manager, None).map_err(|e| e.to_string())?)
+            .item(&PredefinedMenuItem::paste(manager, None).map_err(|e| e.to_string())?)
+            .item(&PredefinedMenuItem::select_all(manager, None).map_err(|e| e.to_string())?)
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        // View menu
+        let view_menu = SubmenuBuilder::new(manager, s.menu_view)
+            .item(
+                &MenuItemBuilder::with_id(ID_SHOW_DASHBOARD, s.menu_show_dashboard)
+                    .accelerator("CmdOrCtrl+1")
+                    .build(manager)
+                    .map_err(|e| e.to_string())?,
+            )
+            .item(
+                &MenuItemBuilder::with_id(ID_SHOW_LOGS, s.menu_show_logs)
+                    .accelerator("CmdOrCtrl+2")
+                    .build(manager)
+                    .map_err(|e| e.to_string())?,
+            )
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        // Help menu
+        // No accelerator for About — intentional (no standard macOS convention)
+        let help_menu = SubmenuBuilder::new(manager, s.menu_help)
+            .item(
+                &MenuItemBuilder::with_id(ID_ABOUT, s.menu_about)
+                    .build(manager)
+                    .map_err(|e| e.to_string())?,
+            )
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        // Build the full menu bar.
+        //
+        // #788 item 2: on macOS the FIRST submenu is what the OS renders as the
+        // application menu — the title in the menu bar, plus the conventional
+        // About/Hide/Quit items and Cmd+Q. Installing this bar app-wide without it
+        // would title the app menu "File" and drop the standard items, trading one
+        // macOS defect for a subtler one. `Menu::default` supplies exactly that
+        // submenu, so prepend it there and nowhere else.
+        //
         // Mirrors the app submenu `tauri::menu::Menu::default` builds, but as a
         // `Submenu` — a macOS menubar `Menu` may only contain `Submenu`s, so
         // `Menu::default`'s `Menu` cannot be nested here. Building it inline also
@@ -222,25 +230,13 @@ pub fn build_app_menu<R: Runtime, M: Manager<R>>(
             sep_2,
             quit_ref,
         ];
-        // Fully qualified rather than imported: `Submenu` is only used by this
-        // macOS arm, so a top-level `use` would be an unused import (and a
-        // clippy -D warnings failure) on every other platform.
+        // Fully qualified rather than imported: `Submenu` is used only by this
+        // macOS arm.
         let app_submenu =
             tauri::menu::Submenu::with_items(app_handle, pkg_info.name.clone(), true, &app_items)
                 .map_err(|e| format!("Failed to build the macOS app submenu: {}", e))?;
         MenuBuilder::new(manager)
             .item(&app_submenu)
-            .item(&file_menu)
-            .item(&edit_menu)
-            .item(&view_menu)
-            .item(&help_menu)
-            .build()
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        // Windows and Linux keep exactly the bar they had before #788.
-        MenuBuilder::new(manager)
             .item(&file_menu)
             .item(&edit_menu)
             .item(&view_menu)
@@ -275,8 +271,21 @@ fn apply_app_menu<R: Runtime>(
         .map_err(|e| format!("Failed to set app menu: {}", e))
 }
 
+/// Whether this platform has a native application menu bar the app installs.
+///
+/// V6-03b: only macOS renders the localized File/Edit/View/Help bar; Windows
+/// and Linux use their own title bar and tray menu, so the setup/rebuild paths
+/// are no-ops there instead of installing a menu that would appear as a bar.
+pub(crate) fn app_menu_supported() -> bool {
+    cfg!(target_os = "macos")
+}
+
 /// Builds and applies the application menu bar for the startup path.
 pub fn setup_app_menu(app: &tauri::App, _window: &WebviewWindow) -> Result<(), String> {
+    if !app_menu_supported() {
+        log::debug!("[MENU] setup_app_menu: no native menu bar on this platform; skipping");
+        return Ok(());
+    }
     // 4.7.0 (issue #674): install the locale stored in the config before the
     // labels are read. `setup_tray` does the same, so the menu stays correct
     // even when the tray failed to initialise.
@@ -291,6 +300,10 @@ pub fn setup_app_menu(app: &tauri::App, _window: &WebviewWindow) -> Result<(), S
 /// Rebuilds the application menu bar for the newly installed locale (issue
 /// #674), so switching language relabels the native menu without a restart.
 pub fn rebuild_app_menu(app: &AppHandle) -> Result<(), String> {
+    if !app_menu_supported() {
+        log::debug!("[MENU] rebuild_app_menu: no native menu bar on this platform; skipping");
+        return Ok(());
+    }
     let state = app.state::<std::sync::Arc<crate::AppState>>();
     let menu = build_app_menu(app, &state.locale)?;
     apply_app_menu(app, menu)?;
@@ -362,7 +375,60 @@ pub(crate) fn handle_app_menu_event(target: &impl AppMenuEventTarget, event_id: 
 
 #[cfg(test)]
 mod tests {
-    use super::{handle_app_menu_event, AppMenuEventTarget};
+    use super::{app_menu_supported, handle_app_menu_event, AppMenuEventTarget};
+
+    /// V6-03b: the native app menu bar is macOS-only. On Windows/Linux both
+    /// entry points return Ok(()) before building or applying a menu, and
+    /// neither logs success as if a menu had been installed.
+    #[test]
+    fn app_menu_is_macos_only_and_non_macos_paths_are_noops() {
+        assert_eq!(
+            app_menu_supported(),
+            cfg!(target_os = "macos"),
+            "the app menu is supported exactly on macOS"
+        );
+        let src = include_str!("menu.rs");
+        let prod = src
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("menu.rs has a tests module");
+        for (sig, success_log) in [
+            (
+                "pub fn setup_app_menu(",
+                "setup_app_menu: app menu bar created successfully",
+            ),
+            (
+                "pub fn rebuild_app_menu(",
+                "rebuild_app_menu: app menu bar relabelled for the new locale",
+            ),
+        ] {
+            let idx = prod
+                .find(sig)
+                .unwrap_or_else(|| panic!("menu.rs must define {sig}"));
+            let tail = &prod[idx..];
+            let guard_pos = tail
+                .find("if !app_menu_supported()")
+                .expect("guard present");
+            let build_pos = tail
+                .find("= build_app_menu(")
+                .expect("build_app_menu call present");
+            assert!(guard_pos < build_pos, "{sig} guard must precede the build");
+            let success_pos = tail
+                .find(success_log)
+                .unwrap_or_else(|| panic!("{sig} must keep its success log"));
+            assert!(
+                build_pos < success_pos,
+                "{sig} must not log success before the macOS build"
+            );
+            // The guard returns before the build, so the non-macOS path can
+            // never reach the success log.
+            let early_return = tail[guard_pos..build_pos].contains("return Ok(())");
+            assert!(
+                early_return,
+                "{sig} non-macOS guard must return Ok(()) without installing a menu"
+            );
+        }
+    }
 
     /// Issue #918: drive the production unknown-event branch and capture the
     /// record at its logging seam. Reverting the dispatcher to interpolate the
