@@ -258,29 +258,32 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
         // Dashboard; the Diagnostics pane is reachable from there.
         await openApp(page, locale);
         await page.goto('/');
-        // At <=640px the Dashboard collapses its five nav buttons into the
-        // overflow menu (#954), so the Diagnostics control is not a top-level
-        // button at these widths. Open the menu first, exactly as
-        // dashboard-header.spec.ts does. The LogViewer case above sidesteps
-        // this by navigating straight to /detached/logs.
-        // #954 collapses the five nav buttons into the overflow menu at <=640px,
-        // and both widths under test are inside that range, so the menu button is
-        // deterministically present. Wait for it rather than branching on
-        // `isVisible()`: that answers immediately for an element that has not
-        // rendered yet, so a slow boot would fall through to the hidden inline
-        // button and burn the whole 30s timeout.
-        const overflow = page.locator('.more-btn');
-        await expect(overflow).toBeVisible();
-        await overflow.click();
-        // The overflow item renders `dashboard.diagnostics` ("Diagnostics"),
-        // while the inline button carried `dashboard.openDiagnosticsAria`
-        // ("Open diagnostics") — different strings, so match on the item's own
-        // label.
-        const item = page
-          .locator('.header-menu [role="menuitem"]')
-          .filter({ hasText: DIAGNOSTICS_MENU_LABEL[locale] });
-        await expect(item).toHaveCount(1);
-        await item.click();
+        // The Dashboard collapses its five nav buttons into the overflow menu
+        // at <=640px (#954). At the 760px default the Diagnostics control is
+        // an inline header button; at the 600px minimum it lives in the
+        // overflow menu. Branch on the width under test (the same cut-over
+        // dashboard-header.spec.ts pins) instead of waiting for `.more-btn` at
+        // a width where the nav never collapses.
+        if (width > 640) {
+          const inline = page.locator(
+            `.header-extra button[aria-label="${DIAGNOSTICS_ARIA_LABEL[locale]}"]`
+          );
+          await expect(inline).toBeVisible();
+          await inline.click();
+        } else {
+          const overflow = page.locator('.more-btn');
+          await expect(overflow).toBeVisible();
+          await overflow.click();
+          // The overflow item renders `dashboard.diagnostics` ("Diagnostics"),
+          // while the inline button carries `dashboard.openDiagnosticsAria`
+          // ("Open diagnostics") — different strings, so match on the item's
+          // own label.
+          const item = page
+            .locator('.header-menu [role="menuitem"]')
+            .filter({ hasText: DIAGNOSTICS_MENU_LABEL[locale] });
+          await expect(item).toHaveCount(1);
+          await item.click();
+        }
         const toolbar = page.locator('.diagnostics .toolbar');
         await expect(toolbar).toBeVisible();
 

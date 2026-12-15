@@ -1087,6 +1087,11 @@ mod tests {
     /// field-for-field equality with the direct shared derivation. An inline
     /// second copy that drifts (different defaults, a skipped flag, a stale
     /// cache read) fails the equality without any source scan.
+    ///
+    /// The two global manual-status fields are the only exception: they come
+    /// from process-wide `MANUAL_STATUS` / `RECENT_STATUSES` statics that
+    /// parallel status tests mutate between the direct and offloaded
+    /// snapshots, so normalise only those two keys before comparing.
     #[test]
     fn test_get_sync_status_offload_assembles_through_the_shared_derivation() {
         use super::{sync_status_from_state, sync_status_offloaded, AppState};
@@ -1114,9 +1119,22 @@ mod tests {
         );
         let offloaded = tauri::async_runtime::block_on(sync_status_offloaded(Arc::clone(&state)))
             .expect("the offloaded snapshot must be produced");
+        let mut offloaded_json =
+            serde_json::to_value(&offloaded).expect("SyncStatus must serialise");
+        let mut direct_json = serde_json::to_value(&direct).expect("SyncStatus must serialise");
+        // Parallel status tests mutate the process-global manual-status record;
+        // compare every other field exactly.
+        for value in [&mut offloaded_json, &mut direct_json] {
+            if let Some(map) = value.as_object_mut() {
+                map.insert("manual_status".to_string(), serde_json::Value::Null);
+                map.insert(
+                    "recent_manual_statuses".to_string(),
+                    serde_json::Value::Array(Vec::new()),
+                );
+            }
+        }
         assert_eq!(
-            serde_json::to_value(&offloaded).expect("SyncStatus must serialise"),
-            serde_json::to_value(&direct).expect("SyncStatus must serialise"),
+            offloaded_json, direct_json,
             "the offload must return exactly what the shared derivation assembles — a duplicated assembly that drifts fails here (issues #679, #879)"
         );
     }

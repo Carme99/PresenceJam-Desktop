@@ -29,6 +29,75 @@ pub const MAX_POSITION_ABS: f64 = 100_000.0;
 /// File name inside the app config dir.
 pub const FILE_NAME: &str = "window-state.json";
 
+/// A monitor's logical-pixel rectangle, kept independent of Tauri so the
+/// restore-position validation is pure and unit-testable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl MonitorRect {
+    /// True when the window rectangle overlaps this monitor by a positive
+    /// area. Touching only an edge does not count.
+    pub fn intersects(&self, x: f64, y: f64, width: f64, height: f64) -> bool {
+        x < self.x + self.width
+            && x + width > self.x
+            && y < self.y + self.height
+            && y + height > self.y
+    }
+}
+
+/// Drop the saved position when it no longer intersects any current monitor
+/// (for example a display was disconnected since the geometry was saved).
+///
+/// An empty monitor list means the platform could not enumerate displays;
+/// the saved position is then kept untouched rather than discarded. On
+/// Wayland the compositor may refuse position reads/queries, so callers keep
+/// the same tolerant fallback and log positioning failures instead of failing
+/// startup.
+pub fn fit_position_to_monitors(
+    geometry: &WindowGeometry,
+    monitors: &[MonitorRect],
+) -> WindowGeometry {
+    let (Some(x), Some(y)) = (geometry.x, geometry.y) else {
+        return *geometry;
+    };
+    if monitors.is_empty()
+        || monitors
+            .iter()
+            .any(|monitor| monitor.intersects(x, y, geometry.width, geometry.height))
+    {
+        return *geometry;
+    }
+    WindowGeometry {
+        x: None,
+        y: None,
+        ..*geometry
+    }
+}
+
+/// Convert a live Tauri monitor into its logical rectangle.
+fn monitor_to_rect(monitor: &tauri::Monitor) -> Option<MonitorRect> {
+    let scale = monitor.scale_factor();
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let position = monitor.position().to_logical::<f64>(scale);
+    let size = monitor.size().to_logical::<f64>(scale);
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return None;
+    }
+    Some(MonitorRect {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
 /// Saved logical-pixel geometry of the main window.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowGeometry {
@@ -241,6 +310,10 @@ pub fn apply_geometry<R: Runtime>(window: &tauri::WebviewWindow<R>, geometry: &W
 }
 
 /// Load the saved geometry and apply it to the `main` window during setup.
+///
+/// A saved position that intersects no current monitor is dropped and the
+/// window is re-centered there instead. Monitor enumeration failures (and
+/// Wayland position-set refusals) are logged, never fatal.
 pub fn apply_saved_geometry<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window("main") else {
         log::debug!("[WINDOW] no main window yet; skipping saved geometry");
@@ -249,10 +322,41 @@ pub fn apply_saved_geometry<R: Runtime>(app: &AppHandle<R>) {
     let Some(dir) = app_config_dir(app) else {
         return;
     };
-    let Some(geometry) = load_geometry(&dir) else {
+    let Some(mut geometry) = load_geometry(&dir) else {
         return;
     };
+    let had_position = geometry.x.is_some() && geometry.y.is_some();
+    match window.available_monitors() {
+        Ok(monitors) => {
+            let rects: Vec<MonitorRect> = monitors.iter().filter_map(monitor_to_rect).collect();
+            if !rects.is_empty() {
+                let fitted = fit_position_to_monitors(&geometry, &rects);
+                if had_position && fitted.x.is_none() {
+                    log::info!(
+                        "[WINDOW] saved position intersects no current monitor; centering instead"
+                    );
+                }
+                geometry = fitted;
+            }
+        }
+        Err(e) => {
+            // Wayland compositors may not expose monitor enumeration; keep the
+            // saved position and let set_position report any refusal.
+            log::debug!(
+                "[WINDOW] could not enumerate monitors ({}); keeping saved position",
+                e
+            );
+        }
+    }
     apply_geometry(&window, &geometry);
+    if had_position && geometry.x.is_none() {
+        if let Err(e) = window.center() {
+            log::warn!(
+                "[WINDOW] failed to center window after dropping off-screen position: {}",
+                e
+            );
+        }
+    }
     log::info!(
         "[WINDOW] restored main window geometry {}x{} at ({:?}, {:?})",
         geometry.width,
@@ -382,7 +486,8 @@ mod tests {
     }
 
     /// V6-03b window contract: tauri.conf.json main window is 760x860 with a
-    /// 600x700 minimum, and the persistence bounds match that minimum.
+    /// 600x700 minimum, starts hidden so setup can restore geometry before the
+    /// first paint, and the persistence bounds match that minimum.
     #[test]
     fn tauri_conf_pins_the_v6_window_contract() {
         let conf: serde_json::Value =
@@ -397,8 +502,105 @@ mod tests {
         assert_eq!(main["height"], 860);
         assert_eq!(main["minWidth"], 600);
         assert_eq!(main["minHeight"], 700);
+        assert_eq!(
+            main["visible"], false,
+            "the main window must start hidden so restored geometry never flashes centred first"
+        );
         assert_eq!(MIN_WIDTH, 600.0);
         assert_eq!(MIN_HEIGHT, 700.0);
+    }
+
+    #[test]
+    fn fit_position_keeps_a_position_on_a_current_monitor() {
+        let monitor = MonitorRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let geometry = WindowGeometry {
+            width: 760.0,
+            height: 860.0,
+            x: Some(100.0),
+            y: Some(80.0),
+        };
+        assert_eq!(
+            fit_position_to_monitors(&geometry, &[monitor]),
+            geometry,
+            "a visible on-monitor position must be preserved"
+        );
+        // Touching the monitor edge with a positive overlap still counts.
+        let edge = WindowGeometry {
+            x: Some(1800.0),
+            y: Some(960.0),
+            ..geometry
+        };
+        assert_eq!(fit_position_to_monitors(&edge, &[monitor]), edge);
+    }
+
+    #[test]
+    fn fit_position_drops_disconnected_display_position() {
+        let remaining = MonitorRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let on_removed_secondary = WindowGeometry {
+            width: 760.0,
+            height: 860.0,
+            x: Some(2600.0),
+            y: Some(200.0),
+        };
+        let fitted = fit_position_to_monitors(&on_removed_secondary, &[remaining]);
+        assert_eq!(
+            (fitted.x, fitted.y),
+            (None, None),
+            "a position on a disconnected monitor must be dropped so the window centers"
+        );
+        assert_eq!((fitted.width, fitted.height), (760.0, 860.0));
+    }
+
+    #[test]
+    fn fit_position_handles_negative_and_multi_monitor_layouts() {
+        let monitors = [
+            MonitorRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+            },
+            MonitorRect {
+                x: -1280.0,
+                y: 0.0,
+                width: 1280.0,
+                height: 1024.0,
+            },
+        ];
+        let left = WindowGeometry {
+            width: 760.0,
+            height: 860.0,
+            x: Some(-900.0),
+            y: Some(50.0),
+        };
+        assert_eq!(
+            fit_position_to_monitors(&left, &monitors),
+            left,
+            "a negative-coordinate monitor is still a real monitor"
+        );
+        let off = WindowGeometry {
+            x: Some(-5000.0),
+            y: Some(50.0),
+            ..left
+        };
+        assert_eq!(
+            fit_position_to_monitors(&off, &monitors).x,
+            None,
+            "a position outside every monitor rect is dropped"
+        );
+        // An empty monitor list (enumeration unavailable, e.g. Wayland) keeps
+        // the saved position rather than discarding it.
+        assert_eq!(fit_position_to_monitors(&left, &[]), left);
     }
 
     /// Setup must restore the saved geometry and the live close/exit hooks
@@ -424,6 +626,17 @@ mod tests {
         assert!(
             surfaces < apply,
             "saved geometry must be applied after setup_gui_surfaces"
+        );
+        let show = setup_body
+            .find("window.show()")
+            .expect("setup must show the main window after restoring geometry");
+        assert!(
+            apply < show,
+            "the main window must start hidden and show only after restored geometry is applied"
+        );
+        assert!(
+            setup_body.contains("if !start_hidden"),
+            "start-minimized launches must not be shown after geometry restore"
         );
         let close_idx = prod
             .find("tauri::WindowEvent::CloseRequested")

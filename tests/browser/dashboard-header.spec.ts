@@ -177,8 +177,8 @@ test('collapses the five nav buttons into one overflow menu only when compact', 
     const compactPage = await compact.newPage();
     await openDashboard(compactPage, 'de');
     const compactHeader = await measureHeader(compactPage);
-    expect(compactHeader.inlineNavVisible, '400px still shows all five nav buttons').toBe(false);
-    expect(compactHeader.overflowButtonVisible, '400px has no overflow menu').toBe(true);
+    expect(compactHeader.inlineNavVisible, '600px min must hide the inline nav buttons').toBe(false);
+    expect(compactHeader.overflowButtonVisible, '600px min must offer the overflow menu').toBe(true);
 
     // The menu holds the same five actions, and its entries are reachable.
     await compactPage.locator('.more-btn').click();
@@ -186,8 +186,8 @@ test('collapses the five nav buttons into one overflow menu only when compact', 
 
     // P5: the menu must be openable AND navigable by keyboard. A toggle that
     // only reveals the items leaves every one of them skipped by Tab — the
-    // menu would work for pointer users only, and it does so at the shipped
-    // 760px default, not just at the 600px minimum.
+    // menu would work for pointer users only. The compact width exercises the
+    // overflow menu; the wide width below exercises the inline row.
     // The menu is open from the click above; Escape returns focus to the toggle.
     await compactPage.keyboard.press('Escape');
     await expect(compactPage.locator('.more-btn')).toBeFocused();
