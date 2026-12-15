@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { setContext, type Snippet } from 'svelte';
+  import { FIELD_CONTEXT, type FieldContext } from './field-context';
 
   interface Props {
     label?: string;
@@ -9,6 +10,8 @@
     error?: string;
     required?: boolean;
     optional?: boolean;
+    /** Caller-supplied optional marker text (no hard-coded English). */
+    optionalLabel?: string;
     children?: Snippet;
     class?: string;
   }
@@ -20,6 +23,7 @@
     error,
     required = false,
     optional = false,
+    optionalLabel,
     children,
     class: className = ''
   }: Props = $props();
@@ -28,6 +32,26 @@
   let controlId = $derived(id ?? `ui-field-${uid}`);
   let hintId = $derived(hint ? `${controlId}-hint` : undefined);
   let errorId = $derived(error ? `${controlId}-error` : undefined);
+  let describedBy = $derived([hintId, errorId].filter(Boolean).join(' ') || undefined);
+  let showOptional = $derived(optional && !required && Boolean(optionalLabel));
+
+  // Callers (or a child control component reading getFieldContext()) can wire
+  // these ids/aria state onto the control rendered in the children snippet.
+  const context: FieldContext = {
+    get id() {
+      return controlId;
+    },
+    get describedBy() {
+      return describedBy;
+    },
+    get invalid() {
+      return Boolean(error);
+    },
+    get error() {
+      return error;
+    }
+  };
+  setContext(FIELD_CONTEXT, context);
 </script>
 
 <div class="ui-field {className}" data-invalid={error ? 'true' : undefined}>
@@ -35,7 +59,7 @@
     <label class="ui-field__label" for={controlId}>
       {label}
       {#if required}<span class="ui-field__required" aria-hidden="true">*</span>{/if}
-      {#if optional}<span class="ui-field__optional">(optional)</span>{/if}
+      {#if showOptional}<span class="ui-field__optional">{optionalLabel}</span>{/if}
     </label>
   {/if}
   <div class="ui-field__control">

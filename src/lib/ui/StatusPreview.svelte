@@ -7,10 +7,11 @@
     state?: string;
     tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
     meta?: string;
-    label?: string;
+    /** Caller-supplied label for the preview region. */
+    label: string;
   }
 
-  let { status, state, tone = 'accent', meta, label = 'Teams status' }: Props = $props();
+  let { status, state, tone = 'accent', meta, label }: Props = $props();
 </script>
 
 <section class="ui-status-preview" aria-label={label}>
@@ -58,6 +59,12 @@
     line-height: var(--lh-tight);
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+  /* DESIGN.md §Type: status hero is 24–25px on wide layouts. */
+  @media (min-width: 900px) {
+    .ui-status-preview__status {
+      font-size: 25px;
+    }
   }
   .ui-status-preview__meta {
     margin: 0;

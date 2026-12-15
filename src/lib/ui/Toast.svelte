@@ -8,7 +8,8 @@
     message?: string;
     tone?: 'info' | 'success' | 'warning' | 'danger';
     dismissible?: boolean;
-    dismissLabel?: string;
+    /** Caller-supplied accessible name for the dismiss control. */
+    dismissLabel: string;
     actionLabel?: string;
     onDismiss?: () => void;
     onAction?: () => void;
@@ -20,7 +21,7 @@
     message,
     tone = 'info',
     dismissible = false,
-    dismissLabel = 'Dismiss',
+    dismissLabel,
     actionLabel,
     onDismiss,
     onAction,
@@ -118,8 +119,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: var(--ctl-h);
+    height: var(--ctl-h);
+    min-width: var(--ctl-h-sm);
+    min-height: var(--ctl-h-sm);
     padding: 0;
     border: 0;
     border-radius: var(--r-sm);

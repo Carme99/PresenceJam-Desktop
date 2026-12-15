@@ -59,7 +59,8 @@ components already consume them. Add new roles only where they earn their keep.
 The dark `--border-input` is one step lighter than the draft `#4d5a52` so a field edge clears the
 3:1 non-text contrast minimum against both `--bg-surface` and `--bg-elevated`.
 
-Soft variants are 12–16% alpha of the semantic colour. `--accent` is for primary actions, active
+Soft variants are 12–16% alpha of the semantic colour (light `--danger-soft` and `--info-soft`
+are 14%). `--accent` is for primary actions, active
 nav and live/OK. Amber is gated/attention. Red is failure/destructive. Do not use green for
 destructive or warning.
 
@@ -82,6 +83,7 @@ destructive or warning.
   `--r-pill: 999px` only for status chips/badges.
 - No panel shadows. `--shadow-1` is for subtle controls only; `--shadow-2` only on floating
   sheets/menus. Hairline borders do the work.
+- Floating layers: `--z-tooltip: 100`, `--z-update-banner: 1000`, `--z-sheet: 1100`.
 - Focus: 2px solid `--accent-text`, 2px offset, on interactive elements only. **Never paint a
   focus ring on a programmatically focused heading** (`[data-view-heading]` must opt out while
   remaining screen-reader focusable).
@@ -99,7 +101,7 @@ destructive or warning.
 
 ## Components (`src/lib/ui/`)
 
-Build and export: `Button`, `IconButton`, `Switch`, `SegmentedControl`, `Field`, `Select`,
+Build and export: `Icon`, `Button`, `IconButton`, `Switch`, `SegmentedControl`, `Field`, `Select`,
 `Card`, `Badge`, `Banner`, `EmptyState`, `Sheet`, `Stepper`, `NavRail`, `SettingRow`,
 `RuleCard`, `Timeline`, `Stat`, `Toast`, `Tooltip`, `StatusPreview`.
 

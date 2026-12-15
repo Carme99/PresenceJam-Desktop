@@ -11,11 +11,12 @@
     steps: Step[];
     /** Index of the active step; used when a step has no explicit status. */
     current?: number;
-    label?: string;
+    /** Accessible name for the ordered step list. */
+    label: string;
     orientation?: 'horizontal' | 'vertical';
   }
 
-  let { steps, current = 0, label = 'Steps', orientation = 'vertical' }: Props = $props();
+  let { steps, current = 0, label, orientation = 'vertical' }: Props = $props();
 
   function statusFor(step: Step, index: number): 'done' | 'active' | 'todo' | 'error' {
     return step.status ?? (index < current ? 'done' : index === current ? 'active' : 'todo');

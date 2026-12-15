@@ -11,8 +11,9 @@
     disabledReason?: string;
     editable?: boolean;
     deletable?: boolean;
-    editLabel?: string;
-    deleteLabel?: string;
+    /** Caller-supplied accessible names for the row actions. */
+    editLabel: string;
+    deleteLabel: string;
     onToggle?: (enabled: boolean) => void;
     onedit?: () => void;
     ondelete?: () => void;
@@ -27,8 +28,8 @@
     disabledReason,
     editable = false,
     deletable = false,
-    editLabel = 'Edit',
-    deleteLabel = 'Delete',
+    editLabel,
+    deleteLabel,
     onToggle,
     onedit,
     ondelete,

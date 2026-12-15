@@ -6,7 +6,8 @@
     placement?: 'top' | 'bottom' | 'left' | 'right';
     /** Force the tooltip visible (useful for tests and pinned states). */
     open?: boolean;
-    children?: Snippet;
+    /** Snippet receives `describedBy` so it can label the interactive trigger. */
+    children: Snippet<[{ describedBy: string }]>;
   }
 
   let { content, placement = 'top', open = false, children }: Props = $props();
@@ -16,8 +17,8 @@
 </script>
 
 <span class="ui-tooltip" class:ui-tooltip--open={open} data-placement={placement}>
-  <span class="ui-tooltip__trigger" aria-describedby={tooltipId}>
-    {@render children?.()}
+  <span class="ui-tooltip__trigger">
+    {@render children({ describedBy: tooltipId })}
   </span>
   <span class="ui-tooltip__bubble" id={tooltipId} role="tooltip">{content}</span>
 </span>

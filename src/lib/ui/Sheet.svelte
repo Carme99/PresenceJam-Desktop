@@ -6,7 +6,8 @@
     open?: boolean;
     title: string;
     side?: 'right' | 'left' | 'bottom';
-    closeLabel?: string;
+    /** Caller-supplied accessible name for the close control (no English default). */
+    closeLabel: string;
     onclose?: () => void;
     children?: Snippet;
     footer?: Snippet;
@@ -16,7 +17,7 @@
     open = $bindable(false),
     title,
     side = 'right',
-    closeLabel = 'Close',
+    closeLabel,
     onclose,
     children,
     footer
@@ -26,18 +27,78 @@
   let titleId = $derived(`ui-sheet-title-${uid}`);
   let panel: HTMLDivElement | undefined = $state();
 
+  let restoreTarget: HTMLElement | null = null;
+  let previousOverflow = '';
+  let scrollLocked = false;
+
   function close() {
     open = false;
     onclose?.();
   }
 
+  function focusableElements(): HTMLElement[] {
+    if (!panel) return [];
+    return [
+      ...panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ].filter((el) => el.getAttribute('aria-hidden') !== 'true');
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     if (!open) return;
+
     if (event.key === 'Escape') {
       event.preventDefault();
       close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+
+    const focusable = focusableElements();
+    if (focusable.length === 0) {
+      event.preventDefault();
+      panel?.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    const inside =
+      active instanceof Node && active !== panel && panel !== undefined && panel.contains(active);
+
+    if (!inside) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
     }
   }
+
+  // Modal lifecycle: remember focus, lock body scroll, restore both on close.
+  $effect(() => {
+    if (!open) return;
+    restoreTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    scrollLocked = true;
+    return () => {
+      if (scrollLocked) {
+        document.body.style.overflow = previousOverflow;
+        scrollLocked = false;
+      }
+      const target = restoreTarget;
+      restoreTarget = null;
+      if (target && typeof target.focus === 'function') target.focus();
+    };
+  });
 
   $effect(() => {
     if (!open) return;
@@ -48,7 +109,12 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if open}
-  <div class="ui-sheet" class:ui-sheet--right={side === 'right'} class:ui-sheet--left={side === 'left'} class:ui-sheet--bottom={side === 'bottom'}>
+  <div
+    class="ui-sheet"
+    class:ui-sheet--right={side === 'right'}
+    class:ui-sheet--left={side === 'left'}
+    class:ui-sheet--bottom={side === 'bottom'}
+  >
     <div class="ui-sheet__backdrop" aria-hidden="true" onclick={close}></div>
     <div
       class="ui-sheet__panel"
@@ -78,7 +144,7 @@
   .ui-sheet {
     position: fixed;
     inset: 0;
-    z-index: var(--z-update-banner);
+    z-index: var(--z-sheet);
     display: flex;
   }
   .ui-sheet--right {

@@ -15,12 +15,13 @@
     items: NavItem[];
     active: string;
     footerItems?: NavItem[];
-    label?: string;
+    /** Accessible name for the navigation landmark. */
+    label: string;
     onselect?: (id: string) => void;
     footer?: Snippet;
   }
 
-  let { items, active, footerItems = [], label = 'Primary', onselect, footer }: Props = $props();
+  let { items, active, footerItems = [], label, onselect, footer }: Props = $props();
 </script>
 
 <nav class="ui-navrail" aria-label={label}>
@@ -32,7 +33,7 @@
           class="ui-navrail__button"
           class:ui-navrail__button--active={active === item.id}
           aria-current={active === item.id ? 'page' : undefined}
-          aria-label={item.label}
+          aria-label={item.badge ? `${item.label} (${item.badge})` : item.label}
           title={item.label}
           disabled={item.disabled}
           onclick={() => onselect?.(item.id)}
@@ -57,7 +58,7 @@
                 class="ui-navrail__button"
                 class:ui-navrail__button--active={active === item.id}
                 aria-current={active === item.id ? 'page' : undefined}
-                aria-label={item.label}
+                aria-label={item.badge ? `${item.label} (${item.badge})` : item.label}
                 title={item.label}
                 disabled={item.disabled}
                 onclick={() => onselect?.(item.id)}

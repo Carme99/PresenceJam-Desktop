@@ -61,6 +61,7 @@
   /* Z-stack */
   --z-tooltip: 100;
   --z-update-banner: 1000;
+  --z-sheet: 1100;
 
   /* Theme-preview swatches (#904). These are PREVIEW-ONLY constants, and
      deliberately NOT --bg-base / --bg-elevated: the appearance picker paints
@@ -203,9 +204,9 @@
   --warning: #8a5d00;
   --warning-soft: rgba(138, 93, 0, 0.12);
   --danger:  #a4262c;
-  --danger-soft: rgba(164, 38, 44, 0.10);
+  --danger-soft: rgba(164, 38, 44, 0.14);
   --info:    #3d5b66;
-  --info-soft: rgba(61, 91, 102, 0.10);
+  --info-soft: rgba(61, 91, 102, 0.14);
 
   --selection-bg: rgba(15, 107, 63, 0.20);
   --selection-fg: #1b1a19;

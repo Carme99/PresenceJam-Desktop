@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import type { IconName } from './icon-paths';
 
-  interface Props {
+  interface Props
+    extends Omit<HTMLButtonAttributes, 'type' | 'disabled' | 'onclick' | 'title' | 'children'> {
     variant?: 'primary' | 'outline' | 'ghost' | 'destructive';
     size?: 'sm' | 'md';
     type?: 'button' | 'submit' | 'reset';
@@ -28,16 +30,19 @@
     ariaLabel,
     title,
     onclick,
-    children
+    children,
+    class: className = '',
+    ...rest
   }: Props = $props();
 
   let isDisabled = $derived(disabled || loading);
 </script>
 
 <button
-  class="ui-btn ui-btn--{variant} ui-btn--{size}"
+  class="ui-btn ui-btn--{variant} ui-btn--{size} {className}"
   class:ui-btn--full={fullWidth}
   class:ui-btn--loading={loading}
+  {...rest}
   {type}
   disabled={isDisabled}
   aria-busy={loading ? 'true' : undefined}

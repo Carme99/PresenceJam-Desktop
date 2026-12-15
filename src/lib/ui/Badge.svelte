@@ -20,6 +20,7 @@
 
 <style>
   .ui-badge {
+    --ui-badge-pulse: var(--border-strong);
     display: inline-flex;
     align-items: center;
     gap: var(--sp-1);
@@ -34,26 +35,31 @@
     white-space: nowrap;
   }
   .ui-badge--success {
+    --ui-badge-pulse: var(--success-soft);
     background: var(--success-soft);
     border-color: transparent;
     color: var(--success);
   }
   .ui-badge--warning {
+    --ui-badge-pulse: var(--warning-soft);
     background: var(--warning-soft);
     border-color: transparent;
     color: var(--warning);
   }
   .ui-badge--danger {
+    --ui-badge-pulse: var(--danger-soft);
     background: var(--danger-soft);
     border-color: transparent;
     color: var(--danger);
   }
   .ui-badge--info {
+    --ui-badge-pulse: var(--info-soft);
     background: var(--info-soft);
     border-color: transparent;
     color: var(--info);
   }
   .ui-badge--accent {
+    --ui-badge-pulse: var(--accent-soft);
     background: var(--accent-soft);
     border-color: transparent;
     color: var(--accent-text);
@@ -70,7 +76,7 @@
   }
   @keyframes ui-badge-pulse {
     0% {
-      box-shadow: 0 0 0 0 var(--success-soft);
+      box-shadow: 0 0 0 0 var(--ui-badge-pulse);
     }
     70% {
       box-shadow: 0 0 0 6px transparent;

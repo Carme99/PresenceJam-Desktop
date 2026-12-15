@@ -13,13 +13,14 @@
 
   interface Props {
     events: TimelineEvent[];
-    label?: string;
+    /** Accessible name for the timeline list. */
+    ariaLabel: string;
   }
 
-  let { events, label = 'Timeline' }: Props = $props();
+  let { events, ariaLabel }: Props = $props();
 </script>
 
-<ol class="ui-timeline" aria-label={label}>
+<ol class="ui-timeline" aria-label={ariaLabel}>
   {#each events as event, index (event.id ?? `${event.time ?? ''}-${index}`)}
     <li class="ui-timeline__item ui-timeline__item--{event.tone ?? 'neutral'}">
       <span class="ui-timeline__marker" aria-hidden="true">

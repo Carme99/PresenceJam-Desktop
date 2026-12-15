@@ -135,11 +135,49 @@ describe('body text and accent contrast (WCAG AA)', () => {
         contrast(toRgb(theme['--accent-text']), toRgb(theme['--bg-surface'])),
         `${name} --accent-text on --bg-surface`
       ).toBeGreaterThanOrEqual(4.5);
+      for (const status of ['--success', '--warning', '--danger', '--info'] as const) {
+        expect(
+          contrast(toRgb(theme[status]), toRgb(theme['--bg-surface'])),
+          `${name} ${status} on --bg-surface`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
+  });
+
+  it('keeps light and dark soft fills in the 12–16% alpha range', () => {
+    for (const [name, theme] of [
+      ['dark', dark],
+      ['light', light]
+    ] as const) {
+      for (const token of [
+        '--accent-soft',
+        '--success-soft',
+        '--warning-soft',
+        '--danger-soft',
+        '--info-soft'
+      ]) {
+        const match = /rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(theme[token] ?? '');
+        expect(match, `${name} ${token} must be an rgba soft fill`).not.toBeNull();
+        const alpha = Number(match?.[1]);
+        expect(alpha, `${name} ${token} alpha`).toBeGreaterThanOrEqual(0.12);
+        expect(alpha, `${name} ${token} alpha`).toBeLessThanOrEqual(0.16);
+      }
+    }
+    expect(light['--danger-soft']).toBe('rgba(164, 38, 44, 0.14)');
+    expect(light['--info-soft']).toBe('rgba(61, 91, 102, 0.14)');
   });
 });
 
 describe('Studio shape, type and density', () => {
+  it('stacks the sheet layer above the update banner and tooltip', () => {
+    expect(root['--z-tooltip']).toBe('100');
+    expect(root['--z-update-banner']).toBe('1000');
+    expect(root['--z-sheet']).toBe('1100');
+    expect(Number(root['--z-sheet'])).toBeGreaterThan(Number(root['--z-update-banner']));
+    const sheet = readFileSync('src/lib/ui/Sheet.svelte', 'utf8');
+    expect(sheet).toMatch(/\.ui-sheet\s*\{[^}]*z-index:\s*var\(--z-sheet\)/);
+  });
+
   it('uses the approved radii', () => {
     expect(root['--r-sm']).toBe('2px');
     expect(root['--r-md']).toBe('3px');

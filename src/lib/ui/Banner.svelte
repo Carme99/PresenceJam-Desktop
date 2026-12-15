@@ -8,7 +8,8 @@
     title?: string;
     icon?: IconName;
     dismissible?: boolean;
-    dismissLabel?: string;
+    /** Caller-supplied accessible name for the dismiss control. */
+    dismissLabel: string;
     onDismiss?: () => void;
     children?: Snippet;
   }
@@ -18,7 +19,7 @@
     title,
     icon,
     dismissible = false,
-    dismissLabel = 'Dismiss',
+    dismissLabel,
     onDismiss,
     children
   }: Props = $props();

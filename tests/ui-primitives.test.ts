@@ -9,6 +9,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
+import { readFileSync, readdirSync } from 'node:fs';
+import TooltipFixture from './fixtures/TooltipFixture.svelte';
+import FieldFixture from './fixtures/FieldFixture.svelte';
 import Icon from '#lib/ui/Icon.svelte';
 import Button from '#lib/ui/Button.svelte';
 import IconButton from '#lib/ui/IconButton.svelte';
@@ -90,6 +93,21 @@ describe('Button', () => {
     expect(button.getAttribute('aria-busy')).toBe('true');
     button.click();
     expect(onclick).not.toHaveBeenCalled();
+  });
+
+  it('passes id and rest attributes through to the button', () => {
+    const { container } = render(Button, {
+      props: {
+        id: 'save-btn',
+        'data-testid': 'save',
+        'aria-describedby': 'save-hint',
+        children: raw('Save')
+      }
+    });
+    const button = container.querySelector('button') as HTMLButtonElement;
+    expect(button.id).toBe('save-btn');
+    expect(button.getAttribute('data-testid')).toBe('save');
+    expect(button.getAttribute('aria-describedby')).toBe('save-hint');
   });
 
   it('supports an icon and aria-label for icon-led buttons', () => {
@@ -201,25 +219,59 @@ describe('SegmentedControl', () => {
 });
 
 describe('Field', () => {
-  it('associates a label, hint and error with the control id', () => {
-    const { container } = render(Field, {
-      props: {
-        label: 'Poll interval',
-        id: 'poll',
-        hint: 'Seconds between checks',
-        error: 'Must be 10 to 60',
-        required: true,
-        optional: true,
-        children: raw('<input id="poll" />')
-      }
-    });
+  it('wires label, hint, error and invalid state through context', () => {
+    const { container } = render(FieldFixture);
     const label = container.querySelector('label') as HTMLLabelElement;
-    expect(label.getAttribute('for')).toBe('poll');
+    expect(label.getAttribute('for')).toBe('ctx-poll');
     expect(label.textContent).toContain('Poll interval');
-    expect(container.querySelector('.ui-field__hint')?.id).toBe('poll-hint');
+    expect(container.querySelector('.ui-field__hint')?.id).toBe('ctx-poll-hint');
     const error = container.querySelector('.ui-field__error');
     expect(error?.getAttribute('role')).toBe('alert');
-    expect(error?.id).toBe('poll-error');
+    expect(error?.id).toBe('ctx-poll-error');
+
+    const input = container.querySelector('#ctx-poll') as HTMLInputElement;
+    expect(input.getAttribute('aria-describedby')).toBe('ctx-poll-hint ctx-poll-error');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('renders required and optional markers separately, with required winning', () => {
+    const required = render(Field, {
+      props: { label: 'Poll', required: true, children: raw('<input />') }
+    });
+    expect(required.container.querySelector('.ui-field__required')).not.toBeNull();
+    expect(required.container.querySelector('.ui-field__optional')).toBeNull();
+    cleanup();
+
+    const optional = render(Field, {
+      props: {
+        label: 'Poll',
+        optional: true,
+        optionalLabel: 'facultatif',
+        children: raw('<input />')
+      }
+    });
+    expect(optional.container.querySelector('.ui-field__optional')?.textContent).toBe('facultatif');
+    expect(optional.container.querySelector('.ui-field__required')).toBeNull();
+    cleanup();
+
+    const both = render(Field, {
+      props: {
+        label: 'Poll',
+        required: true,
+        optional: true,
+        optionalLabel: 'facultatif',
+        children: raw('<input />')
+      }
+    });
+    expect(both.container.querySelector('.ui-field__required')).not.toBeNull();
+    expect(both.container.querySelector('.ui-field__optional')).toBeNull();
+  });
+
+  it('omits the optional marker when no optionalLabel is supplied', () => {
+    const { container } = render(Field, {
+      props: { label: 'Poll', optional: true, children: raw('<input />') }
+    });
+    expect(container.querySelector('.ui-field__optional')).toBeNull();
   });
 
   it('renders without a label when none is supplied', () => {
@@ -305,25 +357,46 @@ describe('Badge', () => {
     expect(container.querySelector('.ui-badge__dot--pulse')).not.toBeNull();
     expect(container.textContent?.trim()).toBe('Live');
   });
+
+  it('drives the pulse ring from the badge tone, not always success', () => {
+    const source = readFileSync('src/lib/ui/Badge.svelte', 'utf8');
+    expect(source).toMatch(/@keyframes ui-badge-pulse\s*\{[\s\S]*?var\(--ui-badge-pulse\)/);
+    expect(source).not.toMatch(/@keyframes ui-badge-pulse\s*\{[\s\S]*?success-soft/);
+    for (const [tone, token] of [
+      ['success', '--success-soft'],
+      ['warning', '--warning-soft'],
+      ['danger', '--danger-soft'],
+      ['info', '--info-soft'],
+      ['accent', '--accent-soft']
+    ] as const) {
+      expect(source).toMatch(
+        new RegExp(`\\.ui-badge--${tone}\\s*\\{[\\s\\S]*?--ui-badge-pulse:\\s*var\\(${token}\\)`)
+      );
+    }
+    const { container } = render(Badge, {
+      props: { tone: 'warning', dot: true, pulse: true, children: raw('Gated') }
+    });
+    expect(container.querySelector('.ui-badge--warning .ui-badge__dot--pulse')).not.toBeNull();
+  });
 });
 
 describe('Banner', () => {
   it('uses alert semantics for danger and status for info', () => {
     const danger = render(Banner, {
-      props: { tone: 'danger', title: 'Sync failed', children: raw('Try again') }
+      props: { tone: 'danger', title: 'Sync failed', dismissLabel: 'Dismiss', children: raw('Try again') }
     });
     expect(danger.container.querySelector('.ui-banner')?.getAttribute('role')).toBe('alert');
     expect(danger.container.querySelector('.ui-banner__title')?.textContent).toBe('Sync failed');
     cleanup();
 
-    const info = render(Banner, { props: { tone: 'info', children: raw('FYI') } });
+    const info = render(Banner, { props: { tone: 'info', dismissLabel: 'Dismiss', children: raw('FYI') } });
     expect(info.container.querySelector('.ui-banner')?.getAttribute('role')).toBe('status');
   });
 
   it('invokes onDismiss from the labelled dismiss button', async () => {
     const onDismiss = vi.fn();
     const { container } = render(Banner, {
-      props: { tone: 'warning', title: 'Heads up', dismissible: true, onDismiss }
+      props: { tone: 'warning', title: 'Heads up', dismissible: true, dismissLabel: 'Dismiss', onDismiss }
     });
     const button = container.querySelector('.ui-banner__dismiss') as HTMLButtonElement;
     expect(button.getAttribute('aria-label')).toBe('Dismiss');
@@ -358,7 +431,7 @@ describe('EmptyState', () => {
 
 describe('Sheet', () => {
   it('renders nothing while closed', () => {
-    const { container } = render(Sheet, { props: { open: false, title: 'Edit rule' } });
+    const { container } = render(Sheet, { props: { open: false, title: 'Edit rule', closeLabel: 'Close' } });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -369,6 +442,7 @@ describe('Sheet', () => {
           open: true,
           title: 'Edit rule',
           side: 'bottom',
+          closeLabel: 'Close',
           onclose,
           children: raw('<p>Body</p>'),
           footer: raw('<button>Save</button>')
@@ -403,10 +477,73 @@ describe('Sheet', () => {
   });
 
   it('focuses the panel when opened', async () => {
-    const { container } = render(Sheet, { props: { open: true, title: 'Panel' } });
+    const { container } = render(Sheet, {
+      props: { open: true, title: 'Panel', closeLabel: 'Close' }
+    });
     await waitFor(() => {
       expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
     });
+  });
+
+  it('traps Tab and Shift+Tab inside the panel', async () => {
+    const { container } = render(Sheet, {
+      props: {
+        open: true,
+        title: 'Rule',
+        closeLabel: 'Fermer',
+        children: raw('<button id="body-btn">Body</button>'),
+        footer: raw('<button id="save-btn">Save</button>')
+      }
+    });
+    const dialog = container.querySelector('[role="dialog"]');
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    const closeBtn = container.querySelector('button[aria-label="Fermer"]') as HTMLButtonElement;
+    const bodyBtn = container.querySelector('#body-btn') as HTMLButtonElement;
+    const saveBtn = container.querySelector('#save-btn') as HTMLButtonElement;
+
+    // From the panel itself, Tab moves to the first focusable control.
+    await fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Forward wrap from the last control returns to the first.
+    saveBtn.focus();
+    await fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Backward wrap from the first control goes to the last.
+    closeBtn.focus();
+    await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(saveBtn);
+
+    // A middle control keeps its natural Tab order.
+    bodyBtn.focus();
+    await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(bodyBtn);
+  });
+
+  it('locks body scroll and restores focus and overflow on close', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open sheet';
+    document.body.appendChild(trigger);
+    trigger.focus();
+    document.body.style.overflow = 'auto';
+
+    const { container } = render(Sheet, {
+      props: { open: true, title: 'Panel', closeLabel: 'Close' }
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
+    });
+    expect(document.body.style.overflow).toBe('hidden');
+
+    await fireEvent.click(container.querySelector('button[aria-label="Close"]') as HTMLElement);
+    await waitFor(() => {
+      expect(document.body.style.overflow).toBe('auto');
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    trigger.remove();
+    document.body.style.overflow = '';
   });
 });
 
@@ -416,6 +553,7 @@ describe('Stepper', () => {
       props: {
         current: 1,
         orientation: 'horizontal',
+        label: 'Setup steps',
         steps: [
           { label: 'Source', description: 'Pick a source' },
           { label: 'Connect Teams' },
@@ -432,7 +570,7 @@ describe('Stepper', () => {
 
   it('honours explicit error status', () => {
     const { container } = render(Stepper, {
-      props: { steps: [{ label: 'Connect', status: 'error' }] }
+      props: { label: 'Steps', steps: [{ label: 'Connect', status: 'error' }] }
     });
     expect(container.querySelector('.ui-stepper__step--error')).not.toBeNull();
     expect(container.querySelector('svg')).not.toBeNull();
@@ -460,7 +598,10 @@ describe('NavRail', () => {
     const buttons = [...container.querySelectorAll('button')] as HTMLButtonElement[];
     expect(buttons).toHaveLength(4);
     expect(buttons[0].getAttribute('aria-current')).toBe('page');
+    expect(buttons[0].getAttribute('aria-label')).toBe('Now');
     expect(buttons[1].querySelector('.ui-navrail__badge')?.textContent).toBe('3');
+    expect(buttons[1].getAttribute('aria-label')).toBe('History (3)');
+    expect(buttons[3].getAttribute('aria-label')).toBe('Logs');
     expect(buttons[2].disabled).toBe(true);
     expect(container.querySelector('.rail-foot')?.textContent).toBe('v1');
 
@@ -507,6 +648,8 @@ describe('RuleCard', () => {
         enabled: true,
         editable: true,
         deletable: true,
+        editLabel: 'Edit',
+        deleteLabel: 'Delete',
         onToggle,
         onedit,
         ondelete,
@@ -534,6 +677,8 @@ describe('RuleCard', () => {
         title: 'Focus detection',
         disabledReason: 'Not available on macOS',
         toggleLabel: 'Focus detection',
+        editLabel: 'Edit',
+        deleteLabel: 'Delete',
         onToggle
       }
     });
@@ -551,7 +696,7 @@ describe('Timeline', () => {
   it('renders time, title, detail, tone and icon markers', () => {
     const { container } = render(Timeline, {
       props: {
-        label: 'Today',
+        ariaLabel: 'Today',
         events: [
           { id: '1', time: '09:12', title: 'In a meeting', detail: 'DND', tone: 'warning', icon: 'now' },
           { id: '2', title: 'Available', tone: 'success' }
@@ -598,6 +743,7 @@ describe('Toast', () => {
         actionLabel: 'Undo',
         onAction,
         dismissible: true,
+        dismissLabel: 'Dismiss',
         onDismiss
       }
     });
@@ -611,25 +757,41 @@ describe('Toast', () => {
 
   it('uses alert for danger and can be hidden', () => {
     const danger = render(Toast, {
-      props: { message: 'Sync failed', tone: 'danger', children: raw('Details') }
+      props: { message: 'Sync failed', tone: 'danger', dismissLabel: 'Dismiss', children: raw('Details') }
     });
     expect(danger.container.querySelector('[role="alert"]')).not.toBeNull();
     cleanup();
 
-    const hidden = render(Toast, { props: { open: false, message: 'Hidden' } });
+    const hidden = render(Toast, { props: { open: false, message: 'Hidden', dismissLabel: 'Dismiss' } });
     expect(hidden.container.querySelector('.ui-toast')).toBeNull();
+  });
+
+  it('gives the dismiss button at least a 32px compact / 36px comfortable target', () => {
+    const source = readFileSync('src/lib/ui/Toast.svelte', 'utf8');
+    const rule = /\.ui-toast__dismiss\s*\{([^}]*)\}/.exec(source)?.[1] ?? '';
+    expect(rule).toContain('width: var(--ctl-h);');
+    expect(rule).toContain('height: var(--ctl-h);');
+    expect(rule).toContain('min-width: var(--ctl-h-sm);');
+    expect(rule).toContain('min-height: var(--ctl-h-sm);');
   });
 });
 
 describe('Tooltip', () => {
-  it('links the trigger to a tooltip role and placement', () => {
-    const { container } = render(Tooltip, {
-      props: { content: 'Refresh now', placement: 'bottom', open: true, children: raw('<button>Go</button>') }
+  it('passes describedBy to the trigger snippet so the focused button is described', () => {
+    const { container } = render(TooltipFixture, {
+      props: { content: 'Refresh now', placement: 'bottom', open: true }
     });
     const tooltip = container.querySelector('[role="tooltip"]') as HTMLElement;
     expect(tooltip.textContent).toBe('Refresh now');
-    const trigger = container.querySelector('.ui-tooltip__trigger') as HTMLElement;
-    expect(trigger.getAttribute('aria-describedby')).toBe(tooltip.id);
+    expect(tooltip.id).toBeTruthy();
+
+    const button = container.querySelector('button') as HTMLButtonElement;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-describedby')).toBe(tooltip.id);
+    expect(container.querySelector('.ui-tooltip__trigger')?.hasAttribute('aria-describedby')).toBe(
+      false
+    );
     expect(container.querySelector('.ui-tooltip--open')).not.toBeNull();
     expect(container.querySelector('.ui-tooltip')?.getAttribute('data-placement')).toBe('bottom');
   });
@@ -642,6 +804,7 @@ describe('StatusPreview', () => {
         status: 'Playing: A very long track title that must wrap instead of truncating',
         state: 'Live',
         tone: 'accent',
+        label: 'Teams status',
         meta: 'Updated 09:12 · expires 09:42'
       }
     });
@@ -653,5 +816,56 @@ describe('StatusPreview', () => {
     expect(container.querySelector('.ui-status-preview__meta')?.textContent).toBe(
       'Updated 09:12 · expires 09:42'
     );
+  });
+
+  it('sizes the status hero at 24–25px on wide layouts', () => {
+    const source = readFileSync('src/lib/ui/StatusPreview.svelte', 'utf8');
+    const media =
+      /@media\s*\(min-width:\s*900px\)\s*\{[\s\S]*?\.ui-status-preview__status\s*\{([^}]*)\}/.exec(
+        source
+      );
+    expect(media).not.toBeNull();
+    const size = /font-size:\s*(\d+(?:\.\d+)?)px/.exec(media?.[1] ?? '');
+    expect(Number(size?.[1])).toBeGreaterThanOrEqual(24);
+    expect(Number(size?.[1])).toBeLessThanOrEqual(25);
+  });
+});
+
+
+describe('i18n contract: no hard-coded English label defaults', () => {
+  const files = readdirSync('src/lib/ui').filter((entry) => /\.(svelte|ts)$/.test(entry));
+
+  it('scans the whole UI kit', () => {
+    expect(files).toContain('Banner.svelte');
+    expect(files).toContain('Sheet.svelte');
+  });
+
+  it('has no label-prop string defaults or hard-coded English UI words', () => {
+    const offenders: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(`src/lib/ui/${file}`, 'utf8');
+      const defaultMatch =
+        /\b(dismissLabel|closeLabel|editLabel|deleteLabel|label|ariaLabel|optionalLabel)\s*=\s*['"`]/.exec(
+          source
+        );
+      if (defaultMatch) offenders.push(`${file}: ${defaultMatch[0]}`);
+      for (const phrase of [
+        "'Dismiss'",
+        '"Dismiss"',
+        "'Close'",
+        '"Close"',
+        "'(optional)'",
+        "'Primary'",
+        '"Primary"',
+        "'Steps'",
+        "'Timeline'",
+        "'Teams status'",
+        "'Edit'",
+        "'Delete'"
+      ]) {
+        if (source.includes(phrase)) offenders.push(`${file}: ${phrase}`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });
