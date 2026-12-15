@@ -258,6 +258,7 @@ pub(crate) fn emit_presence_gated(
     // Activity card entry can pin the gate to the track it targeted.
     let track_fingerprint = super::state::current_track_fingerprint(session);
     crate::history::append(
+        app,
         crate::history::PresenceHistoryEntry {
             at: Utc::now(),
             kind: "presence-gated".to_string(),
@@ -485,6 +486,7 @@ pub(crate) fn arm_preferred_presence_session(
             // preferred-presence arm with the same track the rule
             // matched.
             crate::history::append(
+                app,
                 crate::history::PresenceHistoryEntry {
                     at: now,
                     kind: "preferred-presence-armed".to_string(),
@@ -538,6 +540,7 @@ pub(crate) fn clear_preferred_presence_session(
             // Issue #877: append a "preferred-presence-cleared" entry so
             // the Activity card can pair each armed entry with its clear.
             crate::history::append(
+                app,
                 crate::history::PresenceHistoryEntry {
                     at: Utc::now(),
                     kind: "preferred-presence-cleared".to_string(),

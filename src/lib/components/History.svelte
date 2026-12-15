@@ -72,8 +72,8 @@
     }
   }
 
-  // Backend emits its event before appending the history entry; debounce the
-  // reload so it reads after the append lands rather than racing the write.
+  // Backend emits history-appended after the entry lands; debounce to
+  // coalesce bursts of appends into one reload.
   const REFRESH_DELAY_MS = 150;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -122,20 +122,10 @@
   }
 
   const teardown = useListenerTeardown();
-  const HISTORY_EVENTS = [
-    'presence-updated',
-    'presence-gated',
-    'preferred-presence-updated',
-    'config-changed',
-    'snooze-start',
-    'snooze-end'
-  ];
 
   onMount(() => {
     void load();
-    for (const event of HISTORY_EVENTS) {
-      teardown.add(listen(event, scheduleRefresh));
-    }
+    teardown.add(listen('history-appended', scheduleRefresh));
     return () => {
       if (refreshTimer !== null) clearTimeout(refreshTimer);
       void teardown.dispose();

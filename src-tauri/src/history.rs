@@ -23,10 +23,28 @@ use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use tauri::{AppHandle, Emitter};
 use ts_rs::TS;
 
 use crate::config::AppConfig;
 use crate::diagnostics::redact_sensitive;
+
+/// Event emitted after every history append so views (History, Dashboard)
+/// refresh without having to infer appends from unrelated presence/config
+/// events.
+pub const HISTORY_APPENDED_EVENT: &str = "history-appended";
+
+/// Emission seam for [`history::append`]. Production delegates to Tauri's
+/// emitter; unit tests capture the call without a GUI runtime.
+pub trait HistoryAppendedEmitter {
+    fn emit_history_appended(&self);
+}
+
+impl<R: tauri::Runtime> HistoryAppendedEmitter for AppHandle<R> {
+    fn emit_history_appended(&self) {
+        let _ = self.emit(HISTORY_APPENDED_EVENT, ());
+    }
+}
 
 /// Issue #877: the documented ring cap. The 200-entry ceiling keeps the
 /// `VecDeque`'s memory bounded and is the upper bound on what the
@@ -123,9 +141,11 @@ fn redacted_lines_from_ring(ring: &VecDeque<PresenceHistoryEntry>) -> Vec<String
 /// time (no allocation past `PRESENCE_HISTORY_CAPACITY`), and the entry
 /// is mirrored to the JSONL file when the user has opted in.
 ///
-/// Returns the same entry, so the caller can chain a `manual-status-updated`
-/// emit without re-reading the lock.
-pub fn append(
+/// Emits `history-appended` after the ring update so listeners that call
+/// `get_presence_history` observe the new entry. Returns the same entry, so
+/// callers can chain a further emit without re-reading the lock.
+pub fn append<E: HistoryAppendedEmitter>(
+    app: &E,
     entry: PresenceHistoryEntry,
     config: Option<&std::sync::Arc<AppConfig>>,
 ) -> PresenceHistoryEntry {
@@ -148,6 +168,7 @@ pub fn append(
             );
         }
     }
+    app.emit_history_appended();
     entry
 }
 
@@ -320,5 +341,40 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("[REDACTED"));
         assert!(!lines[0].contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789xyz"));
+    }
+
+    /// `append` emits `history-appended` exactly once, after the entry is
+    /// visible through `recent()`, so a listener that calls
+    /// `get_presence_history` cannot race the write.
+    #[test]
+    fn append_emits_history_appended_after_ring_update() {
+        use std::cell::RefCell;
+
+        struct RecordingEmitter(RefCell<Vec<Option<String>>>);
+        impl HistoryAppendedEmitter for RecordingEmitter {
+            fn emit_history_appended(&self) {
+                self.0
+                    .borrow_mut()
+                    .push(recent(1).first().map(|entry| entry.kind.clone()));
+            }
+        }
+
+        let emitter = RecordingEmitter(RefCell::new(Vec::new()));
+        append(
+            &emitter,
+            PresenceHistoryEntry {
+                at: Utc::now(),
+                kind: "history-appended-test".to_string(),
+                note: "n".to_string(),
+                track_fingerprint: None,
+                posted_status: None,
+                gate_reason: None,
+            },
+            None,
+        );
+        let seen = emitter.0.borrow();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].as_deref(), Some("history-appended-test"));
+        assert_eq!(HISTORY_APPENDED_EVENT, "history-appended");
     }
 }

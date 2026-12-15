@@ -209,6 +209,7 @@ pub(crate) fn polling_loop(state: Arc<AppState>, app: AppHandle, stop_rx: mpsc::
                 // a snooze episode as a single decision, not as a series of
                 // suppressed writes.
                 crate::history::append(
+                    &app,
                     crate::history::PresenceHistoryEntry {
                         at: chrono::Utc::now(),
                         kind: "snooze-start".to_string(),
@@ -271,6 +272,7 @@ pub(crate) fn polling_loop(state: Arc<AppState>, app: AppHandle, stop_rx: mpsc::
                 // card's timeline shows the snooze episode as a
                 // self-contained event.
                 crate::history::append(
+                    &app,
                     crate::history::PresenceHistoryEntry {
                         at: chrono::Utc::now(),
                         kind: "snooze-end".to_string(),

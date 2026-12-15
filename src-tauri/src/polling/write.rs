@@ -1597,6 +1597,7 @@ pub(crate) fn process_track(
                     // follow-up rewrite on the same track collapses cleanly
                     // when the Dashboard renders the Activity card.
                     crate::history::append(
+                        app,
                         crate::history::PresenceHistoryEntry {
                             at: Utc::now(),
                             kind: "presence-updated".to_string(),

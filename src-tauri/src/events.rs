@@ -70,6 +70,7 @@ pub const UNTYPED_UNIT_EVENTS: &[&str] = &[
     "spotify-auth-complete",
     "teams-auth-complete",
     "sync-started",
+    "history-appended",
 ];
 
 /// Canonical payload of the frontend `error` event (issue #79).

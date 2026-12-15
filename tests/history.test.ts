@@ -277,7 +277,7 @@ describe('History view', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('subscribes to presence and preferred-presence signals and refreshes after the append lands', async () => {
+  it('subscribes only to history-appended and refreshes after the append lands', async () => {
     let backend = [
       entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', posted_status: 'first load' })
     ];
@@ -287,37 +287,32 @@ describe('History view', () => {
 
     const { container } = render(History);
     await waitFor(() => expect(container.textContent).toContain('first load'));
-    await waitFor(() => {
-      expect(listeners.has('presence-updated')).toBe(true);
-      expect(listeners.has('presence-gated')).toBe(true);
-      expect(listeners.has('preferred-presence-updated')).toBe(true);
-      expect(listeners.has('config-changed')).toBe(true);
-    });
+    await waitFor(() => expect(listeners.has('history-appended')).toBe(true));
+    for (const dead of [
+      'presence-updated',
+      'presence-gated',
+      'preferred-presence-updated',
+      'config-changed',
+      'snooze-start',
+      'snooze-end'
+    ]) {
+      expect(listeners.has(dead), dead).toBe(false);
+    }
 
     backend = [
       entry({ at: '2026-01-02T10:00:00Z', kind: 'presence-updated', posted_status: 'after updated' })
     ];
-    listeners.get('presence-updated')?.({ payload: { status: '🎵' } });
+    listeners.get('history-appended')?.({ payload: {} });
     await waitFor(() => expect(container.textContent).toContain('after updated'));
 
-    // The backend emits preferred-presence-updated BEFORE appending the history
-    // entry: the refresh must read after that append lands, not race it.
-    listeners.get('preferred-presence-updated')?.({ payload: { available: true } });
-    setTimeout(() => {
-      backend = [
-        entry({
-          at: '2026-01-03T10:00:00Z',
-          kind: 'preferred-presence-armed',
-          posted_status: 'after preferred append'
-        })
-      ];
-    }, 40);
-    await waitFor(() => expect(container.textContent).toContain('after preferred append'));
-
     backend = [
-      entry({ at: '2026-01-04T10:00:00Z', kind: 'snooze-start', posted_status: 'after snooze' })
+      entry({
+        at: '2026-01-04T10:00:00Z',
+        kind: 'snooze-start',
+        posted_status: 'after snooze'
+      })
     ];
-    listeners.get('config-changed')?.({ payload: {} });
+    listeners.get('history-appended')?.({ payload: {} });
     await waitFor(() => expect(container.textContent).toContain('after snooze'));
   });
 
@@ -337,10 +332,10 @@ describe('History view', () => {
 
     const { container } = render(History);
     await waitFor(() => expect(container.textContent).toContain('kept entry'));
-    await waitFor(() => expect(listeners.has('presence-updated')).toBe(true));
+    await waitFor(() => expect(listeners.has('history-appended')).toBe(true));
 
     failNext = true;
-    listeners.get('presence-updated')?.({ payload: { status: '🎵' } });
+    listeners.get('history-appended')?.({ payload: {} });
     await waitFor(() => expect(container.querySelector('.history__refresh-error')).not.toBeNull());
 
     expect(container.querySelectorAll('.history__item')).toHaveLength(1);
