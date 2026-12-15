@@ -502,6 +502,17 @@ mod tests {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
+            // A renamed test would make the exact filter match nothing and the
+            // harness still exit 0 ("0 passed"). Pin that the child actually
+            // ran this one test and it passed, so the scenario cannot pass
+            // vacuously.
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                stdout.contains("running 1 test")
+                    && stdout.contains("test result: ok. 1 passed; 0 failed"),
+                "no-bus child did not run exactly one passing test\nstdout:\n{stdout}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
             return;
         }
 
