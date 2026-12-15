@@ -278,9 +278,10 @@ through the same `/users/{oid}` fallback the other Graph POSTs use.
 
 On **Windows and Linux** the system source runs even when Spotify is not
 connected, so a non-Premium user gets a working status from whatever else is
-playing on the desktop. On **macOS** there is no OS implementation (Apple
-exposes no public API for another app's now-playing), so the onboarding wizard
-surfaces a Spotify-only note. A kind change from Settings rebuilds the source on
+playing on the desktop. macOS is not shipped in V6; the dormant macOS code
+path has no OS implementation (Apple exposes no public API for another app's
+now-playing), so on that platform the onboarding wizard would surface a
+Spotify-only note. A kind change from Settings rebuilds the source on
 the next poll, dropping the Spotify ETag cache and the system-source singletons
 with the old source.
 
@@ -330,7 +331,7 @@ All four classes are stored in `config.json` under `notifications` (`track_chang
 | Compact spacing | Off | Tightens the spacing and type scale (a token-scale override applied before first paint, not a set of component variants). It is independent of the theme, including the System option. |
 | Launch at login | Off | Start PresenceJam automatically when your OS boots |
 | Language | System | Interface language: one of eight — English, Deutsch, Français, Español, Italiano, Polski, Português (Brasil) or Nederlands. Defaults to your OS/browser language, and **Follow the system language** re-resolves on every boot. The choice is stored in `config.json` (`locale`) and is the single source of truth for the window, the tray menu and the native application menu — an unknown value falls back to English. Switching it also retags `<html lang>` for screen readers and applies the locale's number and plural rules (French counts `0` as singular). Detached Logs and Settings windows follow the switch. |
-| Start minimized | Off | Open the app minimized to the tray (window hidden on launch). There is no Settings toggle — set `teams.start_minimized` to `true` in `config.json` (consumed at `src-tauri/src/app.rs`). On macOS, it also switches the app's activation policy to `Accessory`, removing the dock icon and menu-bar app menu — the app becomes a pure tray-resident app. The dock icon reappears when you set the field back to `false` (no restart needed). |
+| Start minimized | Off | Open the app minimized to the tray (window hidden on launch). There is no Settings toggle — set `teams.start_minimized` to `true` in `config.json` (consumed at `src-tauri/src/app.rs`). The dormant macOS path (not shipped in V6) also switches the app's activation policy to `Accessory`, removing the dock icon and menu-bar app menu; the dock icon would reappear when the field is set back to `false` (no restart needed). |
 
 ### Logging
 

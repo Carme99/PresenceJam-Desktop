@@ -13,8 +13,9 @@
 The main window remembers its last logical size and position in
 `<app_config_dir>/window-state.json` (Tauri's `app_config_dir()` is the
 bundle-id folder, so this is `%APPDATA%\com.presencejam.app\window-state.json`
-on Windows, and `$XDG_CONFIG_HOME/com.presencejam.app/window-state.json` on
-Linux; the `~/Library/Application Support/…` macOS path is dormant). `src-tauri/src/window_state.rs` owns the document:
+on Windows and `$XDG_CONFIG_HOME/com.presencejam.app/window-state.json` on
+Linux. The `~/Library/Application Support/…` path is macOS-only and dormant
+(macOS is not shipped in V6). `src-tauri/src/window_state.rs` owns the document:
 `{ "width": f64, "height": f64, "x"?: f64, "y"?: f64 }` in logical pixels.
 
 - `tauri.conf.json` declares the main window at 760x860 with a 600x700 minimum
