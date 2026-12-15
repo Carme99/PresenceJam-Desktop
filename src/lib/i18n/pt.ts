@@ -764,6 +764,8 @@ export const pt: Dict = {
   'history.loading': 'Carregando histórico…',
   'history.error': 'Não foi possível carregar o histórico.',
   'history.errorDetails': 'Detalhes técnicos',
+  'history.refreshError':
+    'Não foi possível atualizar o histórico. Exibindo as últimas entradas carregadas.',
   'history.retry': 'Tentar novamente',
   'history.emptyTitle': 'Ainda sem histórico',
   'history.emptyBody':
@@ -787,5 +789,10 @@ export const pt: Dict = {
   'history.gateReason.idle': 'Computador inativo',
   'history.gateReason.busyOrCall': 'Ocupado ou em chamada',
   'history.gateReason.other': 'Status pausado',
+  'history.gateReason.calendar': 'Calendário',
+  'history.gateReason.inAMeeting': 'Em uma reunião',
+  'history.gateReason.doNotDisturb': 'Não perturbe',
+  'history.gateReason.focusing': 'Foco',
+  'history.gateReason.snooze': 'Pausado temporariamente',
   'history.track': 'Faixa',
 };

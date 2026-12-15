@@ -795,6 +795,8 @@ export const de: Dict = {
   'history.loading': 'Verlauf wird geladen…',
   'history.error': 'Verlauf konnte nicht geladen werden.',
   'history.errorDetails': 'Technische Details',
+  'history.refreshError':
+    'Verlauf konnte nicht aktualisiert werden. Die zuletzt geladenen Einträge werden angezeigt.',
   'history.retry': 'Erneut versuchen',
   'history.emptyTitle': 'Noch kein Verlauf',
   'history.emptyBody':
@@ -818,5 +820,10 @@ export const de: Dict = {
   'history.gateReason.idle': 'Computer ist inaktiv',
   'history.gateReason.busyOrCall': 'Beschäftigt oder im Anruf',
   'history.gateReason.other': 'Status pausiert',
+  'history.gateReason.calendar': 'Kalender',
+  'history.gateReason.inAMeeting': 'In einer Besprechung',
+  'history.gateReason.doNotDisturb': 'Bitte nicht stören',
+  'history.gateReason.focusing': 'Fokus',
+  'history.gateReason.snooze': 'Stummgeschaltet',
   'history.track': 'Titel',
 };

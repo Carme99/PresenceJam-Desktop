@@ -777,6 +777,7 @@ export const en = {
   'history.loading': 'Loading history…',
   'history.error': 'Could not load history.',
   'history.errorDetails': 'Technical details',
+  'history.refreshError': 'Could not refresh history. Showing the last loaded entries.',
   'history.retry': 'Retry',
   'history.emptyTitle': 'No history yet',
   'history.emptyBody':
@@ -800,6 +801,11 @@ export const en = {
   'history.gateReason.idle': 'Desktop is idle',
   'history.gateReason.busyOrCall': 'Busy or in a call',
   'history.gateReason.other': 'Status paused',
+  'history.gateReason.calendar': 'Calendar',
+  'history.gateReason.inAMeeting': 'In a meeting',
+  'history.gateReason.doNotDisturb': 'Do Not Disturb',
+  'history.gateReason.focusing': 'Focusing',
+  'history.gateReason.snooze': 'Snoozed',
   'history.track': 'Track',
 };
 

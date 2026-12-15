@@ -68,7 +68,7 @@ describe('History view', () => {
     expect(onnavigate).toHaveBeenCalledWith('dashboard');
   });
 
-  it('renders entries newest first and shows all entry details', async () => {
+  it('renders entries newest first and suppresses raw notes and non-gated reasons', async () => {
     invoke.mockResolvedValue([
       entry({
         at: '2026-01-01T10:00:00Z',
@@ -79,14 +79,15 @@ describe('History view', () => {
       entry({
         at: '2026-01-03T09:30:00Z',
         kind: 'presence-gated',
-        note: 'busy gate',
+        note: 'gated (busy busy/-)',
         gate_reason: 'busy',
         track_fingerprint: { title: 'Track Two', artist: 'Artist Two' }
       }),
       entry({
         at: '2026-01-02T12:00:00Z',
         kind: 'snooze-start',
-        note: 'snoozed'
+        note: 'snoozed for 3600s',
+        gate_reason: 'snooze'
       })
     ]);
 
@@ -95,17 +96,23 @@ describe('History view', () => {
 
     const items = [...container.querySelectorAll('.history__item')];
     expect(items[0].textContent).toContain(t('history.kind.presenceGated'));
-    expect(items[0].textContent).toContain('busy gate');
     expect(items[0].textContent).toContain(t('history.gateReason.busyOrCall'));
     expect(items[0].textContent).toContain('Track Two — Artist Two');
     expect(items[0].textContent).toContain(t('history.gateReason'));
     expect(items[0].textContent).toContain(t('history.track'));
+    expect(items[0].textContent).not.toContain('gated (');
+    expect(items[0].textContent).not.toContain('busy busy');
 
     expect(items[1].textContent).toContain(t('history.kind.snoozeStart'));
+    expect(items[1].textContent).not.toContain(t('history.gateReason'));
+    expect(items[1].textContent).not.toContain(t('history.gateReason.snooze'));
+    expect(items[1].textContent).not.toContain('snoozed for 3600s');
+
     expect(items[2].textContent).toContain(t('history.kind.presenceUpdated'));
-    expect(items[2].textContent).toContain('posted first');
     expect(items[2].textContent).toContain('🎵 Track One');
     expect(items[2].textContent).toContain(t('history.postedStatus'));
+    expect(items[2].textContent).not.toContain('posted first');
+    expect(container.querySelectorAll('.history__note')).toHaveLength(0);
   });
 
   it('maps every documented kind and falls back for unknown kinds', async () => {
@@ -137,6 +144,10 @@ describe('History view', () => {
       const badge = container.querySelector(`[data-kind="${kind}"]`);
       expect(badge?.textContent?.trim(), kind).toBe(t(key));
     }
+    // Known kinds render no raw note; an unknown kind keeps its note as the
+    // only detail available.
+    const notes = [...container.querySelectorAll('.history__note')].map((n) => n.textContent?.trim());
+    expect(notes).toEqual(['note unknown-kind']);
   });
 
   it('maps raw gate-reason tokens to localized labels, never raw tokens', async () => {
@@ -151,6 +162,11 @@ describe('History view', () => {
       ['idle', 'history.gateReason.idle'],
       ['busy', 'history.gateReason.busyOrCall'],
       ['in a call', 'history.gateReason.busyOrCall'],
+      ['calendar', 'history.gateReason.calendar'],
+      ['in a meeting', 'history.gateReason.inAMeeting'],
+      ['Do Not Disturb', 'history.gateReason.doNotDisturb'],
+      ['focusing', 'history.gateReason.focusing'],
+      ['snooze', 'history.gateReason.snooze'],
       ['mystery-token', 'history.gateReason.other']
     ];
     invoke.mockResolvedValue(
@@ -178,10 +194,15 @@ describe('History view', () => {
         const values = [...items[index].querySelectorAll('.history__meta-value')].map((node) =>
           node.textContent?.trim()
         );
-        expect(values).toContain(t(key));
-        expect(values).not.toContain(token);
+        expect(values, token).toContain(t(key));
+        if (key !== 'history.gateReason.other') {
+          expect(t(key), token).not.toBe(t('history.gateReason.other'));
+        }
+        if (token !== t(key)) {
+          expect(values, token).not.toContain(token);
+        }
         if (!t(key).includes(token)) {
-          expect(items[index].textContent).not.toContain(token);
+          expect(items[index].textContent, token).not.toContain(token);
         }
       });
   });
@@ -191,24 +212,24 @@ describe('History view', () => {
       entry({
         at: 'not-a-date',
         kind: 'snooze-end',
-        note: 'invalid one',
+        posted_status: 'invalid one',
         track_fingerprint: { title: '   ', artist: '' }
       }),
       entry({
         at: '2026-01-01T10:00:00Z',
         kind: 'snooze-start',
-        note: 'older valid',
+        posted_status: 'older valid',
         track_fingerprint: { title: 'Only Title', artist: '  ' }
       }),
       entry({
         at: '2026-01-02T10:00:00Z',
         kind: 'presence-updated',
-        note: 'newer valid'
+        posted_status: 'newer valid'
       }),
       entry({
         at: 'also-invalid',
         kind: 'preferred-presence-armed',
-        note: 'invalid two'
+        posted_status: 'invalid two'
       })
     ]);
 
@@ -243,7 +264,7 @@ describe('History view', () => {
     expect(historyCalls()).toBe(1);
 
     invoke.mockResolvedValue([
-      entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', note: 'recovered' })
+      entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', posted_status: 'recovered' })
     ]);
     const retry = [...container.querySelectorAll('button')].find((button) =>
       button.textContent?.includes(t('history.retry'))
@@ -256,27 +277,92 @@ describe('History view', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('reloads when presence-updated or presence-gated arrives while open', async () => {
-    invoke.mockResolvedValueOnce([
-      entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', note: 'first load' })
-    ]);
+  it('subscribes to presence and preferred-presence signals and refreshes after the append lands', async () => {
+    let backend = [
+      entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', posted_status: 'first load' })
+    ];
+    invoke.mockImplementation(async (command: string) =>
+      command === 'get_presence_history' ? backend : undefined
+    );
+
     const { container } = render(History);
     await waitFor(() => expect(container.textContent).toContain('first load'));
     await waitFor(() => {
       expect(listeners.has('presence-updated')).toBe(true);
       expect(listeners.has('presence-gated')).toBe(true);
+      expect(listeners.has('preferred-presence-updated')).toBe(true);
+      expect(listeners.has('config-changed')).toBe(true);
     });
 
-    invoke.mockResolvedValue([
-      entry({ at: '2026-01-02T10:00:00Z', kind: 'presence-updated', note: 'after updated' })
-    ]);
+    backend = [
+      entry({ at: '2026-01-02T10:00:00Z', kind: 'presence-updated', posted_status: 'after updated' })
+    ];
     listeners.get('presence-updated')?.({ payload: { status: '🎵' } });
     await waitFor(() => expect(container.textContent).toContain('after updated'));
 
-    invoke.mockResolvedValue([
-      entry({ at: '2026-01-03T10:00:00Z', kind: 'presence-gated', note: 'after gated' })
-    ]);
-    listeners.get('presence-gated')?.({ payload: { reason: 'quiet-hours' } });
-    await waitFor(() => expect(container.textContent).toContain('after gated'));
+    // The backend emits preferred-presence-updated BEFORE appending the history
+    // entry: the refresh must read after that append lands, not race it.
+    listeners.get('preferred-presence-updated')?.({ payload: { available: true } });
+    setTimeout(() => {
+      backend = [
+        entry({
+          at: '2026-01-03T10:00:00Z',
+          kind: 'preferred-presence-armed',
+          posted_status: 'after preferred append'
+        })
+      ];
+    }, 40);
+    await waitFor(() => expect(container.textContent).toContain('after preferred append'));
+
+    backend = [
+      entry({ at: '2026-01-04T10:00:00Z', kind: 'snooze-start', posted_status: 'after snooze' })
+    ];
+    listeners.get('config-changed')?.({ payload: {} });
+    await waitFor(() => expect(container.textContent).toContain('after snooze'));
+  });
+
+  it('keeps prior entries visible when a refresh fails and offers a retry', async () => {
+    let backend = [
+      entry({ at: '2026-01-01T10:00:00Z', kind: 'presence-updated', posted_status: 'kept entry' })
+    ];
+    let failNext = false;
+    invoke.mockImplementation(async (command: string) => {
+      if (command !== 'get_presence_history') return undefined;
+      if (failNext) {
+        failNext = false;
+        throw new Error('refresh failed');
+      }
+      return backend;
+    });
+
+    const { container } = render(History);
+    await waitFor(() => expect(container.textContent).toContain('kept entry'));
+    await waitFor(() => expect(listeners.has('presence-updated')).toBe(true));
+
+    failNext = true;
+    listeners.get('presence-updated')?.({ payload: { status: '🎵' } });
+    await waitFor(() => expect(container.querySelector('.history__refresh-error')).not.toBeNull());
+
+    expect(container.querySelectorAll('.history__item')).toHaveLength(1);
+    expect(container.textContent).toContain('kept entry');
+    expect(container.querySelector('.history__refresh-error')?.textContent).toContain(
+      t('history.refreshError')
+    );
+    const details = container.querySelector('.history__refresh-error details') as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.querySelector('.history__error-detail')?.textContent).toContain('refresh failed');
+
+    backend = [
+      entry({ at: '2026-01-02T10:00:00Z', kind: 'presence-updated', posted_status: 'updated entry' })
+    ];
+    const retry = [...container.querySelectorAll('.history__refresh-error button')].find((button) =>
+      button.textContent?.includes(t('history.retry'))
+    ) as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    await fireEvent.click(retry);
+
+    await waitFor(() => expect(container.textContent).toContain('updated entry'));
+    expect(container.querySelector('.history__refresh-error')).toBeNull();
   });
 });

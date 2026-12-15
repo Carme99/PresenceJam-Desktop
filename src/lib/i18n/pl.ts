@@ -760,7 +760,7 @@ export const pl: Dict = {
   'shell.about': 'Informacje',
   'shell.topStatusIdle': 'Bezczynność',
   'shell.topStatusSyncing': 'Synchronizacja',
-  'shell.topStatusGated': 'Na wstrzymaniu',
+  'shell.topStatusGated': 'Wstrzymane',
   'shell.topStatusPaused': 'Wstrzymane',
   'shell.topStatusSnoozed': 'Wyciszone',
   'history.title': 'Historia',
@@ -768,6 +768,8 @@ export const pl: Dict = {
   'history.loading': 'Ładowanie historii…',
   'history.error': 'Nie udało się załadować historii.',
   'history.errorDetails': 'Szczegóły techniczne',
+  'history.refreshError':
+    'Nie udało się odświeżyć historii. Wyświetlane są ostatnio wczytane wpisy.',
   'history.retry': 'Ponów',
   'history.emptyTitle': 'Brak historii',
   'history.emptyBody':
@@ -791,5 +793,10 @@ export const pl: Dict = {
   'history.gateReason.idle': 'Komputer bezczynny',
   'history.gateReason.busyOrCall': 'Zajęty lub w rozmowie',
   'history.gateReason.other': 'Status wstrzymany',
+  'history.gateReason.calendar': 'Kalendarz',
+  'history.gateReason.inAMeeting': 'Na spotkaniu',
+  'history.gateReason.doNotDisturb': 'Nie przeszkadzać',
+  'history.gateReason.focusing': 'Koncentracja',
+  'history.gateReason.snooze': 'Wyciszone',
   'history.track': 'Utwór',
 };

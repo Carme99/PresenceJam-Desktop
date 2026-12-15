@@ -765,6 +765,8 @@ export const nl: Dict = {
   'history.loading': 'Geschiedenis laden…',
   'history.error': 'Kan geschiedenis niet laden.',
   'history.errorDetails': 'Technische details',
+  'history.refreshError':
+    'Kan geschiedenis niet vernieuwen. De laatst geladen items worden getoond.',
   'history.retry': 'Opnieuw proberen',
   'history.emptyTitle': 'Nog geen geschiedenis',
   'history.emptyBody':
@@ -788,5 +790,10 @@ export const nl: Dict = {
   'history.gateReason.idle': 'Computer is inactief',
   'history.gateReason.busyOrCall': 'Bezet of in gesprek',
   'history.gateReason.other': 'Status gepauzeerd',
+  'history.gateReason.calendar': 'Agenda',
+  'history.gateReason.inAMeeting': 'In een vergadering',
+  'history.gateReason.doNotDisturb': 'Niet storen',
+  'history.gateReason.focusing': 'Focussen',
+  'history.gateReason.snooze': 'Tijdelijk gepauzeerd',
   'history.track': 'Nummer',
 };

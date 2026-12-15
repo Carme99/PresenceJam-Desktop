@@ -767,6 +767,8 @@ export const it: Dict = {
   'history.loading': 'Caricamento della cronologia…',
   'history.error': 'Impossibile caricare la cronologia.',
   'history.errorDetails': 'Dettagli tecnici',
+  'history.refreshError':
+    'Impossibile aggiornare la cronologia. Vengono mostrate le ultime voci caricate.',
   'history.retry': 'Riprova',
   'history.emptyTitle': 'Ancora nessuna cronologia',
   'history.emptyBody':
@@ -790,5 +792,10 @@ export const it: Dict = {
   'history.gateReason.idle': 'Computer inattivo',
   'history.gateReason.busyOrCall': 'Occupato o in chiamata',
   'history.gateReason.other': 'Stato in pausa',
+  'history.gateReason.calendar': 'Calendario',
+  'history.gateReason.inAMeeting': 'In riunione',
+  'history.gateReason.doNotDisturb': 'Non disturbare',
+  'history.gateReason.focusing': 'Concentrazione',
+  'history.gateReason.snooze': 'In pausa temporanea',
   'history.track': 'Brano',
 };

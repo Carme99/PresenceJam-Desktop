@@ -767,6 +767,8 @@ export const es: Dict = {
   'history.loading': 'Cargando historial…',
   'history.error': 'No se pudo cargar el historial.',
   'history.errorDetails': 'Detalles técnicos',
+  'history.refreshError':
+    'No se pudo actualizar el historial. Se muestran las últimas entradas cargadas.',
   'history.retry': 'Reintentar',
   'history.emptyTitle': 'Aún no hay historial',
   'history.emptyBody':
@@ -790,5 +792,10 @@ export const es: Dict = {
   'history.gateReason.idle': 'Equipo inactivo',
   'history.gateReason.busyOrCall': 'Ocupado o en una llamada',
   'history.gateReason.other': 'Estado en pausa',
+  'history.gateReason.calendar': 'Calendario',
+  'history.gateReason.inAMeeting': 'En una reunión',
+  'history.gateReason.doNotDisturb': 'No molestar',
+  'history.gateReason.focusing': 'Concentración',
+  'history.gateReason.snooze': 'En pausa temporal',
   'history.track': 'Pista',
 };

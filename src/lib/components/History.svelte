@@ -72,6 +72,26 @@
     }
   }
 
+  // Backend emits its event before appending the history entry; debounce the
+  // reload so it reads after the append lands rather than racing the write.
+  const REFRESH_DELAY_MS = 150;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleRefresh(): void {
+    if (refreshTimer !== null) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      void load(false);
+    }, REFRESH_DELAY_MS);
+  }
+
+  function showsNote(entry: PresenceHistoryEntry): boolean {
+    // Known kinds already have a localized label (and a localized reason /
+    // posted status where relevant); the backend `note` is English diagnostic
+    // text and must not leak into the UI.
+    return Boolean(entry.note?.trim()) && !(entry.kind in KIND_KEYS);
+  }
+
   function kindKey(kind: string): TKey {
     return KIND_KEYS[kind] ?? 'history.kind.other';
   }
@@ -102,12 +122,22 @@
   }
 
   const teardown = useListenerTeardown();
+  const HISTORY_EVENTS = [
+    'presence-updated',
+    'presence-gated',
+    'preferred-presence-updated',
+    'config-changed',
+    'snooze-start',
+    'snooze-end'
+  ];
 
   onMount(() => {
     void load();
-    teardown.add(listen('presence-updated', () => void load(false)));
-    teardown.add(listen('presence-gated', () => void load(false)));
+    for (const event of HISTORY_EVENTS) {
+      teardown.add(listen(event, scheduleRefresh));
+    }
     return () => {
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
       void teardown.dispose();
     };
   });
@@ -121,7 +151,7 @@
 
   {#if loading}
     <p class="history__loading" role="status">{t('history.loading')}</p>
-  {:else if loadError}
+  {:else if loadError && sortedEntries.length === 0}
     <div class="history__error" role="alert">
       <p class="history__error-message">{t('history.error')}</p>
       <details class="history__error-details">
@@ -143,6 +173,18 @@
       </EmptyState>
     </Card>
   {:else}
+    {#if loadError}
+      <div class="history__refresh-error" role="alert">
+        <p class="history__error-message">{t('history.refreshError')}</p>
+        <details class="history__error-details">
+          <summary>{t('history.errorDetails')}</summary>
+          <p class="history__error-detail">{loadError}</p>
+        </details>
+        <Button variant="outline" size="sm" onclick={() => void load(false)}>
+          {t('history.retry')}
+        </Button>
+      </div>
+    {/if}
     <ol class="history__list" aria-label={t('history.title')}>
       {#each sortedEntries as entry, index (entry.at + entry.kind + index)}
         {@const track = trackLabel(entry.track_fingerprint)}
@@ -153,7 +195,7 @@
             </Badge>
             <time class="history__time" datetime={entry.at}>{formatTime(entry.at)}</time>
           </div>
-          {#if entry.note}
+          {#if entry.note && showsNote(entry)}
             <p class="history__note">{entry.note}</p>
           {/if}
           {#if entry.posted_status}
@@ -162,7 +204,7 @@
               <span class="history__meta-value">{entry.posted_status}</span>
             </p>
           {/if}
-          {#if entry.gate_reason?.trim()}
+          {#if entry.kind === 'presence-gated' && entry.gate_reason?.trim()}
             <p class="history__meta">
               <span class="history__meta-label">{t('history.gateReason')}</span>
               <span class="history__meta-value">{t(gateReasonKey(entry.gate_reason))}</span>
@@ -226,11 +268,24 @@
     border-radius: var(--r-md);
     background: var(--danger-soft);
   }
+  .history__refresh-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+    border: 1px solid var(--warning);
+    border-radius: var(--r-md);
+    background: var(--warning-soft);
+  }
   .history__error-message {
     margin: 0;
     color: var(--danger);
     font-size: var(--fs-base);
     font-weight: 600;
+  }
+  .history__refresh-error .history__error-message {
+    color: var(--warning);
   }
   .history__error-details {
     width: 100%;

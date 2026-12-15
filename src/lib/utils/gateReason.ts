@@ -16,7 +16,12 @@ const GATE_REASON_KEYS: Record<string, TKey> = {
   'quiet-time': 'history.gateReason.quietTime',
   idle: 'history.gateReason.idle',
   busy: 'history.gateReason.busyOrCall',
-  'in a call': 'history.gateReason.busyOrCall'
+  'in a call': 'history.gateReason.busyOrCall',
+  calendar: 'history.gateReason.calendar',
+  'in a meeting': 'history.gateReason.inAMeeting',
+  'do not disturb': 'history.gateReason.doNotDisturb',
+  focusing: 'history.gateReason.focusing',
+  snooze: 'history.gateReason.snooze'
 };
 
 export function gateReasonKey(reason: string): TKey {
