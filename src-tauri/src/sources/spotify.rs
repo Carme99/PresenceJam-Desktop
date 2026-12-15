@@ -142,6 +142,12 @@ impl PlaybackSource for SpotifySource {
                     "spotify playback read requires Premium".into(),
                 ))
             }
+            Err(crate::spotify::SpotifyApiError::QuotaExceeded) => {
+                self.last_was_not_modified = false;
+                Err(SourceError::Transient(
+                    "spotify quota exceeded; sync will resume when the quota resets".into(),
+                ))
+            }
             Err(crate::spotify::SpotifyApiError::NoActiveDevice) => {
                 self.last_was_not_modified = false;
                 Err(SourceError::Other(

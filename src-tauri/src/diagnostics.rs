@@ -1863,6 +1863,8 @@ mod tests {
             access_token: FAKE_ACCESS.to_string(),
             refresh_token: FAKE_REFRESH.to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(3600),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         *state.tokens.teams_mut() = Some(crate::teams::TeamsTokens {
             access_token: FAKE_TEAMS_ACCESS.to_string(),
@@ -1900,6 +1902,8 @@ mod tests {
             access_token: FAKE_ACCESS.to_string(),
             refresh_token: FAKE_ACCESS.to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(60),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         let dir = std::env::temp_dir();
         let keychain = KeychainStatus {

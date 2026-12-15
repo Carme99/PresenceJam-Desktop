@@ -199,10 +199,18 @@ pub(crate) fn spotify_refresh_plan(
     token_expired: bool,
     client_id: &str,
     client_secret: &str,
+    auth_method: crate::spotify::SpotifyAuthMethod,
 ) -> SpotifyRefreshPlan {
     if !token_expired {
         SpotifyRefreshPlan::Fresh
-    } else if client_id.is_empty() || client_secret.is_empty() {
+    } else if client_id.is_empty() {
+        SpotifyRefreshPlan::CredentialsUnavailable
+    } else if auth_method == crate::spotify::SpotifyAuthMethod::Pkce {
+        // V6-13 public client: the refresh request authenticates with the
+        // client id alone, so an empty keychain secret is expected and is not
+        // a missing credential.
+        SpotifyRefreshPlan::Refresh
+    } else if client_secret.is_empty() {
         SpotifyRefreshPlan::CredentialsUnavailable
     } else {
         SpotifyRefreshPlan::Refresh
@@ -661,23 +669,39 @@ mod tests {
     /// present.
     #[test]
     fn test_spotify_refresh_plan_requires_non_empty_credentials() {
+        use crate::spotify::SpotifyAuthMethod;
         assert_eq!(
-            spotify_refresh_plan(true, "client-id", ""),
+            spotify_refresh_plan(true, "client-id", "", SpotifyAuthMethod::LegacySecret),
             SpotifyRefreshPlan::CredentialsUnavailable,
-            "an empty client_secret (cold keychain cache) must not be attempted"
+            "a legacy session with an empty client_secret (cold keychain cache) must not be attempted"
         );
         assert_eq!(
-            spotify_refresh_plan(true, "", "client-secret"),
+            spotify_refresh_plan(true, "client-id", "", SpotifyAuthMethod::Pkce),
+            SpotifyRefreshPlan::Refresh,
+            "a V6-13 public-client session refreshes with the client_id alone"
+        );
+        assert_eq!(
+            spotify_refresh_plan(true, "", "client-secret", SpotifyAuthMethod::LegacySecret),
             SpotifyRefreshPlan::CredentialsUnavailable,
             "an empty client_id must not be attempted"
         );
         assert_eq!(
-            spotify_refresh_plan(true, "client-id", "client-secret"),
+            spotify_refresh_plan(true, "", "", SpotifyAuthMethod::Pkce),
+            SpotifyRefreshPlan::CredentialsUnavailable,
+            "a public-client session still needs the client_id"
+        );
+        assert_eq!(
+            spotify_refresh_plan(
+                true,
+                "client-id",
+                "client-secret",
+                SpotifyAuthMethod::LegacySecret
+            ),
             SpotifyRefreshPlan::Refresh,
             "expired token + both credentials present must refresh"
         );
         assert_eq!(
-            spotify_refresh_plan(false, "", ""),
+            spotify_refresh_plan(false, "", "", SpotifyAuthMethod::LegacySecret),
             SpotifyRefreshPlan::Fresh,
             "a token still inside its window is used as-is regardless of credentials"
         );
@@ -690,6 +714,8 @@ mod tests {
             access_token: access.to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         let teams = |access: &str| crate::teams::TeamsTokens {
             access_token: access.to_string(),

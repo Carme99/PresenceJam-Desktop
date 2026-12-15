@@ -264,13 +264,26 @@ fn spotify_session_verdict(
             );
             return Err(RefreshFailure::Unavailable);
         }
-        // Issue #760: one typed read instead of a presence probe plus a fetch.
-        // The two keychain operations had a TOCTOU window between them, and
-        // the flattened `Result<String, String>` threw away the difference
-        // between "no secret stored" and "the keychain cannot answer".
-        let read = keychain::read_spotify_client_secret();
-        record_client_secret_state(state, &presence_from_read(&read));
-        let client_secret = boot_gate_client_secret(read)?;
+        // V6-13: a public-client PKCE session refreshes with the client_id
+        // alone. Only a legacy confidential session needs the keychain secret,
+        // so a Teams-only/PKCE install never probes the keychain here (and a
+        // locked keyring cannot turn a healthy PKCE session into a re-auth).
+        let client_secret = if tokens.auth_method == crate::spotify::SpotifyAuthMethod::LegacySecret
+        {
+            // Issue #760: one typed read instead of a presence probe plus a
+            // fetch. The two keychain operations had a TOCTOU window between
+            // them, and the flattened `Result<String, String>` threw away the
+            // difference between "no secret stored" and "the keychain cannot
+            // answer".
+            let read = keychain::read_spotify_client_secret();
+            record_client_secret_state(state, &presence_from_read(&read));
+            boot_gate_client_secret(read)?
+        } else {
+            log::info!(
+                "{CMD} is_onboarding_complete: public-client PKCE session refreshes without a client_secret"
+            );
+            String::new()
+        };
 
         let pre_refresh_access_token = tokens.access_token.clone();
         let outcome = cas_refresh_spotify(
@@ -534,12 +547,12 @@ fn is_onboarding_complete_impl(state: &Arc<AppState>, app: &AppHandle) -> Result
     Ok(complete)
 }
 
-/// Machine-readable codes `complete_onboarding` returns when a token slot is
-/// empty (issue #978). The wizard maps each one to localised copy plus the
-/// auth step that fixes it; both-missing yields both codes in a fixed order,
-/// Spotify first, so the wizard sends the user to the first step and the next
-/// Finish surfaces the other.
-const SPOTIFY_NOT_CONNECTED: &str = "spotify_not_connected";
+/// Machine-readable code `complete_onboarding` returns when the required
+/// Teams token slot is empty (issue #978).
+///
+/// V6-13 made Spotify optional, so a missing Spotify session no longer blocks
+/// completing onboarding and the wizard must never route to a Spotify step from
+/// this gate.
 const TEAMS_NOT_CONNECTED: &str = "teams_not_connected";
 const BOTH_NOT_CONNECTED: &str = "spotify_not_connected,teams_not_connected";
 /// V6-07: the wizard selected `This computer` on a platform with no OS

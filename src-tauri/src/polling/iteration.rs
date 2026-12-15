@@ -240,20 +240,34 @@ fn run_inner(
     // itself via the expiry we POSTed in `set_manual_status_inner`.
     crate::commands::status::tick_manual_status_expiry(app, Utc::now());
 
-    let spotify_tokens = state.tokens.spotify().clone();
+    // V6-13: Spotify is optional. The OS media-session sources (MPRIS / SMTC)
+    // are local and must keep working with no Spotify session at all, and
+    // `Auto` prefers them before falling back to Spotify. Only the `Spotify`
+    // source is gated on a stored Spotify session.
+    let playback_kind = config
+        .as_ref()
+        .map(|c| c.playback.source)
+        .unwrap_or_default();
+    let spotify_tokens_opt = state.tokens.spotify().clone();
+    let has_spotify_session = spotify_tokens_opt.is_some();
     log::debug!(
         "[POLLING] poll_once: spotify_tokens: {}",
-        if spotify_tokens.is_some() {
-            "Some"
-        } else {
-            "None"
-        }
+        if has_spotify_session { "Some" } else { "None" }
     );
 
-    let spotify_tokens = match spotify_tokens {
+    let spotify_tokens = match spotify_tokens_opt {
         Some(t) => {
             log::debug!("[POLLING] poll_once: using existing Spotify tokens");
             t
+        }
+        None if local_source_available_without_spotify(playback_kind) => {
+            log::info!(
+                "[POLLING] poll_once: no Spotify session; reading the local media source without auth"
+            );
+            // A placeholder keeps the refresh/plumbing below uniform; its
+            // expired timestamp is neutralised by `has_spotify_session`, and
+            // its empty access token is never pushed to a system source.
+            crate::spotify::SpotifyTokens::default()
         }
         None => {
             log::warn!("[POLLING] poll_once: No Spotify tokens available, waiting...");
@@ -266,22 +280,26 @@ fn run_inner(
         }
     };
 
-    let token_expired = is_token_expired(&spotify_tokens);
+    let token_expired = has_spotify_session && is_token_expired(&spotify_tokens);
     log::debug!("[POLLING] poll_once: token_expired={}", token_expired);
 
     let (client_id, client_secret) = super::refresh::get_spotify_credentials(&config);
     // Issue #296: `get_spotify_credentials` reads the secret through the
     // cache-only `keychain::peek_spotify_client_secret()`, so it is empty
     // whenever the startup prime failed (locked Secret Service, headless
-    // Linux, entry removed while running). Refreshing with an empty secret
-    // can only produce a 400 `invalid_client` — not `InvalidGrant` — so the
-    // Err arm below would emit a Warning and sleep *before* the 5-strikes
-    // counter, looping forever with no user-visible cause. Classify the
-    // decision up front (pure helper, mirroring the 401 path's guard) and
-    // route the unavailable case to an actionable reconnect.
-    let refresh_plan =
-        super::refresh::spotify_refresh_plan(token_expired, &client_id, &client_secret);
-    let spotify_tokens = if refresh_plan == super::refresh::SpotifyRefreshPlan::Refresh {
+    // Linux, entry removed while running) — and V6-13 PKCE sessions expect an
+    // empty secret at all times. Classify the decision up front (pure helper,
+    // mirroring the 401 path's guard) and route the unavailable case to an
+    // actionable reconnect.
+    let refresh_plan = super::refresh::spotify_refresh_plan(
+        token_expired,
+        &client_id,
+        &client_secret,
+        spotify_tokens.auth_method,
+    );
+    let spotify_tokens = if has_spotify_session
+        && refresh_plan == super::refresh::SpotifyRefreshPlan::Refresh
+    {
         log::info!("[POLLING] poll_once: Spotify token expired, refreshing...");
         log::info!(
             "[POLLING] poll_once: refreshing with client_id.len={}",
@@ -444,10 +462,7 @@ fn run_inner(
     // = pre-init / first poll); `.unwrap_or_default()` on the kind is
     // documented `Auto`, which is also what `last_source_kind` boots as
     // in the loop driver.
-    let new_kind = config
-        .as_ref()
-        .map(|c| c.playback.source)
-        .unwrap_or_default();
+    let new_kind = playback_kind;
     if new_kind != *last_source_kind {
         log::info!(
             "[POLLING] poll_once: playback source kind changed from {:?} to {:?}, rebuilding",
@@ -659,7 +674,7 @@ fn run_inner(
                 && final_err
                     .to_string()
                     .contains("spotify access token expired");
-            if token_expired && !client_id.is_empty() && !client_secret.is_empty() {
+            if token_expired && !client_id.is_empty() {
                 log::info!("[POLLING] poll_once: token expired, attempting refresh");
                 let current_tokens = state.tokens.spotify().clone();
                 if let Some(tokens) = current_tokens {
@@ -1052,9 +1067,39 @@ fn not_modified_iteration(
     record_no_track_outcome(consecutive_pauses, config)
 }
 
+/// Whether the selected playback source can produce a track with no Spotify
+/// session at all (V6-13). The OS media-session sources (MPRIS/SMTC) are
+/// local; `Auto` prefers them before falling back to Spotify, so it must keep
+/// polling on a Teams-only install. Only the explicit `Spotify` source is
+/// gated on a stored Spotify session.
+fn local_source_available_without_spotify(kind: crate::sources::PlaybackSourceKind) -> bool {
+    matches!(
+        kind,
+        crate::sources::PlaybackSourceKind::System | crate::sources::PlaybackSourceKind::Auto
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V6-13: Spotify is optional. The local OS media-session path must not be
+    /// gated on a Spotify session, while the explicit Spotify source still is.
+    #[test]
+    fn local_media_path_does_not_require_spotify_auth() {
+        use crate::sources::PlaybackSourceKind;
+        assert!(local_source_available_without_spotify(
+            PlaybackSourceKind::System
+        ));
+        assert!(
+            local_source_available_without_spotify(PlaybackSourceKind::Auto),
+            "Auto consults the OS source first, so it must poll without a Spotify session"
+        );
+        assert!(
+            !local_source_available_without_spotify(PlaybackSourceKind::Spotify),
+            "the Spotify source needs its session"
+        );
+    }
 
     /// Production source with the test module stripped — the shared preamble
     /// for the structural guards below.

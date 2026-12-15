@@ -158,6 +158,34 @@ fn truncate_for_log(body: &str) -> String {
 /// a Spotify response body reaches the log. A 401/403/404/429 previously
 /// returned silently, so a user reporting "sync stopped" left no record of
 /// which request failed (issue #777).
+/// True when a response is Spotify's quota-exceeded refusal (V6-13).
+///
+/// Spotify has returned this as HTTP 403 with a JSON body whose `reason` is
+/// `QUOTA_EXCEEDED` (and, on some surfaces, an `{"error":"QUOTA_EXCEEDED"}`
+/// envelope). It is distinct from the Premium-only 403 the player endpoints
+/// return: waiting and retrying later is the actionable response, not
+/// upgrading. Matching either spelling keeps the mapping working if Spotify
+/// changes which envelope it uses.
+fn is_quota_exceeded(status: u16, body: &str) -> bool {
+    if status != 403 {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .is_some_and(|v| {
+            v.get("error")
+                .and_then(|e| e.get("reason"))
+                .and_then(|r| r.as_str())
+                .is_some_and(|reason| reason.eq_ignore_ascii_case("QUOTA_EXCEEDED"))
+                || v.get("error")
+                    .and_then(|e| e.as_str())
+                    .is_some_and(|error| error.eq_ignore_ascii_case("QUOTA_EXCEEDED"))
+                || v.get("reason")
+                    .and_then(|r| r.as_str())
+                    .is_some_and(|reason| reason.eq_ignore_ascii_case("QUOTA_EXCEEDED"))
+        })
+}
+
 fn classify_spotify_status(
     status: u16,
     retry_after: Option<u64>,
@@ -166,6 +194,7 @@ fn classify_spotify_status(
 ) -> SpotifyApiError {
     let err = match status {
         401 => SpotifyApiError::ExpiredToken,
+        _ if is_quota_exceeded(status, body) => SpotifyApiError::QuotaExceeded,
         403 => SpotifyApiError::NotPremium,
         429 => SpotifyApiError::RateLimited(retry_after),
         _ if is_no_active_device_404(status, body) => SpotifyApiError::NoActiveDevice,
@@ -264,12 +293,148 @@ fn map_player_error(
     err
 }
 
+/// How a stored Spotify session authenticates at the token endpoint.
+///
+/// V6-13 made Spotify a public client: the default authorize flow is
+/// authorization-code + PKCE with no client secret, and its refresh POST sends
+/// `client_id` in the form body. Sessions obtained by older builds used a
+/// confidential client and must keep refreshing with the stored secret, so the
+/// method travels with the tokens. The `#[default]` is load-bearing: a
+/// `tokens.json` written before this field existed deserializes as
+/// [`SpotifyAuthMethod::LegacySecret`], which is exactly the refresh path such
+/// a file needs. A missing field must never silently switch a legacy session
+/// to the secret-less path.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+pub enum SpotifyAuthMethod {
+    /// Public-client PKCE flow. Refresh with `client_id` only; no secret is
+    /// read, stored or sent.
+    Pkce,
+    /// Pre-V6-13 confidential-client session. Refresh with the client secret
+    /// held in the OS keychain (never in config or `tokens.json`).
+    #[default]
+    LegacySecret,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "../../src/lib/types-generated/")]
 pub struct SpotifyTokens {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at: DateTime<Utc>,
+    /// Which token-endpoint authentication this session needs (V6-13). The
+    /// serde default keeps every pre-V6-13 `tokens.json` on the legacy secret
+    /// refresh path without logging the user out.
+    #[serde(default)]
+    pub auth_method: SpotifyAuthMethod,
+    /// When the user last authorized this session, in UTC (V6-13). Spotify
+    /// expires a refresh token six months after authorization
+    /// (https://developer.spotify.com/blog/2026-06-18-refresh-token-expiry),
+    /// and a refresh does not extend that window, so this timestamp — not
+    /// `expires_at` — is the one the expiry warning is derived from.
+    ///
+    /// `Option` because a pre-V6-13 `tokens.json` has no such record and an
+    /// invented authorization time would produce a false warning. Validated
+    /// through [`clamp_authorized_at`] whenever it is written or read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorized_at: Option<DateTime<Utc>>,
+}
+
+/// Test/tooling default: an empty legacy-shaped session. Production always
+/// builds a `SpotifyTokens` from a token response, which sets the auth method
+/// and authorization time explicitly.
+impl Default for SpotifyTokens {
+    fn default() -> Self {
+        Self {
+            access_token: String::new(),
+            refresh_token: String::new(),
+            expires_at: Utc::now(),
+            auth_method: SpotifyAuthMethod::LegacySecret,
+            authorized_at: None,
+        }
+    }
+}
+
+/// Spotify's documented refresh-token lifetime: six months after the original
+/// authorization. Approximated in days; the warning is advisory, not a
+/// security boundary.
+pub const SPOTIFY_REFRESH_TOKEN_LIFETIME_DAYS: i64 = 182;
+
+/// When the advisory "your Spotify sign-in is about to expire" warning should
+/// start (about five and a half months after authorization). The UI gets this
+/// as an absolute instant plus a boolean so it does not have to duplicate the
+/// arithmetic or the threshold.
+pub const SPOTIFY_REFRESH_TOKEN_WARNING_DAYS: i64 = 167;
+
+/// Earliest authorization instant the app will believe. A hand-edited or
+/// corrupted timestamp before this is treated as unknown rather than used to
+/// claim a refresh token expired years ago.
+fn spotify_authorization_floor() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
+        .expect("the fixed authorization floor is a valid RFC 3339 instant")
+        .with_timezone(&Utc)
+}
+
+/// Validate an authorization timestamp (V6-13).
+///
+/// * `None` stays `None` (legacy tokens and never-authorized states).
+/// * A timestamp more than five minutes in the future is clamped to `now`:
+///   clock skew is plausible, a future authorization is not.
+/// * A timestamp before the floor is discarded as corrupt metadata.
+///
+/// Pure and total so the clamp table is unit-testable without a clock.
+pub fn clamp_authorized_at(
+    authorized_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let at = authorized_at?;
+    if at > now + chrono::Duration::minutes(5) {
+        log::warn!("{TAG} authorized_at is in the future; clamping to now");
+        return Some(now);
+    }
+    if at < spotify_authorization_floor() {
+        log::warn!("{TAG} authorized_at predates the supported floor; discarding it");
+        return None;
+    }
+    Some(at)
+}
+
+/// The refresh-token expiry state derived from an authorization timestamp.
+///
+/// `refresh_expires_at` is `authorized_at + 182 days`, `warning_at` is
+/// `authorized_at + 167 days`. Both are `None` when the authorization time is
+/// unknown, in which case the UI must not warn — a legacy session has no
+/// expiry claim to make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefreshExpiry {
+    pub refresh_expires_at: Option<DateTime<Utc>>,
+    pub warning_at: Option<DateTime<Utc>>,
+    pub expiring_soon: bool,
+    pub expired: bool,
+}
+
+/// Derive the six-month refresh-token expiry window from an authorization
+/// timestamp (V6-13). `authorized_at` is clamped first so a corrupt future
+/// value cannot postpone the warning indefinitely.
+pub fn refresh_expiry(authorized_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> RefreshExpiry {
+    let clamped = clamp_authorized_at(authorized_at, now);
+    let Some(authorised) = clamped else {
+        return RefreshExpiry {
+            refresh_expires_at: None,
+            warning_at: None,
+            expiring_soon: false,
+            expired: false,
+        };
+    };
+    let expires_at = authorised + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_LIFETIME_DAYS);
+    let warning_at = authorised + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_WARNING_DAYS);
+    RefreshExpiry {
+        refresh_expires_at: Some(expires_at),
+        warning_at: Some(warning_at),
+        expiring_soon: now >= warning_at && now < expires_at,
+        expired: now >= expires_at,
+    }
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "../../src/lib/types-generated/")]
@@ -551,6 +716,11 @@ pub enum SpotifyApiError {
     /// The endpoint returned 403 — playback control requires Spotify
     /// Premium, which this account does not have.
     NotPremium,
+    /// Spotify refused the request as over quota (HTTP 403 with
+    /// `reason: "QUOTA_EXCEEDED"`). V6-13: this is not a credentials or
+    /// Premium problem — the user has to wait for the quota window to reset.
+    /// The variant keeps that actionable meaning out of the raw status code.
+    QuotaExceeded,
     /// A 5xx response: the service failed on its side, so the same request is
     /// worth retrying — the Spotify counterpart of `TeamsApiError::Transient`
     /// (issue #749). `context` names the endpoint that failed; `body` is the
@@ -584,6 +754,49 @@ impl SpotifyApiError {
             _ => None,
         }
     }
+
+    /// A stable, machine-readable code for the UI (V6-13).
+    ///
+    /// These strings are the contract PR 2 renders guidance from. They are
+    /// deliberately independent of the `Display` text, which is English and
+    /// user-facing.
+    pub fn user_code(&self) -> &'static str {
+        match self {
+            SpotifyApiError::ExpiredToken => "expired_token",
+            SpotifyApiError::RateLimited(_) => "rate_limited",
+            SpotifyApiError::InvalidGrant => "invalid_grant",
+            SpotifyApiError::NoActiveDevice => "no_active_device",
+            SpotifyApiError::NotPremium => "not_premium",
+            SpotifyApiError::QuotaExceeded => "quota_exceeded",
+            SpotifyApiError::Transient { .. } => "transient",
+            SpotifyApiError::Http { .. } => "http_error",
+            SpotifyApiError::Other(_) => "other",
+        }
+    }
+
+    /// Actionable guidance for the failures a user can actually do something
+    /// about (V6-13). `None` for errors whose `Display` text already is the
+    /// instruction (or for `Other`, whose text is the specific cause).
+    pub fn guidance(&self) -> Option<&'static str> {
+        match self {
+            SpotifyApiError::InvalidGrant => Some(
+                "Your Spotify sign-in has expired. Reconnect Spotify in Settings to continue.",
+            ),
+            SpotifyApiError::QuotaExceeded => Some(
+                "Spotify is temporarily over its request quota for this app. Sync will resume when the quota resets; no action is needed.",
+            ),
+            SpotifyApiError::RateLimited(_) => {
+                Some("Spotify is rate limiting requests. Sync will retry automatically shortly.")
+            }
+            SpotifyApiError::NotPremium => {
+                Some("Playback control requires Spotify Premium. Status sync still works.")
+            }
+            SpotifyApiError::NoActiveDevice => {
+                Some("Start playback on a Spotify device, then choose it from the device list.")
+            }
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for SpotifyApiError {
@@ -605,6 +818,10 @@ impl std::fmt::Display for SpotifyApiError {
             SpotifyApiError::NotPremium => write!(
                 f,
                 "Playback control requires Spotify Premium"
+            ),
+            SpotifyApiError::QuotaExceeded => write!(
+                f,
+                "Spotify quota exceeded - sync will resume when the quota resets"
             ),
             // The response body is deliberately not interpolated (issue #796):
             // a raw CDN error page or JSON envelope in a toast is not
@@ -646,11 +863,23 @@ fn build_spotify_client() -> Result<Client, String> {
     crate::http::shared_client().map(|client| client.as_ref().clone())
 }
 
+/// Exchange an authorization code for tokens as a **public client** (V6-13).
+///
+/// The body carries `client_id` and the PKCE `code_verifier`; there is no
+/// `client_secret` and no `Authorization: Basic` header. That is the documented
+/// PKCE public-client shape — Spotify's own PKCE tutorial sends exactly these
+/// fields:
+/// <https://developer.spotify.com/documentation/web-api/tutorials/code-flow>.
+///
+/// The signature deliberately has no secret parameter: `start_spotify_auth`,
+/// the deep-link callback and the manual paste can no longer accidentally send
+/// one. A legacy confidential session is unaffected because this function is
+/// only used for a *fresh* authorization, and a fresh authorization now always
+/// creates a public-client session.
 pub fn complete_spotify_auth(
     code: &str,
     code_verifier: &str,
     client_id: &str,
-    client_secret: &str,
     redirect_uri: &str,
 ) -> Result<SpotifyTokens, String> {
     let client = build_spotify_client()?;
@@ -666,7 +895,6 @@ pub fn complete_spotify_auth(
     let response = client
         .post("https://accounts.spotify.com/api/token")
         .form(&params)
-        .basic_auth(client_id, Some(client_secret))
         .send()
         .map_err(|e| format!("Failed to send token request: {}", e))?;
 
@@ -680,6 +908,21 @@ pub fn complete_spotify_auth(
             status,
             truncate_for_log(&body)
         );
+        // V6-13: a 403 at the token endpoint is Spotify's quota refusal, and a
+        // 400 `invalid_grant` means the code was already spent/expired. Both
+        // are actionable sentences rather than a bare status number.
+        if status == 403 {
+            return Err(
+                "Spotify is temporarily over its request quota. Try signing in again later."
+                    .to_string(),
+            );
+        }
+        if status == 400 && body.contains("invalid_grant") {
+            return Err(
+                "Spotify rejected the sign-in code (expired or already used). Start sign-in again."
+                    .to_string(),
+            );
+        }
         return Err(format!("Token request failed (HTTP {})", status));
     }
 
@@ -757,6 +1000,11 @@ fn parse_exchange_token_response(body: &str) -> Result<SpotifyTokens, String> {
         access_token: token_resp.access_token,
         refresh_token,
         expires_at,
+        // A fresh authorization in this build is always the public-client
+        // PKCE flow, and its authorization instant starts the documented
+        // six-month refresh-token window.
+        auth_method: SpotifyAuthMethod::Pkce,
+        authorized_at: clamp_authorized_at(Some(Utc::now()), Utc::now()),
     })
 }
 
@@ -843,6 +1091,72 @@ pub fn refresh_spotify_token(
     })
 }
 
+/// The exact token-endpoint request a refresh should send (V6-13).
+///
+/// Split out of [`request_refreshed_token`] so the security-relevant shape is
+/// unit-testable without a live token endpoint:
+///
+/// * [`SpotifyAuthMethod::Pkce`] — public client. The form body carries
+///   `grant_type`, `refresh_token` **and `client_id`**; there is no secret and
+///   no `Authorization: Basic` header. Spotify documents this shape for PKCE
+///   clients: <https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens>.
+/// * [`SpotifyAuthMethod::LegacySecret`] — confidential client. The form body
+///   is exactly what pre-V6-13 builds sent (`grant_type` + `refresh_token`) and
+///   the request authenticates with `Basic base64(client_id:client_secret)`.
+///
+/// The caller chooses by stored metadata, never by whether a secret happens to
+/// be present, so a PKCE session cannot be downgraded and a legacy session
+/// cannot lose its required authentication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpotifyRefreshRequest {
+    pub use_basic_auth: bool,
+    pub client_id: String,
+    pub client_secret: String,
+    pub form: Vec<(&'static str, String)>,
+}
+
+/// Build the refresh request shape for `tokens` (V6-13). `client_secret` is
+/// ignored on the PKCE path and required on the legacy path.
+pub fn refresh_request_shape(
+    tokens: &SpotifyTokens,
+    client_id: &str,
+    client_secret: &str,
+) -> Result<SpotifyRefreshRequest, SpotifyApiError> {
+    if client_id.trim().is_empty() {
+        return Err(SpotifyApiError::Other(
+            "Spotify client ID is required to refresh the session".to_string(),
+        ));
+    }
+    match tokens.auth_method {
+        SpotifyAuthMethod::Pkce => Ok(SpotifyRefreshRequest {
+            use_basic_auth: false,
+            client_id: client_id.to_string(),
+            client_secret: String::new(),
+            form: vec![
+                ("grant_type", "refresh_token".to_string()),
+                ("refresh_token", tokens.refresh_token.clone()),
+                ("client_id", client_id.to_string()),
+            ],
+        }),
+        SpotifyAuthMethod::LegacySecret => {
+            if client_secret.trim().is_empty() {
+                return Err(SpotifyApiError::Other(
+                    "Spotify client secret is required to refresh a legacy session".to_string(),
+                ));
+            }
+            Ok(SpotifyRefreshRequest {
+                use_basic_auth: true,
+                client_id: client_id.to_string(),
+                client_secret: client_secret.to_string(),
+                form: vec![
+                    ("grant_type", "refresh_token".to_string()),
+                    ("refresh_token", tokens.refresh_token.clone()),
+                ],
+            })
+        }
+    }
+}
+
 /// The single refresh POST behind [`refresh_spotify_token`]. Never call this
 /// directly: it has no serialization and is not idempotent for the caller.
 fn request_refreshed_token(
@@ -852,24 +1166,28 @@ fn request_refreshed_token(
 ) -> Result<SpotifyTokens, SpotifyApiError> {
     let client = build_spotify_client().map_err(SpotifyApiError::Other)?;
 
-    let params = [
-        ("grant_type", "refresh_token"),
-        ("refresh_token", &tokens.refresh_token),
-    ];
+    let request = refresh_request_shape(tokens, client_id, client_secret)?;
+    let form: Vec<(&str, &str)> = request
+        .form
+        .iter()
+        .map(|(key, value)| (*key, value.as_str()))
+        .collect();
 
-    let response = client
+    let mut builder = client
         .post("https://accounts.spotify.com/api/token")
-        .form(&params)
-        .basic_auth(client_id, Some(client_secret))
-        .send()
-        .map_err(|e| {
-            // Issue #777: a transport failure here was invisible outside the
-            // poller's summary line, so "sync stopped" left no record of the
-            // request that failed. The transport error names the endpoint and
-            // the OS error — never a credential.
-            log::warn!("{TAG} token refresh request could not be sent: {}", e);
-            SpotifyApiError::Other(format!("Failed to send refresh request: {}", e))
-        })?;
+        .form(&form);
+    if request.use_basic_auth {
+        builder = builder.basic_auth(&request.client_id, Some(&request.client_secret));
+    }
+
+    let response = builder.send().map_err(|e| {
+        // Issue #777: a transport failure here was invisible outside the
+        // poller's summary line, so "sync stopped" left no record of the
+        // request that failed. The transport error names the endpoint and
+        // the OS error — never a credential.
+        log::warn!("{TAG} token refresh request could not be sent: {}", e);
+        SpotifyApiError::Other(format!("Failed to send refresh request: {}", e))
+    })?;
 
     if !response.status().is_success() {
         let status = response.status().as_u16();
@@ -895,6 +1213,15 @@ fn request_refreshed_token(
         let body = truncate_for_log(&body);
         log::warn!("{TAG} token refresh failed (HTTP {}): {}", status, body);
         return Err(match status {
+            // V6-13: Spotify reports an exhausted app quota as a 403 with a
+            // QUOTA_EXCEEDED reason on the token endpoint too. It is not a
+            // dead credential, so it must not clear the session; the actionable
+            // meaning is "wait", which the typed variant carries.
+            403 if is_quota_exceeded(status, &body) => SpotifyApiError::QuotaExceeded,
+            // A token-endpoint 403 without the documented reason is still a
+            // server-side refusal, not a dead token; surface the same
+            // "wait, don't re-auth" guidance rather than a raw HTTP code.
+            403 => SpotifyApiError::QuotaExceeded,
             // Issue #945: a 429 here is the same server-wide window every other
             // Spotify caller consults, so record it before returning.
             429 => {
@@ -931,6 +1258,12 @@ fn request_refreshed_token(
             .refresh_token
             .unwrap_or_else(|| tokens.refresh_token.clone()),
         expires_at,
+        // V6-13: a refresh keeps the session's authentication method and its
+        // original authorization instant. The six-month refresh-token life runs
+        // from authorization, not from this refresh, so carrying the value
+        // forward is what keeps the expiry warning truthful.
+        auth_method: tokens.auth_method,
+        authorized_at: clamp_authorized_at(tokens.authorized_at, Utc::now()),
     })
 }
 
@@ -2424,12 +2757,19 @@ mod tests {
             access_token: "access-abc".to_string(),
             refresh_token: "refresh-xyz".to_string(),
             expires_at: Utc::now(),
+            auth_method: SpotifyAuthMethod::Pkce,
+            authorized_at: Some(Utc::now() - chrono::Duration::days(3)),
         };
         let json = serde_json::to_string(&original).expect("serialize");
         let parsed: SpotifyTokens = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(parsed.access_token, original.access_token);
         assert_eq!(parsed.refresh_token, original.refresh_token);
         assert_eq!(parsed.expires_at, original.expires_at);
+        assert_eq!(parsed.auth_method, original.auth_method);
+        assert_eq!(
+            parsed.authorized_at, original.authorized_at,
+            "the authorization instant must persist through tokens.json"
+        );
     }
 
     // Regression guard for issue #78: ensure TrackInfo's u64 fields
@@ -2587,6 +2927,194 @@ mod tests {
         let tokens = super::parse_exchange_token_response(body).expect("full body must parse");
         assert_eq!(tokens.access_token, "at");
         assert_eq!(tokens.refresh_token, "rt");
+        assert_eq!(
+            tokens.auth_method,
+            SpotifyAuthMethod::Pkce,
+            "a fresh V6-13 authorization is a public-client PKCE session"
+        );
+        assert!(
+            tokens.authorized_at.is_some(),
+            "the exchange records the authorization instant that starts the six-month window"
+        );
+    }
+
+    // V6-13: the exchange is a public client. The request body carries
+    // client_id + code_verifier and the function has no secret parameter at
+    // all, so no code path can send `client_secret` or a Basic header.
+    #[test]
+    fn pkce_exchange_has_no_secret_parameter_or_basic_auth() {
+        let src = include_str!("spotify.rs");
+        let body = crate::token_io::test_scan::fn_body(src, "fn complete_spotify_auth(");
+        assert!(
+            !body.contains("client_secret"),
+            "complete_spotify_auth must not mention client_secret (V6-13 public client)"
+        );
+        assert!(
+            !body.contains("basic_auth"),
+            "the PKCE token exchange must not send an Authorization: Basic header"
+        );
+        assert!(
+            body.contains("\"client_id\"") && body.contains("\"code_verifier\""),
+            "the PKCE exchange must send client_id and code_verifier"
+        );
+    }
+
+    // V6-13: refresh request shape is chosen by stored metadata, not by
+    // whether a secret happened to be available.
+    #[test]
+    fn refresh_request_shape_pkce_uses_client_id_only() {
+        let tokens = SpotifyTokens {
+            access_token: "at".to_string(),
+            refresh_token: "rt".to_string(),
+            expires_at: Utc::now() + chrono::Duration::hours(1),
+            auth_method: SpotifyAuthMethod::Pkce,
+            authorized_at: None,
+        };
+        let request = refresh_request_shape(&tokens, "client-id", "")
+            .expect("a PKCE session needs only the client id");
+        assert!(!request.use_basic_auth, "no Basic auth on the PKCE path");
+        assert!(
+            request.client_secret.is_empty(),
+            "no secret is carried on the PKCE path"
+        );
+        let form: Vec<(&str, &str)> = request.form.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        assert!(form.contains(&("client_id", "client-id")));
+        assert!(form.contains(&("refresh_token", "rt")));
+        assert!(
+            !form.iter().any(|(key, _)| *key == "client_secret"),
+            "the PKCE form must not carry a client_secret field"
+        );
+        // A missing client id is the one credential the public client needs.
+        assert!(refresh_request_shape(&tokens, "", "").is_err());
+    }
+
+    #[test]
+    fn refresh_request_shape_legacy_keeps_basic_auth_and_requires_secret() {
+        let tokens = SpotifyTokens {
+            access_token: "at".to_string(),
+            refresh_token: "rt".to_string(),
+            expires_at: Utc::now() + chrono::Duration::hours(1),
+            auth_method: SpotifyAuthMethod::LegacySecret,
+            authorized_at: None,
+        };
+        let request = refresh_request_shape(&tokens, "client-id", "client-secret")
+            .expect("legacy session with a secret must refresh");
+        assert!(request.use_basic_auth, "legacy path keeps Basic auth");
+        assert_eq!(request.client_secret, "client-secret");
+        let form: Vec<(&str, &str)> = request.form.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        assert_eq!(
+            form,
+            vec![("grant_type", "refresh_token"), ("refresh_token", "rt")]
+        );
+        // The pre-V6-13 path cannot refresh without its secret.
+        assert!(
+            refresh_request_shape(&tokens, "client-id", "").is_err(),
+            "a legacy session must not silently downgrade to a secret-less refresh"
+        );
+    }
+
+    // V6-13 migration: a pre-V6-13 tokens.json has no auth_method or
+    // authorized_at. It must deserialize as a legacy session (secret refresh)
+    // and must not fabricate an expiry warning.
+    #[test]
+    fn legacy_tokens_json_defaults_to_legacy_secret_and_no_authorized_at() {
+        let json =
+            r#"{"access_token":"at","refresh_token":"rt","expires_at":"2026-01-01T00:00:00Z"}"#;
+        let tokens: SpotifyTokens = serde_json::from_str(json).expect("legacy tokens must parse");
+        assert_eq!(tokens.auth_method, SpotifyAuthMethod::LegacySecret);
+        assert_eq!(tokens.authorized_at, None);
+        let now = chrono::Utc::now();
+        let expiry = refresh_expiry(tokens.authorized_at, now);
+        assert!(!expiry.expiring_soon && !expiry.expired);
+        assert_eq!(expiry.refresh_expires_at, None);
+    }
+
+    #[test]
+    fn authorized_at_is_clamped_and_validated() {
+        let now = Utc::now();
+        let normal = now - chrono::Duration::days(10);
+        assert_eq!(clamp_authorized_at(Some(normal), now), Some(normal));
+        assert_eq!(
+            clamp_authorized_at(Some(now + chrono::Duration::days(1)), now),
+            Some(now),
+            "a future authorization is clamped to now"
+        );
+        assert_eq!(
+            clamp_authorized_at(
+                Some(
+                    DateTime::parse_from_rfc3339("1999-01-01T00:00:00Z")
+                        .unwrap()
+                        .with_timezone(&Utc)
+                ),
+                now
+            ),
+            None,
+            "an implausibly old timestamp is discarded"
+        );
+        assert_eq!(clamp_authorized_at(None, now), None);
+    }
+
+    #[test]
+    fn refresh_expiry_warns_at_five_and_a_half_months_and_expires_at_six() {
+        let now = Utc::now();
+        let authorized = now - chrono::Duration::days(100);
+        let early = refresh_expiry(Some(authorized), now);
+        assert!(
+            !early.expiring_soon,
+            "100 days is before the warning window"
+        );
+        assert!(!early.expired);
+
+        let at_warning = refresh_expiry(
+            Some(authorized),
+            authorized + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_WARNING_DAYS),
+        );
+        assert!(
+            at_warning.expiring_soon,
+            "the warning starts at ~5.5 months"
+        );
+        assert!(!at_warning.expired);
+
+        let at_expiry = refresh_expiry(
+            Some(authorized),
+            authorized + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_LIFETIME_DAYS),
+        );
+        assert!(!at_expiry.expiring_soon);
+        assert!(at_expiry.expired, "six months is the documented expiry");
+        assert_eq!(
+            at_expiry.refresh_expires_at,
+            Some(authorized + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_LIFETIME_DAYS))
+        );
+    }
+
+    #[test]
+    fn quota_exceeded_403_is_guidance_not_not_premium() {
+        for body in [
+            r#"{"error":{"status":403,"message":"quota","reason":"QUOTA_EXCEEDED"}}"#,
+            r#"{"error":"QUOTA_EXCEEDED"}"#,
+        ] {
+            assert!(
+                is_quota_exceeded(403, body),
+                "body must be recognised: {body}"
+            );
+            assert!(matches!(
+                classify_spotify_status(403, None, "test", body),
+                SpotifyApiError::QuotaExceeded
+            ));
+        }
+        assert!(!is_quota_exceeded(
+            403,
+            r#"{"error":{"status":403,"reason":"PREMIUM_REQUIRED"}}"#
+        ));
+        assert!(matches!(
+            classify_spotify_status(403, None, "test", "{}"),
+            SpotifyApiError::NotPremium
+        ));
+        assert_eq!(SpotifyApiError::QuotaExceeded.user_code(), "quota_exceeded");
+        assert!(SpotifyApiError::QuotaExceeded
+            .guidance()
+            .is_some_and(|text| text.contains("quota")));
+        assert_eq!(SpotifyApiError::InvalidGrant.user_code(), "invalid_grant");
     }
 
     // Issues #444/#446/#450: every accounts.spotify.com token request must
@@ -2703,6 +3231,8 @@ mod tests {
                         access_token: format!("access-930-{}", n),
                         refresh_token: "refresh-930-concurrent".to_string(),
                         expires_at: now + chrono::Duration::hours(1),
+
+                        ..crate::spotify::SpotifyTokens::default()
                     })
                 })
                 .expect("the stub fetch cannot fail")
@@ -2742,6 +3272,8 @@ mod tests {
                     access_token: expected.to_string(),
                     refresh_token: key.to_string(),
                     expires_at: now + chrono::Duration::hours(1),
+
+                    ..crate::spotify::SpotifyTokens::default()
                 })
             })
             .expect("the stub fetch cannot fail");
@@ -2765,6 +3297,8 @@ mod tests {
                 access_token: "stale-930".to_string(),
                 refresh_token: "refresh-930-stale".to_string(),
                 expires_at: now - chrono::Duration::seconds(5),
+
+                ..crate::spotify::SpotifyTokens::default()
             })
         })
         .expect("the stub fetch cannot fail");
@@ -2776,6 +3310,8 @@ mod tests {
                 access_token: "fresh-930".to_string(),
                 refresh_token: "refresh-930-stale".to_string(),
                 expires_at: now + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             })
         })
         .expect("the stub fetch cannot fail");
@@ -2829,6 +3365,8 @@ mod tests {
                 access_token: "at-931".to_string(),
                 refresh_token: "rt-931".to_string(),
                 expires_at: token_expiry(expires_in, Utc::now()),
+
+                ..crate::spotify::SpotifyTokens::default()
             };
             assert!(
                 !is_token_expired(&tokens),

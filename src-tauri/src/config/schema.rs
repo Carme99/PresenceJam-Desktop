@@ -80,8 +80,15 @@ pub struct SpotifyConfig {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+/// Default Spotify redirect URI (V6-13).
+///
+/// A public client uses an RFC 8252 loopback listener: Spotify redirects the
+/// browser to a port this process owns, so no custom URL scheme has to be
+/// registered or defended against another app claiming it. `presencejam://`
+/// remains accepted as the fallback (and for installs whose Spotify dashboard
+/// entry only registers the scheme).
 pub(crate) fn default_redirect_uri() -> String {
-    "presencejam://callback".to_string()
+    "http://127.0.0.1:8899/callback".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]

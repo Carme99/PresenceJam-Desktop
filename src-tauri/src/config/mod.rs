@@ -84,7 +84,10 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = AppConfig::default();
-        assert_eq!(config.spotify.redirect_uri, "presencejam://callback");
+        assert_eq!(
+            config.spotify.redirect_uri,
+            "http://127.0.0.1:8899/callback"
+        );
         assert_eq!(config.teams.status_format, "🎵 {artist} - {track} 🎧");
         assert!(config.teams.clear_on_pause);
         assert!(config.teams.profanity_filter);

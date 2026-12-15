@@ -185,28 +185,77 @@ fn validate_spotify_client_secret(secret: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The only Spotify redirect URI this app registers with the Spotify
-/// dashboard. Single source of truth for the IPC allowlist — the frontend
-/// (Onboarding/Reconnect) and `config::default_redirect_uri` must send
-/// exactly this value. See issue #349.
-const SPOTIFY_REDIRECT_URI: &str = "presencejam://callback";
+/// The legacy custom-scheme callback. PresenceJam still accepts it as the
+/// fallback redirect (V6-13) — for installs whose Spotify dashboard entry only
+/// registers the scheme, and for an OS where binding a loopback port is
+/// impossible.
+const DEEP_LINK_REDIRECT_URI: &str = "presencejam://callback";
 
-/// Validates the Spotify `redirect_uri` at the IPC boundary (issue #349).
-/// Pins the value to `SPOTIFY_REDIRECT_URI` (scheme `presencejam` + fixed
-/// path); anything else is rejected before it reaches the authorize URL or
-/// pending-auth storage. The error is user-safe: it names only the expected
-/// value and never echoes caller input or secrets.
+/// Longest redirect URI accepted at the IPC boundary. A redirect URI is a
+/// fixed callback address; an oversized value is malformed input.
+const MAX_REDIRECT_URI_CHARS: usize = 512;
+
+/// True when `uri` is the loopback callback shape
+/// `http://127.0.0.1:<port>/callback` (V6-13).
+///
+/// Port `0` is accepted because it means "bind an ephemeral port and use the
+/// actual one in the authorize URL", which `run_spotify_oauth_flow` implements.
+/// Only `127.0.0.1` and the exact `/callback` path are accepted: a loopback
+/// listener that answered any host/path would be an open redirect surface, and
+/// Spotify's loopback rule is specifically the literal IPv4 loopback without a
+/// trailing path suffix.
+fn is_loopback_callback_uri(uri: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(uri) else {
+        return false;
+    };
+    if parsed.scheme() != "http"
+        || parsed.host_str() != Some("127.0.0.1")
+        || parsed.path() != "/callback"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return false;
+    }
+    // `Url::port()` is `None` for the http default port 80; that is not the
+    // registered callback shape, so require an explicit parsed port.
+    parsed.port().is_some()
+}
+
+/// Validates the Spotify `redirect_uri` at the IPC boundary (issue #349,
+/// extended by V6-13).
+///
+/// Accepted values are exactly:
+/// - the configured default (`config::default_redirect_uri()`, a loopback URI),
+/// - any loopback `http://127.0.0.1:<port>/callback` form, and
+/// - the legacy `presencejam://callback` fallback.
+///
+/// Anything else — a different host, a path suffix, a query string, another
+/// scheme — is rejected before it reaches the authorize URL or pending-auth
+/// storage. The error names the accepted shapes and never echoes caller input
+/// or secrets.
 fn validate_spotify_redirect_uri(uri: &str) -> Result<(), String> {
-    if uri == SPOTIFY_REDIRECT_URI {
+    if uri.chars().count() > MAX_REDIRECT_URI_CHARS {
+        log::error!(
+            "{CMD} validate_spotify_redirect_uri: rejected oversized redirect_uri len={}",
+            uri.chars().count()
+        );
+        return Err("Invalid redirect_uri: value is too long".to_string());
+    }
+    if uri == crate::config::schema::default_redirect_uri()
+        || uri == DEEP_LINK_REDIRECT_URI
+        || is_loopback_callback_uri(uri)
+    {
         return Ok(());
     }
     log::error!(
         "{CMD} validate_spotify_redirect_uri: rejected redirect_uri len={}",
         uri.len()
     );
+    let expected = crate::config::schema::default_redirect_uri();
     Err(format!(
-        "Invalid redirect_uri: must be exactly '{}'",
-        SPOTIFY_REDIRECT_URI
+        "Invalid redirect_uri: use '{expected}', http://127.0.0.1:<port>/callback, or '{DEEP_LINK_REDIRECT_URI}'"
     ))
 }
 
@@ -266,23 +315,206 @@ pub(crate) fn restore_pending_after_failed_exchange(state: &AppState, pending: P
     }
 }
 
+/// Prepare the loopback redirect listener for a public-client flow (V6-13).
+///
+/// Returns the effective redirect URI plus `Some(listener)` when the requested
+/// URI is a loopback callback and the port bound; the effective URI carries the
+/// actual port when the caller asked for `:0` (ephemeral). A bind failure is not
+/// fatal: the flow falls back to `presencejam://callback`, which the existing
+/// deep-link plumbing already handles, so a port collision can never make
+/// Spotify sign-in impossible.
+fn prepare_loopback_listener(redirect_uri: &str) -> (String, Option<std::net::TcpListener>) {
+    if !is_loopback_callback_uri(redirect_uri) {
+        return (redirect_uri.to_string(), None);
+    }
+    let parsed = match url::Url::parse(redirect_uri) {
+        Ok(parsed) => parsed,
+        Err(_) => return (DEEP_LINK_REDIRECT_URI.to_string(), None),
+    };
+    let requested_port = parsed.port().unwrap_or(8899);
+    match std::net::TcpListener::bind(("127.0.0.1", requested_port)) {
+        Ok(listener) => {
+            let actual_port = listener
+                .local_addr()
+                .map(|addr| addr.port())
+                .unwrap_or(requested_port);
+            let effective = format!("http://127.0.0.1:{actual_port}/callback");
+            log::info!(
+                "{CMD} prepare_loopback_listener: listening on 127.0.0.1:{actual_port}/callback"
+            );
+            (effective, Some(listener))
+        }
+        Err(e) => {
+            log::warn!(
+                "{CMD} prepare_loopback_listener: could not bind 127.0.0.1:{requested_port} ({e}); \
+                 falling back to {DEEP_LINK_REDIRECT_URI}"
+            );
+            (DEEP_LINK_REDIRECT_URI.to_string(), None)
+        }
+    }
+}
+
+/// Parse one loopback callback request (V6-13).
+///
+/// Returns `(code, state)` when the request line is `GET /callback?...` with a
+/// `code`; `None` for any other method/path or a missing code. Split out so the
+/// parser is unit-testable without a socket or a Tauri runtime.
+fn parse_loopback_request(head: &str) -> Option<(String, Option<String>)> {
+    let request_line = head.lines().next()?;
+    let mut parts = request_line.split_whitespace();
+    if parts.next()? != "GET" {
+        return None;
+    }
+    let target = parts.next()?;
+    let parsed = url::Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
+    if parsed.path() != "/callback" {
+        return None;
+    }
+    let code = parsed
+        .query_pairs()
+        .find(|(key, _)| key == "code")
+        .map(|(_, value)| value.to_string())?;
+    let state = parsed
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .map(|(_, value)| value.to_string());
+    Some((code, state))
+}
+
+/// The HTML the loopback listener returns so the user knows the browser tab can
+/// be closed. Kept tiny and dependency-free; it carries no secret.
+const LOOPBACK_SUCCESS_HTML: &str =
+    "<!doctype html><meta charset=\"utf-8\"><title>PresenceJam</title>\
+     <body style=\"font-family:system-ui;padding:2rem\">\
+     <h1>PresenceJam is connected</h1><p>You can close this tab and return to the app.</p>";
+
+/// Write a minimal HTTP response and close the socket. Best-effort: the browser
+/// disconnecting first is not an error worth surfacing.
+fn write_loopback_response(stream: &mut std::net::TcpStream, body: &str) {
+    use std::io::Write as _;
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
+}
+
+/// Wait for exactly one callback on the loopback listener and redeem it
+/// (V6-13), then stop. Bounded to five minutes so a user who abandons the
+/// browser does not leave a listening socket alive for the process lifetime.
+fn spawn_loopback_listener(listener: std::net::TcpListener, app: tauri::AppHandle) {
+    let spawn = std::thread::Builder::new()
+        .name("spotify-loopback".to_string())
+        .spawn(move || {
+            use std::io::Read as _;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            if listener.set_nonblocking(true).is_err() {
+                log::warn!("{CMD} loopback listener could not be made non-blocking; stopping");
+                return;
+            }
+            loop {
+                if std::time::Instant::now() >= deadline {
+                    log::info!("{CMD} loopback listener timed out waiting for a callback");
+                    return;
+                }
+                match listener.accept() {
+                    Ok((mut stream, _addr)) => {
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+                        let mut buffer = [0u8; 8192];
+                        let mut head = Vec::new();
+                        // One read is normally the whole request head; loop only
+                        // until the terminator or the bound is hit.
+                        while head.len() < buffer.len() {
+                            match stream.read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    head.extend_from_slice(&buffer[..n]);
+                                    if head.windows(4).any(|w| w == b"\r\n\r\n") {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        let head = String::from_utf8_lossy(&head);
+                        match parse_loopback_request(&head) {
+                            Some((code, state)) => {
+                                write_loopback_response(&mut stream, LOOPBACK_SUCCESS_HTML);
+                                log::info!(
+                                    "{CMD} loopback listener received a callback; redeeming on the async runtime"
+                                );
+                                let app_handle = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    if let Err(e) = crate::deep_link::handle_spotify_callback(
+                                        &code,
+                                        state.as_deref(),
+                                        &app_handle,
+                                    )
+                                    .await
+                                    {
+                                        log::error!(
+                                            "{CMD} loopback callback failed: {}",
+                                            e
+                                        );
+                                        let _ = tauri::Emitter::emit(
+                                            &app_handle,
+                                            "spotify-auth-failed",
+                                            e,
+                                        );
+                                    }
+                                });
+                            }
+                            None => {
+                                write_loopback_response(
+                                    &mut stream,
+                                    "<!doctype html><meta charset=\"utf-8\"><p>PresenceJam: invalid callback.</p>",
+                                );
+                                log::warn!(
+                                    "{CMD} loopback listener rejected a request without a code"
+                                );
+                            }
+                        }
+                        return;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    Err(e) => {
+                        log::warn!("{CMD} loopback listener accept failed: {e}");
+                        return;
+                    }
+                }
+            }
+        });
+    if let Err(e) = spawn {
+        log::warn!("{CMD} loopback listener thread could not be spawned: {e}");
+    }
+}
+
 /// Common PKCE OAuth flow for Spotify authorization. Builds the auth
 /// URL, generates verifier/challenge/state, stores the pending auth
 /// in AppState (in-memory only — never persisted), and opens the
 /// browser. Does NOT touch the keychain — that's the caller's job.
 ///
-/// Used by both `start_spotify_auth` (initial onboarding, writes
-/// secret to keychain) and `start_spotify_reconnect` (keychain
-/// already populated, reads from it).
+/// V6-13: this is a **public-client** flow. No client secret is required or
+/// sent. A loopback redirect gets a one-shot local listener; the legacy
+/// `presencejam://callback` fallback still works through the deep-link path.
 ///
 /// Takes `&Arc<AppState>` rather than a borrowed `tauri::State` so the whole
 /// flow (including `open_url`, which shells out) can run inside a
-/// `spawn_blocking` closure on the blocking pool (issue #928).
+/// `spawn_blocking` closure on the blocking pool (issue #928). `app` is needed
+/// so the loopback listener can redeem the code through the same callback
+/// handler the deep link uses.
 fn run_spotify_oauth_flow(
     client_id: String,
     redirect_uri: String,
     state: &Arc<AppState>,
+    app: &tauri::AppHandle,
 ) -> Result<(), String> {
+    let (effective_redirect_uri, loopback_listener) = prepare_loopback_listener(&redirect_uri);
+
     let verifier = crate::pkce::generate_verifier();
     log::info!(
         "{CMD} run_spotify_oauth_flow: verifier generated, len={}",
@@ -327,7 +559,7 @@ fn run_spotify_oauth_flow(
          &scope={}\
          &show_dialog=true",
         client_id,
-        urlencoding::encode(&redirect_uri),
+        urlencoding::encode(&effective_redirect_uri),
         urlencoding::encode(&challenge),
         urlencoding::encode(&csrf_state),
         urlencoding::encode(SPOTIFY_SCOPES)
@@ -350,12 +582,18 @@ fn run_spotify_oauth_flow(
             verifier,
             state: csrf_state,
             client_id,
-            redirect_uri,
+            redirect_uri: effective_redirect_uri,
             expires_at,
         });
         log::info!(
             "{CMD} run_spotify_oauth_flow: stored pending auth in AppState (in-memory only)"
         );
+    }
+
+    // The listener starts before the browser opens so a very fast callback can
+    // never race the bind.
+    if let Some(listener) = loopback_listener {
+        spawn_loopback_listener(listener, app.clone());
     }
 
     if let Err(e) = tauri_plugin_opener::open_url(&auth_url, None::<&str>) {
@@ -374,22 +612,23 @@ fn run_spotify_oauth_flow(
 pub async fn start_spotify_auth(
     window: tauri::Window,
     client_id: String,
-    client_secret: String,
+    client_secret: Option<String>,
     redirect_uri: String,
-    _app: AppHandle,
+    app: AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     // Issue #241: detached windows never legitimately start the OAuth flow.
     super::require_main_window(&window)?;
     log::info!(
-        "{CMD} start_spotify_auth: ENTRY - client_id.len={}, redirect_uri={}",
+        "{CMD} start_spotify_auth: ENTRY - client_id.len={}, redirect_uri={}, secret_provided={}",
         client_id.len(),
-        redirect_uri
+        redirect_uri,
+        client_secret.as_deref().is_some_and(|s| !s.is_empty())
     );
 
-    if client_id.is_empty() || client_secret.is_empty() {
-        log::error!("{CMD} start_spotify_auth: client_id or client_secret is empty");
-        return Err("client_id and client_secret are required".to_string());
+    if client_id.is_empty() {
+        log::error!("{CMD} start_spotify_auth: client_id is empty");
+        return Err("client_id is required".to_string());
     }
 
     // Issue #67: validate the inputs at the IPC boundary, not just in
@@ -397,24 +636,30 @@ pub async fn start_spotify_auth(
     // boundary — a devtools-pasted invoke() with arbitrary strings was
     // accepted before this check.
     validate_spotify_client_id(&client_id)?;
-    validate_spotify_client_secret(&client_secret)?;
+    // V6-13: the client secret is optional. A public-client PKCE flow needs
+    // none; the parameter is retained only so the pre-V6-13 onboarding UI keeps
+    // working until PR 2 removes the field. A supplied secret is validated and
+    // kept in the keychain for legacy refreshes, but it is never sent on this
+    // flow's token exchange.
+    if let Some(secret) = client_secret.as_deref().filter(|s| !s.trim().is_empty()) {
+        validate_spotify_client_secret(secret)?;
+        let secret_clone = secret.to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::keychain::store_spotify_client_secret(&secret_clone)
+        })
+        .await
+        .map_err(|e| format!("start_spotify_auth keychain task failed: {}", e))??;
+        log::info!("{CMD} start_spotify_auth: optional legacy client_secret stored in keychain");
+    } else {
+        log::info!("{CMD} start_spotify_auth: no client_secret supplied (public-client PKCE)");
+    }
     // Issue #349: pin redirect_uri at the IPC boundary — a devtools caller
-    // can pass any string, so reject anything but presencejam://callback
-    // before it reaches the authorize URL or pending-auth storage.
+    // can pass any string, so reject anything but the configured loopback URI,
+    // another loopback callback, or the presencejam:// fallback before it
+    // reaches the authorize URL or pending-auth storage.
     validate_spotify_redirect_uri(&redirect_uri)?;
 
-    // #215: keychain I/O is blocking (OS keychain + file). Offload to
-    // the blocking pool so the async runtime stays responsive, matching
-    // the precedent in `commands/onboarding.rs::is_onboarding_complete`.
-    let secret_clone = client_secret.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::keychain::store_spotify_client_secret(&secret_clone)
-    })
-    .await
-    .map_err(|e| format!("start_spotify_auth keychain task failed: {}", e))??;
-    log::info!("{CMD} start_spotify_auth: client_secret stored in keychain");
-
-    run_spotify_oauth_flow(client_id, redirect_uri, state.inner())?;
+    run_spotify_oauth_flow(client_id, redirect_uri, state.inner(), &app)?;
 
     log::info!("{CMD} start_spotify_auth: SUCCESS - Spotify auth started");
     Ok(())
@@ -429,12 +674,24 @@ pub async fn start_spotify_auth(
 /// `clientSecret: ''`, which the #67 validator correctly rejected
 /// (and which would have overwritten the existing keychain entry with
 /// an empty string). See issues #9, #67, and the v2.6.4 verifier report.
+/// Whether the stored Spotify session still needs the keychain secret to
+/// refresh (V6-13). A public-client PKCE session does not; a legacy
+/// confidential session does. `false` when no session is stored — there is
+/// nothing to refresh, so reconnect may proceed without a credential.
+fn stored_spotify_requires_secret(state: &AppState) -> bool {
+    state
+        .tokens
+        .spotify()
+        .as_ref()
+        .is_some_and(|tokens| tokens.auth_method == crate::spotify::SpotifyAuthMethod::LegacySecret)
+}
+
 #[tauri::command]
 pub async fn start_spotify_reconnect(
     window: tauri::Window,
     client_id: String,
     redirect_uri: String,
-    _app: AppHandle,
+    app: AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     // Issue #241: detached windows never legitimately start the OAuth flow.
@@ -454,15 +711,21 @@ pub async fn start_spotify_reconnect(
     // locked keyring (the D-Bus timeout on Linux) and the flow's browser
     // hand-off shells out — neither may run inline on the IPC thread.
     let flow_state = Arc::clone(state.inner());
-    start_spotify_reconnect_offloaded(crate::keychain::get_spotify_client_secret, move || {
-        // #67 validation: client_id format only — we never validate the
-        // secret here because it's already in the keychain (validated at
-        // Onboarding time).
-        validate_spotify_client_id(&client_id)?;
-        // Issue #349: same IPC-boundary pin as start_spotify_auth.
-        validate_spotify_redirect_uri(&redirect_uri)?;
-        run_spotify_oauth_flow(client_id, redirect_uri, &flow_state)
-    })
+    let require_secret = stored_spotify_requires_secret(state.inner());
+    let flow_app = app.clone();
+    start_spotify_reconnect_offloaded(
+        require_secret,
+        crate::keychain::get_spotify_client_secret,
+        move || {
+            // #67 validation: client_id format only — we never validate the
+            // secret here because it's already in the keychain (validated at
+            // Onboarding time).
+            validate_spotify_client_id(&client_id)?;
+            // Issue #349: same IPC-boundary pin as start_spotify_auth.
+            validate_spotify_redirect_uri(&redirect_uri)?;
+            run_spotify_oauth_flow(client_id, redirect_uri, &flow_state, &flow_app)
+        },
+    )
     .await?;
 
     log::info!("{CMD} start_spotify_reconnect: SUCCESS - Spotify reconnect started");
@@ -480,6 +743,7 @@ pub async fn start_spotify_reconnect(
 /// steps are injected so a unit test can drive this without the OS
 /// keychain or a browser hand-off.
 async fn start_spotify_reconnect_offloaded<S, F>(
+    require_secret: bool,
     read_secret: S,
     start_flow: F,
 ) -> Result<(), String>
@@ -488,11 +752,18 @@ where
     F: FnOnce() -> Result<(), String> + Send + 'static,
 {
     offload_blocking("start_spotify_reconnect", move || {
-        // Read the existing secret from the keychain. An error here (entry
-        // missing) must abort before the flow starts. The value is
-        // deliberately discarded — its presence (and the `?`) is the proof.
-        let _client_secret = read_secret()?;
-        log::info!("{CMD} start_spotify_reconnect: client_secret loaded from keychain");
+        // Read the existing secret from the keychain only when the stored
+        // session is legacy. An error there must abort before the flow starts.
+        // A public-client PKCE session has no secret to prove; the value is
+        // deliberately discarded either way.
+        if require_secret {
+            let _client_secret = read_secret()?;
+            log::info!("{CMD} start_spotify_reconnect: legacy client_secret loaded from keychain");
+        } else {
+            log::info!(
+                "{CMD} start_spotify_reconnect: no stored secret required for this session (public-client PKCE)"
+            );
+        }
 
         // The flow itself opens the browser, which shells out — so it rides
         // the same blocking hop rather than stalling the IPC thread.
@@ -576,10 +847,13 @@ pub async fn reconnect_spotify_session(
     // on the IPC thread.
     let clear_state = Arc::clone(state.inner());
     let flow_state = Arc::clone(state.inner());
+    let flow_app = app.clone();
+    let require_secret = stored_spotify_requires_secret(state.inner());
     reconnect_spotify_session_offloaded(
+        require_secret,
         crate::keychain::get_spotify_client_secret,
         move || clear_spotify_session(&clear_state, &app),
-        move || run_spotify_oauth_flow(client_id, redirect_uri, &flow_state),
+        move || run_spotify_oauth_flow(client_id, redirect_uri, &flow_state, &flow_app),
     )
     .await?;
 
@@ -598,6 +872,7 @@ pub async fn reconnect_spotify_session(
 /// for an unrelated reason). The steps are injected so a unit test can drive
 /// this without the OS keychain, a real filesystem or a browser.
 async fn reconnect_spotify_session_offloaded<S, C, F>(
+    require_secret: bool,
     read_secret: S,
     clear_session: C,
     start_flow: F,
@@ -608,9 +883,17 @@ where
     F: FnOnce() -> Result<(), String> + Send + 'static,
 {
     offload_blocking("reconnect_spotify_session", move || {
-        // Presence check only — the value is never stored back.
-        let _client_secret = read_secret()?;
-        log::info!("{CMD} reconnect_spotify_session: client_secret present in keychain");
+        // Presence check only for a legacy session — the value is never stored
+        // back. A public-client PKCE session has no secret to prove, so the
+        // re-authorize path works without one.
+        if require_secret {
+            let _client_secret = read_secret()?;
+            log::info!("{CMD} reconnect_spotify_session: legacy client_secret present in keychain");
+        } else {
+            log::info!(
+                "{CMD} reconnect_spotify_session: no stored secret required (public-client PKCE)"
+            );
+        }
 
         clear_session();
         start_flow()
@@ -744,12 +1027,12 @@ pub async fn complete_spotify_auth_manual(
     let pending_clone = pending.clone();
     let code_clone = code.clone();
     let exchange = tauri::async_runtime::spawn_blocking(move || {
-        let client_secret = crate::keychain::get_spotify_client_secret()?;
+        // V6-13: public-client PKCE exchange — client_id + code_verifier only.
+        // No keychain read, no secret, no Basic auth.
         crate::spotify::complete_spotify_auth(
             &code_clone,
             &pending_clone.verifier,
             &pending_clone.client_id,
-            &client_secret,
             &pending_clone.redirect_uri,
         )
     })
@@ -900,10 +1183,10 @@ fn refresh_spotify_impl(
     persist: &SpotifyPersistFn,
     emit: &dyn Fn(&str),
 ) -> Result<(), String> {
-    // Spotify client_id lives in the config (it's not a secret). The
-    // client_secret is in the OS keychain (see issue #9). The previous
-    // implementation read client_id from a persistent store — that path
-    // is removed as part of issue #65.
+    // Spotify client_id lives in the config (it's not a secret). A legacy
+    // confidential session additionally needs its client_secret from the OS
+    // keychain; a V6-13 public-client PKCE session must not read or send one,
+    // so the keychain is consulted only for the method stored on the tokens.
     let client_id = {
         let guard = state.config.get();
         guard
@@ -915,8 +1198,6 @@ fn refresh_spotify_impl(
                 "Spotify client ID not found".to_string()
             })?
     };
-    let client_secret = read_secret()?;
-    log::info!("{CMD} refresh_spotify: credentials loaded (id from config, secret from keychain)");
 
     let current_tokens = {
         let guard = state.tokens.spotify();
@@ -926,6 +1207,17 @@ fn refresh_spotify_impl(
         })?
     };
     log::info!("{CMD} refresh_spotify: current tokens found");
+
+    let client_secret = if current_tokens.auth_method
+        == crate::spotify::SpotifyAuthMethod::LegacySecret
+    {
+        let secret = read_secret()?;
+        log::info!("{CMD} refresh_spotify: legacy credentials loaded (id from config, secret from keychain)");
+        secret
+    } else {
+        log::info!("{CMD} refresh_spotify: public-client PKCE session (id from config, no secret)");
+        String::new()
+    };
 
     // Issue #564: route the CAS through the shared `cas_refresh_or_discard`
     // helper (the same one the poll loop and the boot gate use) instead of a
@@ -1039,6 +1331,101 @@ where
     offload_blocking("is_spotify_client_secret_set", probe).await
 }
 
+/// Read-only Spotify auth status for the UI (V6-13).
+///
+/// PR 2 renders the "your Spotify sign-in expires soon" warning from this
+/// surface; it deliberately carries no token material. `authorized_at` and the
+/// derived window are `None` for a pre-V6-13 session (no recorded authorization
+/// time), in which case the UI must not claim an expiry it cannot know.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+pub struct SpotifyAuthStatus {
+    pub connected: bool,
+    /// `None` when no session is stored.
+    pub auth_method: Option<crate::spotify::SpotifyAuthMethod>,
+    /// When the user authorized this session, clamped/validated.
+    pub authorized_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// `authorized_at + 182 days`, Spotify's documented refresh-token life.
+    pub refresh_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// `authorized_at + 167 days` (~5.5 months): the advisory warning start.
+    pub warning_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// True between `warning_at` and `refresh_expires_at`.
+    pub refresh_expiring_soon: bool,
+    /// True at/after `refresh_expires_at`; Spotify answers 400 `invalid_grant`.
+    pub refresh_expired: bool,
+    /// Stable warning code: `spotify_refresh_expiring_soon` or
+    /// `spotify_refresh_expired`. `None` when no warning applies.
+    pub warning_code: Option<String>,
+    /// Actionable guidance matching `warning_code`.
+    pub guidance: Option<String>,
+    /// Whether the stored session is a legacy confidential session, which still
+    /// needs the keychain secret to refresh.
+    pub requires_client_secret: bool,
+}
+
+/// Pure status projection (V6-13), separated so the threshold and code mapping
+/// are unit-testable without Tauri state or a clock.
+pub fn spotify_auth_status_from(
+    tokens: Option<&crate::spotify::SpotifyTokens>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> SpotifyAuthStatus {
+    let Some(tokens) = tokens else {
+        return SpotifyAuthStatus {
+            connected: false,
+            auth_method: None,
+            authorized_at: None,
+            refresh_expires_at: None,
+            warning_at: None,
+            refresh_expiring_soon: false,
+            refresh_expired: false,
+            warning_code: None,
+            guidance: None,
+            requires_client_secret: false,
+        };
+    };
+    let expiry = crate::spotify::refresh_expiry(tokens.authorized_at, now);
+    let (warning_code, guidance) = if expiry.expired {
+        (
+            Some("spotify_refresh_expired".to_string()),
+            Some(
+                "Your Spotify sign-in has expired. Reconnect Spotify in Settings to keep syncing."
+                    .to_string(),
+            ),
+        )
+    } else if expiry.expiring_soon {
+        (
+            Some("spotify_refresh_expiring_soon".to_string()),
+            Some(
+                "Your Spotify sign-in expires in about two weeks. Reconnect Spotify in Settings before then to avoid an interruption."
+                    .to_string(),
+            ),
+        )
+    } else {
+        (None, None)
+    };
+    SpotifyAuthStatus {
+        connected: true,
+        auth_method: Some(tokens.auth_method),
+        authorized_at: crate::spotify::clamp_authorized_at(tokens.authorized_at, now),
+        refresh_expires_at: expiry.refresh_expires_at,
+        warning_at: expiry.warning_at,
+        refresh_expiring_soon: expiry.expiring_soon,
+        refresh_expired: expiry.expired,
+        warning_code,
+        guidance,
+        requires_client_secret: tokens.auth_method
+            == crate::spotify::SpotifyAuthMethod::LegacySecret,
+    }
+}
+
+/// Read the current Spotify auth status. No keychain/network I/O: it only
+/// projects the in-memory token slot.
+#[tauri::command]
+pub fn get_spotify_auth_status(state: tauri::State<'_, Arc<AppState>>) -> SpotifyAuthStatus {
+    let tokens = state.tokens.spotify().clone();
+    spotify_auth_status_from(tokens.as_ref(), chrono::Utc::now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1097,6 +1484,8 @@ mod tests {
                 access_token: "old-access".to_string(),
                 refresh_token: "old-refresh".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
         );
 
@@ -1119,6 +1508,8 @@ mod tests {
                     access_token: "new-access".to_string(),
                     refresh_token: "new-refresh".to_string(),
                     expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                    ..crate::spotify::SpotifyTokens::default()
                 })
             }),
             Box::new({
@@ -1158,6 +1549,50 @@ mod tests {
     }
 
     #[test]
+    fn refresh_spotify_pkce_session_does_not_read_the_keychain_secret() {
+        let state = std::sync::Arc::new(AppState::new());
+        let mut config = crate::config::AppConfig::default();
+        config.spotify.client_id = "a".repeat(32);
+        *state.config.get_mut() = Some(std::sync::Arc::new(config));
+        state.tokens_load.commit_spotify(
+            &state.tokens,
+            SpotifyTokens {
+                access_token: "old-access".to_string(),
+                refresh_token: "old-refresh".to_string(),
+                expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                auth_method: crate::spotify::SpotifyAuthMethod::Pkce,
+                authorized_at: None,
+            },
+        );
+
+        let observed_secret = std::sync::Arc::new(parking_lot::Mutex::new(None));
+        let sink = std::sync::Arc::clone(&observed_secret);
+        let result = tauri::async_runtime::block_on(refresh_spotify_offloaded(
+            std::sync::Arc::clone(&state),
+            Box::new(|| panic!("a PKCE refresh must not read the client secret")),
+            Box::new(move |_tokens, _client_id, client_secret| {
+                *sink.lock() = Some(client_secret.to_string());
+                Ok(SpotifyTokens {
+                    access_token: "new-access".to_string(),
+                    refresh_token: "new-refresh".to_string(),
+                    expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                    auth_method: crate::spotify::SpotifyAuthMethod::Pkce,
+                    authorized_at: None,
+                })
+            }),
+            Box::new(|_state| Ok(())),
+            Box::new(|_event| {}),
+        ));
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            observed_secret.lock().as_deref(),
+            Some(""),
+            "the PKCE refresh passes an empty secret, never a keychain value"
+        );
+    }
+
+    #[test]
     fn refresh_spotify_dead_session_still_classifies_off_thread() {
         let awaiting = std::thread::current().id();
         let log = std::sync::Arc::new(ThreadLog::default());
@@ -1173,6 +1608,8 @@ mod tests {
                 access_token: "dying-access".to_string(),
                 refresh_token: "dying-refresh".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
         );
 
@@ -1226,6 +1663,7 @@ mod tests {
         let started = std::sync::Arc::clone(&flowed);
 
         let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
+            true,
             move || {
                 log_secret.record("keychain-read");
                 Ok("client-secret".to_string())
@@ -1255,6 +1693,7 @@ mod tests {
         let started = std::sync::Arc::clone(&flowed);
 
         let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
+            true,
             move || {
                 log_secret.record("keychain-read");
                 Err("Spotify client_secret not found in keychain".to_string())
@@ -1288,6 +1727,8 @@ mod tests {
                 access_token: "live".to_string(),
                 refresh_token: "refresh".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
         );
 
@@ -1298,6 +1739,7 @@ mod tests {
         let observed = std::sync::Arc::new(parking_lot::Mutex::new(None));
 
         let result = tauri::async_runtime::block_on(reconnect_spotify_session_offloaded(
+            true,
             move || {
                 log_secret.record("keychain-read");
                 Ok("client-secret".to_string())
@@ -1340,6 +1782,8 @@ mod tests {
                 access_token: "live".to_string(),
                 refresh_token: "refresh".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
         );
 
@@ -1349,6 +1793,7 @@ mod tests {
         let clear_state = std::sync::Arc::clone(&state);
 
         let result = tauri::async_runtime::block_on(reconnect_spotify_session_offloaded(
+            true,
             move || {
                 log_secret.record("keychain-read");
                 Err("keychain unavailable".to_string())
@@ -1399,6 +1844,8 @@ mod tests {
             access_token: access.to_string(),
             refresh_token: "refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         state
             .tokens_load
@@ -1445,6 +1892,8 @@ mod tests {
                 access_token: "live-spotify-token".to_string(),
                 refresh_token: "live-refresh-token".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
             "[TEST] commit_spotify_session",
             |_s| Err("keychain unavailable".to_string()),
@@ -1492,6 +1941,8 @@ mod tests {
                 access_token: "live-spotify-token".to_string(),
                 refresh_token: "live-refresh-token".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
             "[TEST] commit_spotify_session",
             |_s| Ok(()),
@@ -1543,6 +1994,8 @@ mod tests {
                 access_token: "live-manual-spotify-token".to_string(),
                 refresh_token: "live-manual-refresh-token".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
             "[CMD.SPOTIFY_AUTH] complete_spotify_auth_manual",
             |_s| Err("keychain unavailable".to_string()),
@@ -1614,6 +2067,8 @@ mod tests {
                 access_token: "live-callback-spotify-token".to_string(),
                 refresh_token: "live-callback-refresh-token".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+                ..crate::spotify::SpotifyTokens::default()
             },
             "[CALLBACK] handle_spotify_callback",
             |_s| Err("disk full: tokens.json unwritable".to_string()),
@@ -1863,6 +2318,8 @@ mod tests {
             access_token: "access".to_string(),
             refresh_token: "refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(3600),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         *state.tokens.teams_mut() = Some(crate::teams::TeamsTokens {
             access_token: "teams-access".to_string(),
@@ -1999,5 +2456,133 @@ mod tests {
         // after the marker, so a name-only marker matches either shape.
         let body = crate::token_io::test_scan::fn_body(src, "async fn handle_spotify_callback");
         assert_uses_commit_spotify_session_seam(body, "deep-link path");
+    }
+
+    // -----------------------------------------------------------------
+    // V6-13 public-client PKCE: redirect allowlist, loopback parser,
+    // authorization-time status, and no-secret reconnect.
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn redirect_validation_accepts_loopback_and_deep_link_only() {
+        assert!(
+            validate_spotify_redirect_uri(&crate::config::schema::default_redirect_uri()).is_ok()
+        );
+        assert!(validate_spotify_redirect_uri("http://127.0.0.1:8899/callback").is_ok());
+        assert!(validate_spotify_redirect_uri("http://127.0.0.1:0/callback").is_ok());
+        assert!(validate_spotify_redirect_uri("presencejam://callback").is_ok());
+        for rejected in [
+            "presencejam://other",
+            "https://127.0.0.1:8899/callback",
+            "http://localhost:8899/callback",
+            "http://127.0.0.1:8899/callback/extra",
+            "http://127.0.0.1:8899/callback?x=1",
+            "http://127.0.0.1:8899/other",
+            "http://evil.example/callback",
+            "",
+        ] {
+            assert!(
+                validate_spotify_redirect_uri(rejected).is_err(),
+                "redirect_uri {rejected:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn loopback_request_parser_reads_code_and_state() {
+        let head = "GET /callback?code=the-code&state=csrf.secret HTTP/1.1\r\nHost: 127.0.0.1:8899\r\n\r\n";
+        let (code, state) = parse_loopback_request(head).expect("valid request must parse");
+        assert_eq!(code, "the-code");
+        assert_eq!(state.as_deref(), Some("csrf.secret"));
+
+        assert!(parse_loopback_request("POST /callback?code=x HTTP/1.1\r\n\r\n").is_none());
+        assert!(parse_loopback_request("GET /other?code=x HTTP/1.1\r\n\r\n").is_none());
+        assert!(parse_loopback_request("GET /callback?state=x HTTP/1.1\r\n\r\n").is_none());
+    }
+
+    fn tokens_for(
+        auth_method: crate::spotify::SpotifyAuthMethod,
+        authorized_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> SpotifyTokens {
+        SpotifyTokens {
+            access_token: "access".to_string(),
+            refresh_token: "refresh".to_string(),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            auth_method,
+            authorized_at,
+        }
+    }
+
+    #[test]
+    fn auth_status_warns_at_the_five_and_a_half_month_threshold() {
+        use crate::spotify::{SpotifyAuthMethod, SPOTIFY_REFRESH_TOKEN_WARNING_DAYS};
+
+        assert!(!spotify_auth_status_from(None, chrono::Utc::now()).connected);
+
+        let now = chrono::Utc::now();
+        let authorized = now - chrono::Duration::days(10);
+        let fresh = spotify_auth_status_from(
+            Some(&tokens_for(SpotifyAuthMethod::Pkce, Some(authorized))),
+            now,
+        );
+        assert!(fresh.connected);
+        assert!(!fresh.refresh_expiring_soon);
+        assert_eq!(fresh.warning_code, None);
+        assert!(!fresh.requires_client_secret);
+
+        let warning = spotify_auth_status_from(
+            Some(&tokens_for(SpotifyAuthMethod::Pkce, Some(authorized))),
+            authorized + chrono::Duration::days(SPOTIFY_REFRESH_TOKEN_WARNING_DAYS),
+        );
+        assert!(warning.refresh_expiring_soon);
+        assert_eq!(
+            warning.warning_code.as_deref(),
+            Some("spotify_refresh_expiring_soon")
+        );
+        assert!(warning.guidance.is_some());
+
+        let expired = spotify_auth_status_from(
+            Some(&tokens_for(SpotifyAuthMethod::Pkce, Some(authorized))),
+            authorized
+                + chrono::Duration::days(crate::spotify::SPOTIFY_REFRESH_TOKEN_LIFETIME_DAYS + 1),
+        );
+        assert!(expired.refresh_expired);
+        assert_eq!(
+            expired.warning_code.as_deref(),
+            Some("spotify_refresh_expired")
+        );
+    }
+
+    #[test]
+    fn auth_status_marks_a_legacy_session_as_requiring_the_secret() {
+        use crate::spotify::SpotifyAuthMethod;
+        let status = spotify_auth_status_from(
+            Some(&tokens_for(SpotifyAuthMethod::LegacySecret, None)),
+            chrono::Utc::now(),
+        );
+        assert!(status.connected);
+        assert_eq!(status.auth_method, Some(SpotifyAuthMethod::LegacySecret));
+        assert!(status.requires_client_secret);
+        assert_eq!(status.authorized_at, None);
+        assert!(!status.refresh_expiring_soon);
+        assert_eq!(status.warning_code, None);
+    }
+
+    /// V6-13: a PKCE reconnect must not touch the keychain. The read closure
+    /// panics if called, and the flow still starts.
+    #[test]
+    fn pkce_reconnect_does_not_read_the_keychain_secret() {
+        let flowed = std::sync::Arc::new(parking_lot::Mutex::new(false));
+        let started = std::sync::Arc::clone(&flowed);
+        let result = tauri::async_runtime::block_on(start_spotify_reconnect_offloaded(
+            false,
+            || panic!("a PKCE session must not read the client secret"),
+            move || {
+                *started.lock() = true;
+                Ok(())
+            },
+        ));
+        assert_eq!(result, Ok(()));
+        assert!(*flowed.lock(), "the OAuth flow must start without a secret");
     }
 }

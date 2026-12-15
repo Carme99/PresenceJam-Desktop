@@ -1195,6 +1195,8 @@ mod tests {
             access_token: "spotify-access".to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(3600),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         {
             let guard = tokens.spotify();
@@ -1234,6 +1236,8 @@ mod tests {
             access_token: access.to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         let teams = |access: &str| crate::teams::TeamsTokens {
             access_token: access.to_string(),

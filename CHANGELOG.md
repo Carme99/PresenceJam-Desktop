@@ -106,6 +106,22 @@ renamed to the released version and a fresh empty one is opened on top (see
   non-secret snapshot (presence flags, timestamps, granted and missing required
   scopes, last refresh outcome, last failure code) to Diagnostics as the
   additive `teams_health` field. No token value crosses the IPC boundary.
+- **Optional public-client Spotify auth (V6-13a).** Spotify is now optional and
+  uses authorization-code + PKCE as a public client: `start_spotify_auth` takes
+  a client ID and redirect URI, never requires a client secret, and the token
+  exchange/refresh send `client_id` + `code_verifier` with no Basic auth. The
+  default redirect is the RFC 8252 loopback listener
+  `http://127.0.0.1:8899/callback` (ephemeral port supported; one-shot bounded
+  listener), with `presencejam://callback` retained as the fallback. New
+  `get_spotify_auth_status` exposes the stored auth method, the authorization
+  instant, the derived six-month refresh-token expiry and a ~5.5-month warning
+  code/guidance. Tokens record `auth_method` and `authorized_at`; a pre-V6-13
+  `tokens.json` deserializes as a legacy confidential session and keeps
+  refreshing with its stored keychain secret, so no existing user is logged out.
+  Token-endpoint 403 / `QUOTA_EXCEEDED` now maps to actionable guidance instead
+  of a raw HTTP status, and the local OS media-session source no longer needs a
+  Spotify session (Teams-only installs poll normally). Exported ts-rs types
+  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are ready for the V6-13b UI.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
