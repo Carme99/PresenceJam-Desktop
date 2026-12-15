@@ -316,10 +316,9 @@ export const nl: Dict = {
   'update.packageManagerInstallRpm': 'sudo dnf install ./{file}',
 
   // ── onboarding ────────────────────────────────────────────────────
-  'onboarding.stepOf': 'Stap {step} van 3',
-  'onboarding.step1Title': 'Spotify verbinden',
-  'onboarding.step1Intro':
-    'Plak hieronder uw Spotify Client-ID en Clientgeheim en kies Spotify verbinden — wij openen de Spotify-aanmeldpagina.',
+  'onboarding.stepOf': 'Stap {step} van 2',
+  'onboarding.step1Title': 'Waar moeten we luisteren?',
+  'onboarding.step1Intro': 'PresenceJam leest wat er speelt en zet dat in je Microsoft Teams-status. Kies waar er geluisterd moet worden — je kunt dit later wijzigen in Instellingen.',
   'onboarding.getCredentials': 'Haal uw Spotify-aanmeldgegevens op',
   'onboarding.instruction1':
     'Open het Spotify-developerdashboard en maak een app.',
@@ -342,15 +341,42 @@ export const nl: Dict = {
     'Wij gebruiken de apparaatcodestroom van Microsoft — een eenmalige code die u op een Microsoft-pagina invoert. Geen extra installatie vereist.',
   'onboarding.startMicrosoftSignIn': 'Microsoft Teams verbinden',
   'onboarding.connectedToTeams': 'Verbonden met Microsoft Teams',
-  'onboarding.step3Title': 'Laatste details',
-  'onboarding.step3Intro':
-    'Kies hoe uw statusbericht eruit moet zien en of PresenceJam moet starten wanneer u zich aanmeldt.',
-  'onboarding.statusTemplate': 'Statussjabloon',
   'onboarding.placeholdersHint':
     'Tijdelijke aanduidingen: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (of {context}), {progress}, {shuffle}, {repeat}',
-  'onboarding.pollInterval': 'Hoe vaak Spotify controleren: {seconds}s',
   'onboarding.settingUp': 'Instellen…',
   'onboarding.finishSetup': 'Installatie voltooien',
+  'onboarding.sourceLegend': 'Afspeelbron',
+  'onboarding.sourceSystemTitle': 'Deze computer',
+  'onboarding.sourceSystemRecommended': 'Aanbevolen',
+  'onboarding.sourceSystemHint': 'Leest de mediasessie die je systeem al bijhoudt (SMTC op Windows of MPRIS op Linux). Geen Spotify-account nodig.',
+  'onboarding.sourceSpotifyTitle': 'Spotify-account',
+  'onboarding.sourceSpotifyOptional': 'Optioneel',
+  'onboarding.sourceSpotifyHint': 'Gebruikt je Spotify-account via een Spotify-ontwikkelaarsapp die je zelf registreert. Vereist één keer inloggen.',
+  'onboarding.sourceHealthChecking': 'Deze computer wordt gecontroleerd…',
+  'onboarding.sourceHealthReady': 'Gereed — er is een mediasessie beschikbaar.',
+  'onboarding.sourceHealthNoSession': 'Er is nu geen speler open. Dat is prima — we blijven controleren.',
+  'onboarding.sourceHealthUnsupported': 'Deze computer kan hier niet als afspeelbron dienen: de mediasessie van het systeem bestaat alleen op Windows en Linux.',
+  'onboarding.sourceHealthError': 'De mediasessie van het systeem kon niet worden gelezen: {detail}',
+  'onboarding.sourceHealthUnavailable': 'De mediasessie van deze computer kon niet worden gecontroleerd.',
+  'onboarding.spotifySourceReady': 'Spotify is ingesteld en verbonden.',
+  'onboarding.spotifySourceNotConfigured': 'Spotify is nog niet ingesteld — voeg hieronder je inloggegevens toe.',
+  'onboarding.copyCode': 'Code kopiëren',
+  'onboarding.copyCodeCopied': 'Code naar het klembord gekopieerd',
+  'onboarding.copyCodeFailed': 'De code kon niet worden gekopieerd — selecteer hem hierboven en kopieer handmatig.',
+  'onboarding.testStatus': 'Mijn status testen',
+  'onboarding.testingStatus': 'Bezig met testen…',
+  'onboarding.testReadOnlyNote': 'Alleen een voorbeeld — er wordt niets naar Teams gestuurd en niets opgeslagen.',
+  'onboarding.testOkTitle': 'PresenceJam zou deze status plaatsen:',
+  'onboarding.testNoTrack': 'Er speelt nu niets, dus er zou geen status worden geplaatst.',
+  'onboarding.testPausedTitle': 'Het afspelen is gepauzeerd. PresenceJam zou dit plaatsen:',
+  'onboarding.testPausedNothing': 'Het afspelen is gepauzeerd en wissen bij pauzeren staat uit, dus er zou niets worden geplaatst.',
+  'onboarding.testSuppressed': 'Een statusregel verbergt je status nu ({reason}) — er zou niets worden geplaatst.',
+  'onboarding.testReasonQuietHours': 'stille uren',
+  'onboarding.testReasonTrackRule': 'een nummerregel',
+  'onboarding.testReasonOther': 'een lokale regel',
+  'onboarding.testSourceUnavailable': 'Geen enkele afspeelbron antwoordde. Open een speler of wijzig de afspeelbron in Instellingen.',
+  'onboarding.testTeamsNotConnected': 'Verbind hierboven Microsoft Teams en test daarna opnieuw.',
+  'onboarding.testError': 'De statustest is mislukt: {detail}',
 
   // ── validation / errors ───────────────────────────────────────────
   'validation.clientIdRequired': 'Spotify Client-ID is vereist.',
@@ -363,6 +389,9 @@ export const nl: Dict = {
     'Die URL bevat geen aanmeldcode — plak het volledige adres uit de adresbalk van uw browser nadat Spotify u heeft doorgestuurd.',
   'validation.connectBothFirst':
     'Verbind eerst zowel Spotify als Teams voordat u de installatie voltooit.',
+  'validation.teamsRequired': 'Verbind Microsoft Teams om de installatie af te ronden.',
+  'validation.spotifyRequired': 'Verbind eerst Spotify of wijzig de afspeelbron.',
+  'validation.sourceUnavailable': 'De mediasessie van het systeem is niet beschikbaar op dit platform. Kies Spotify-account.',
   'validation.setupFailed': 'Installatie mislukt: {error}',
 
   // ── routes / chrome ───────────────────────────────────────────────
@@ -609,8 +638,6 @@ export const nl: Dict = {
   // --- 5.0 wave1 i18n-lib ---
   // Key requests routed through this slice's dictionaries (the owning slice
   // cannot edit them).
-  'onboarding.pollIntervalClamped':
-    'Uw opgeslagen interval is {stored}s, buiten het bereik {min}–{max}s van deze stap — {seconds}s wordt gebruikt.',
   'update.stagingProgressLabel': 'Update voorbereiden',
   'rules.presenceAvailable': 'Beschikbaar',
   'rules.presenceBusyCall': 'Bezig — In gesprek',

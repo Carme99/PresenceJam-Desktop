@@ -2,10 +2,18 @@
 //!
 //! See issue #76. Owns `is_onboarding_complete_impl` (the spawn_blocking body
 //! for the async cache-first check) and the `ONBOARDING_CACHE_TTL` constant.
+//!
+//! V6-07: both the completion gate and `complete_onboarding` are
+//! **source-aware**. A local-first install can listen through the platform OS
+//! media session (Windows SMTC / Linux MPRIS) without any Spotify account, so
+//! "complete" means *Teams is usable AND the configured playback path is* —
+//! not "Spotify is configured" (`playback_path_usable`,
+//! `needs_spotify_session`, `finish_gate_error`).
 
 use crate::config;
 use crate::keychain::{self, KeychainPresence};
 use crate::polling::{cas_refresh_spotify, cas_refresh_teams, CasOutcome};
+use crate::sources::PlaybackSourceKind;
 use crate::token_io;
 use crate::AppState;
 use parking_lot::Mutex;
@@ -439,35 +447,86 @@ fn teams_session_verdict(
     })
 }
 
+/// Whether a playback kind needs a usable Spotify session to work at all
+/// (V6-07).
+///
+/// `System` never does — it is the whole point of the local-first path.
+/// `Auto` needs Spotify only where the OS media session is unsupported
+/// (macOS today): everywhere else `Auto` consults the OS source first, so a
+/// missing Spotify account is not a broken playback path.
+fn needs_spotify_session(kind: PlaybackSourceKind, system_source_supported: bool) -> bool {
+    match kind {
+        PlaybackSourceKind::Spotify => true,
+        PlaybackSourceKind::System => false,
+        PlaybackSourceKind::Auto => !system_source_supported,
+    }
+}
+
+/// Whether the configured playback path can actually produce a track, given
+/// what this platform and this install offer (V6-07).
+///
+/// `System` is usable only where an OS media source exists (`Unsupported` on
+/// macOS, never faked); `Spotify` needs a usable account session; `Auto` is
+/// satisfied by either, because it falls back — and on a platform with no OS
+/// source that fallback is Spotify itself.
+fn playback_path_usable(
+    kind: PlaybackSourceKind,
+    system_source_supported: bool,
+    spotify_usable: bool,
+) -> bool {
+    match kind {
+        PlaybackSourceKind::System => system_source_supported,
+        PlaybackSourceKind::Spotify => spotify_usable,
+        PlaybackSourceKind::Auto => system_source_supported || spotify_usable,
+    }
+}
+
 /// Blocking implementation of the onboarding check. Run via `spawn_blocking`
 /// from `is_onboarding_complete` so the async runtime can keep serving other
 /// commands while the refresh round-trips complete.
 fn is_onboarding_complete_impl(state: &Arc<AppState>, app: &AppHandle) -> Result<bool, String> {
     let config = config::load_config(&state.caches)?;
-    let spotify_configured = !config.spotify.client_id.is_empty();
+    let kind = config.playback.source;
+    let system_source_supported = crate::sources::system_source_supported();
     // Clone out of the token locks BEFORE any network call: a read guard held
     // across a 10 s HTTPS round-trip would block the polling thread's write to
     // the same slot for that whole window.
     let spotify_tokens = state.tokens.spotify().clone();
     let teams_tokens = state.tokens.teams().clone();
 
-    let spotify_valid = spotify_tokens.as_ref().is_some_and(|tokens| {
-        spotify_session_verdict(state, app, &config, tokens) == SessionVerdict::Valid
-    });
+    // V6-07: the Spotify leg is only consulted (and only refreshed) when the
+    // selected path actually needs it — `System` never does, and `Auto` does
+    // not on Windows/Linux. Skipping it also stops the boot gate spending a
+    // refresh token for a source the install will never read.
+    let needs_spotify = needs_spotify_session(kind, system_source_supported);
+    let spotify_configured = !config.spotify.client_id.is_empty();
+    let spotify_valid = needs_spotify
+        && spotify_configured
+        && spotify_tokens.as_ref().is_some_and(|tokens| {
+            spotify_session_verdict(state, app, &config, tokens) == SessionVerdict::Valid
+        });
+    let spotify_usable = needs_spotify && spotify_configured && spotify_valid;
     let teams_configured = teams_tokens.is_some();
     let teams_valid = teams_tokens
         .as_ref()
         .is_some_and(|tokens| teams_session_verdict(state, app, tokens) == SessionVerdict::Valid);
 
     // Onboarding is complete only if:
-    // 1. Spotify is configured AND its session is usable
-    // 2. Teams is configured AND its session is usable
-    let complete = spotify_configured && spotify_valid && teams_configured && teams_valid;
+    // 1. Teams is configured AND its session is usable, and
+    // 2. the configured playback path can produce a track here
+    //    (System → OS source support, Spotify → usable account,
+    //    Auto → either).
+    let playback_usable = playback_path_usable(kind, system_source_supported, spotify_usable);
+    let complete = teams_configured && teams_valid && playback_usable;
     log::info!(
-        "{CMD} is_onboarding_complete: result={} (spotify_configured={}, spotify_valid={}, teams_configured={}, teams_valid={})",
+        "{CMD} is_onboarding_complete: result={} (source={}, system_source_supported={}, needs_spotify={}, spotify_configured={}, spotify_valid={}, playback_usable={}, teams_configured={}, teams_valid={})",
         complete,
+        kind,
+        system_source_supported,
+        needs_spotify,
         spotify_configured,
         spotify_valid,
+        playback_usable,
         teams_configured,
         teams_valid
     );
@@ -483,15 +542,37 @@ fn is_onboarding_complete_impl(state: &Arc<AppState>, app: &AppHandle) -> Result
 const SPOTIFY_NOT_CONNECTED: &str = "spotify_not_connected";
 const TEAMS_NOT_CONNECTED: &str = "teams_not_connected";
 const BOTH_NOT_CONNECTED: &str = "spotify_not_connected,teams_not_connected";
+/// V6-07: the wizard selected `This computer` on a platform with no OS
+/// media-session source (macOS). Nothing is missing from the token slots —
+/// the *selected playback path* cannot work here, so the code routes the user
+/// back to step 1 to pick Spotify instead.
+const SOURCE_UNAVAILABLE: &str = "source_unavailable";
 
-/// The routable code for a `complete_onboarding` finish, or `None` when both
-/// providers are connected and sync may start.
-fn missing_tokens_error(has_spotify: bool, has_teams: bool) -> Option<&'static str> {
-    match (has_spotify, has_teams) {
-        (true, true) => None,
-        (false, true) => Some(SPOTIFY_NOT_CONNECTED),
-        (true, false) => Some(TEAMS_NOT_CONNECTED),
-        (false, false) => Some(BOTH_NOT_CONNECTED),
+/// The routable code for a `complete_onboarding` finish, or `None` when the
+/// selected playback path is usable and both required sessions are connected
+/// (V6-07).
+///
+/// Order of precedence: an unusable *source* first (it is a step-1 choice, and
+/// no amount of signing in fixes it), then the missing sessions in the fixed
+/// issue-#978 order. `needs_spotify` is the same predicate the boot gate uses,
+/// so "finish" and "complete" cannot disagree about which paths need Spotify:
+/// `System` never does, `Spotify` always does, `Auto` only where the OS source
+/// is unavailable.
+fn finish_gate_error(
+    kind: PlaybackSourceKind,
+    system_source_supported: bool,
+    has_spotify: bool,
+    has_teams: bool,
+) -> Option<&'static str> {
+    if kind == PlaybackSourceKind::System && !system_source_supported {
+        return Some(SOURCE_UNAVAILABLE);
+    }
+    let spotify_missing = needs_spotify_session(kind, system_source_supported) && !has_spotify;
+    match (spotify_missing, !has_teams) {
+        (false, false) => None,
+        (true, false) => Some(SPOTIFY_NOT_CONNECTED),
+        (false, true) => Some(TEAMS_NOT_CONNECTED),
+        (true, true) => Some(BOTH_NOT_CONNECTED),
     }
 }
 
@@ -517,26 +598,41 @@ pub async fn complete_onboarding(
         guard.is_some()
     };
 
+    // V6-07: the required sessions depend on the playback path the wizard
+    // saved (or this install already had). Read it from the effective config
+    // snapshot — the same view the polling loop reads — and fall back to the
+    // documented default (`auto`) only when no config is loaded yet.
+    let kind = state
+        .snapshot_effective()
+        .map(|config| config.playback.source)
+        .unwrap_or_default();
+    let system_source_supported = crate::sources::system_source_supported();
+
     log::info!(
-        "{CMD} complete_onboarding: has_spotify={}, has_teams={}",
+        "{CMD} complete_onboarding: source={}, system_source_supported={}, has_spotify={}, has_teams={}",
+        kind,
+        system_source_supported,
         has_spotify,
         has_teams
     );
 
-    if let Some(code) = missing_tokens_error(has_spotify, has_teams) {
+    if let Some(code) = finish_gate_error(kind, system_source_supported, has_spotify, has_teams) {
         log::error!(
-            "{CMD} complete_onboarding: missing tokens, cannot start sync (spotify={}, teams={})",
+            "{CMD} complete_onboarding: cannot start sync (source={}, spotify={}, teams={})",
+            kind,
             has_spotify,
             has_teams
         );
         // Issue #978: a stable code instead of the formatted "Missing tokens:
         // spotify=…, teams=…" internals sentence. The wizard routes on it —
         // localised copy plus the step that fixes it — and the booleans stay
-        // in the log line above for diagnostics.
+        // in the log line above for diagnostics. V6-07 adds
+        // `source_unavailable`, which routes to step 1 rather than an auth
+        // step because the selected source cannot work on this platform.
         return Err(code.to_string());
     }
 
-    log::info!("{CMD} complete_onboarding: both tokens present, starting sync");
+    log::info!("{CMD} complete_onboarding: required sessions present, starting sync");
     super::sync::start_syncing(window, state, app).await?;
     log::info!("{CMD} complete_onboarding: sync started successfully");
 
@@ -658,11 +754,13 @@ fn reconnect_teams_impl(state: &Arc<AppState>, app: &AppHandle) -> Result<(), St
 mod tests {
     use super::{
         boot_gate_client_secret, cached_verdict, conditional_dead_refresh_failure,
-        missing_tokens_error, presence_from_read, record_client_secret_state, session_verdict,
-        single_flight, RefreshFailure, SessionVerdict, ONBOARDING_CACHE_TTL,
+        finish_gate_error, needs_spotify_session, playback_path_usable, presence_from_read,
+        record_client_secret_state, session_verdict, single_flight, RefreshFailure, SessionVerdict,
+        ONBOARDING_CACHE_TTL,
     };
     use crate::config::{AppConfig, ClientSecretState};
     use crate::keychain::{KeychainPresence, KeychainReadError};
+    use crate::sources::PlaybackSourceKind;
     use crate::AppState;
     use parking_lot::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1018,27 +1116,165 @@ mod tests {
     /// command returned the internals sentence `Missing tokens: spotify=false,
     /// teams=true`, which the wizard rendered verbatim through
     /// `validation.setupFailed` — untranslated, and naming no action.
+    ///
+    /// V6-07: on the Spotify path (which is what `Auto` is on a platform with
+    /// no OS media source) the pre-existing matrix is unchanged.
     #[test]
     fn missing_token_error_is_a_routable_code() {
+        // `Auto` on macOS: Spotify is the only playback path, so its session
+        // is required exactly as before.
         assert_eq!(
-            missing_tokens_error(true, true),
+            finish_gate_error(PlaybackSourceKind::Auto, false, true, true),
             None,
             "both connected: sync starts, no code"
         );
         assert_eq!(
-            missing_tokens_error(false, true),
+            finish_gate_error(PlaybackSourceKind::Auto, false, false, true),
             Some("spotify_not_connected")
         );
         assert_eq!(
-            missing_tokens_error(true, false),
+            finish_gate_error(PlaybackSourceKind::Auto, false, true, false),
             Some("teams_not_connected")
         );
         assert_eq!(
-            missing_tokens_error(false, false),
+            finish_gate_error(PlaybackSourceKind::Auto, false, false, false),
             Some("spotify_not_connected,teams_not_connected"),
             "both slots empty: both codes, Spotify first, so the wizard can \
              route to the first step and surface the other on the next finish"
         );
+    }
+
+    /// V6-07: a `This computer` install needs no Spotify account at all, so
+    /// the only thing that can block it is Teams — and choosing `System` on a
+    /// platform without an OS media source must route back to step 1 instead
+    /// of asking the user to sign in to something that cannot work.
+    #[test]
+    fn system_source_needs_teams_only_and_refuses_an_unsupported_platform() {
+        // Windows/Linux: Teams missing is the one routable failure.
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::System, true, false, true),
+            None,
+            "no Spotify session is required for the local-first path"
+        );
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::System, true, false, false),
+            Some("teams_not_connected")
+        );
+        // macOS: the selected source cannot work here, and that outranks the
+        // missing Teams session because step 1 is where it is fixed.
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::System, false, false, true),
+            Some("source_unavailable")
+        );
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::System, false, true, false),
+            Some("source_unavailable"),
+            "an unusable source outranks a missing session: no sign-in fixes it"
+        );
+    }
+
+    /// V6-07: `Auto` consults the OS source first wherever one exists, so on
+    /// Windows/Linux it finishes Teams-only too; on macOS it degrades to the
+    /// Spotify requirement.
+    #[test]
+    fn auto_source_needs_spotify_only_where_the_os_source_is_missing() {
+        assert!(!needs_spotify_session(PlaybackSourceKind::Auto, true));
+        assert!(needs_spotify_session(PlaybackSourceKind::Auto, false));
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::Auto, true, false, true),
+            None,
+            "Auto on Windows/Linux never requires a Spotify session"
+        );
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::Auto, false, false, true),
+            Some("spotify_not_connected"),
+            "Auto on macOS is Spotify-only, so its session is required"
+        );
+        assert_eq!(
+            finish_gate_error(PlaybackSourceKind::Spotify, true, false, true),
+            Some("spotify_not_connected"),
+            "an explicit Spotify choice needs Spotify even where System works"
+        );
+    }
+
+    /// V6-07: the boot gate's pair of predicates. Every kind is asserted
+    /// against its literal so a new `PlaybackSourceKind` cannot silently
+    /// inherit "usable" or "needs Spotify".
+    #[test]
+    fn playback_path_usability_matrix() {
+        // System: usable exactly when the platform has an OS media source.
+        assert!(playback_path_usable(
+            PlaybackSourceKind::System,
+            true,
+            false
+        ));
+        assert!(!playback_path_usable(
+            PlaybackSourceKind::System,
+            false,
+            true
+        ));
+        // Spotify: usable exactly when the account session is usable.
+        assert!(playback_path_usable(
+            PlaybackSourceKind::Spotify,
+            true,
+            true
+        ));
+        assert!(!playback_path_usable(
+            PlaybackSourceKind::Spotify,
+            true,
+            false
+        ));
+        // Auto: usable when either works.
+        assert!(playback_path_usable(PlaybackSourceKind::Auto, true, false));
+        assert!(playback_path_usable(PlaybackSourceKind::Auto, false, true));
+        assert!(!playback_path_usable(
+            PlaybackSourceKind::Auto,
+            false,
+            false
+        ));
+
+        // `needs_spotify_session` is the mirror image for the two non-Spotify
+        // kinds, which is what keeps "finish" and "complete" in agreement.
+        assert!(!needs_spotify_session(PlaybackSourceKind::System, true));
+        assert!(!needs_spotify_session(PlaybackSourceKind::System, false));
+        assert!(needs_spotify_session(PlaybackSourceKind::Spotify, true));
+        assert!(needs_spotify_session(PlaybackSourceKind::Spotify, false));
+    }
+
+    /// V6-07: the whole branch matrix, in one place — the boot gate and the
+    /// finish gate must agree on every combination, or a Teams-only install
+    /// could finish setup and then be bounced straight back into the wizard.
+    #[test]
+    fn boot_gate_and_finish_gate_agree_on_every_combination() {
+        for system_supported in [true, false] {
+            for kind in [
+                PlaybackSourceKind::Auto,
+                PlaybackSourceKind::Spotify,
+                PlaybackSourceKind::System,
+            ] {
+                for has_spotify in [true, false] {
+                    for has_teams in [true, false] {
+                        let needs_spotify = needs_spotify_session(kind, system_supported);
+                        let spotify_usable = has_spotify && needs_spotify;
+                        let playback_usable =
+                            playback_path_usable(kind, system_supported, spotify_usable);
+                        // The gate's verdict, with "session usable" reduced to
+                        // "session present" (the refresh legs need a live
+                        // AppHandle and are covered separately).
+                        let complete = has_teams && playback_usable;
+                        let finished =
+                            finish_gate_error(kind, system_supported, has_spotify, has_teams)
+                                .is_none();
+                        assert_eq!(
+                            complete, finished,
+                            "kind={kind:?} system_supported={system_supported} \
+                             spotify={has_spotify} teams={has_teams}: the boot gate says \
+                             {complete} but finish says {finished}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Issue #942: the single-flight lock is only worth anything if the command

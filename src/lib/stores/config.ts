@@ -438,14 +438,22 @@ export function toSavePayload(cfg: AppConfig): AppConfig {
 }
 
 /**
- * The fields the setup wizard owns (issues #531/#542). Everything else in a
- * stored config is out of its reach.
+ * The fields the setup wizard owns (issues #531/#542, V6-07b).
+ *
+ * After the two-step rebuild the wizard writes exactly one thing on every
+ * path — the playback source it asked the user to choose — plus, only when the
+ * Spotify branch was actually used, the Spotify client id. Everything else it
+ * used to own (status template, poll interval, launch-at-login) now lives in
+ * Settings alone.
  */
 export interface WizardConfigFields {
-  spotify_client_id: string;
-  status_format: string;
-  default_interval_seconds: number;
-  autostart: boolean;
+  /** `system` = `This computer` (OS media session), `spotify` = the account. */
+  playback_source: 'system' | 'spotify';
+  /**
+   * Present only when the Spotify branch was used. Its absence is what keeps
+   * the `This computer` path from overwriting stored Spotify credentials.
+   */
+  spotify_client_id?: string;
 }
 
 /**
@@ -456,10 +464,14 @@ export interface WizardConfigFields {
  * Settings' "Run onboarding", Reconnect), so a replace would silently reset
  * their quiet hours, track rules, profanity filter, polling bounds, logging
  * level and `start_minimized` to the wizard's hardcoded defaults. Only the
- * four wizard-owned fields are written here; `status_rules`, `logging`,
- * `clear_on_pause`, `profanity_filter`, `profanity_placeholder`,
- * `presence_gate`, `availability_sync`, `extra` and `schema_version` are
- * carried over verbatim.
+ * playback source — and, on the Spotify branch, the client id plus the two
+ * keychain-derived flags — are written here; every other field carries over
+ * verbatim.
+ *
+ * V6-07b: `playback_source` is always written, because step 1 is the question
+ * the wizard now asks. The Spotify credentials are written only when
+ * `spotify_client_id` is passed: a user who picked `This computer` must keep
+ * the Spotify app they already registered.
  *
  * Pure, so the merge guarantee is unit-testable without mounting the
  * component or touching the Tauri bridge.
@@ -469,21 +481,18 @@ export function mergeWizardConfig(
   fields: WizardConfigFields
 ): AppConfig {
   const cfg = structuredClone(stored);
-  cfg.spotify.client_id = fields.spotify_client_id;
-  // The secret went to the OS keychain during the OAuth flow; both derived
-  // keychain fields are kept truthful for the immediate post-save store
-  // update (#560). They must move together: `clientSecretStateOf` prioritises
-  // the state, so writing only the bool would leave the pair disagreeing and
-  // Settings' credential row reading "Not configured" until the next
-  // `load_config`.
-  cfg.spotify.client_secret_set = true;
-  cfg.spotify.client_secret_state = 'present';
-  cfg.teams.status_format = fields.status_format;
-  // The wizard's "Launch at login" toggle drives both the OS autostart
-  // entry and the tray-only start behaviour, as it did before this change.
-  cfg.teams.start_minimized = fields.autostart;
-  cfg.polling.default_interval_seconds = fields.default_interval_seconds;
-  cfg.autostart = fields.autostart;
+  cfg.playback.source = fields.playback_source;
+  if (fields.spotify_client_id !== undefined) {
+    cfg.spotify.client_id = fields.spotify_client_id;
+    // The secret went to the OS keychain during the OAuth flow; both derived
+    // keychain fields are kept truthful for the immediate post-save store
+    // update (#560). They must move together: `clientSecretStateOf` prioritises
+    // the state, so writing only the bool would leave the pair disagreeing and
+    // Settings' credential row reading "Not configured" until the next
+    // `load_config`.
+    cfg.spotify.client_secret_set = true;
+    cfg.spotify.client_secret_state = 'present';
+  }
   return cfg;
 }
 

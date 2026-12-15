@@ -197,7 +197,7 @@ PresenceJam-Desktop/
 │   ├── lib/
 │   │   ├── components/
 │   │   │   ├── Dashboard.svelte            # Sync status + currently-playing card
-│   │   │   ├── Onboarding.svelte           # 3-step OAuth wizard
+│   │   │   ├── Onboarding.svelte           # Two-step, local-first setup wizard
 │   │   │   ├── Settings.svelte             # Config editor
 │   │   │   ├── Reconnect.svelte            # Re-auth flow
 │   │   │   ├── UpdatePrompt.svelte         # Auto-update banner (check → download → relaunch, v3.0; silent 24h re-check + install-on-quit, v4.0)

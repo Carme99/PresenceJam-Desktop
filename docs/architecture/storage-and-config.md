@@ -40,13 +40,18 @@ settings:
   the binary-owned `schema_version` — is left exactly as it was. Named lists are
   replaced wholesale, not merged. `update_config` uses this; `save_config` is
   still a whole-document replace, which is why the patch API exists.
-- **Wizard merge (#531/#542):** the onboarding wizard is reachable by returning
-  users (Dashboard's setup link, Settings' *Run onboarding*, Reconnect), so
-  `mergeWizardConfig` clones the **stored** config and writes only the four fields
-  the wizard owns — `spotify.client_id`, `teams.status_format`,
-  `polling.default_interval_seconds` and `autostart` — then sends the result over
-  `save_config`. `status_rules`, `logging`, `profanity_*`, `presence_gate`,
-  `availability_sync` and `extra` survive verbatim. The read is a deliberate
+- **Wizard merge (#531/#542, V6-07b):** the onboarding wizard is reachable by
+  returning users (Dashboard's setup link, Settings' *Run onboarding*,
+  Reconnect), so `mergeWizardConfig` clones the **stored** config and writes only
+  what its two steps actually ask for — the chosen `playback.source` (always),
+  plus `spotify.client_id` and the derived `client_secret_set` /
+  `client_secret_state` pair **only** when the optional Spotify branch was used.
+  That last condition is the point: a `This computer` install must never
+  overwrite a Spotify app the user already registered. `status_format`,
+  `polling.*`, `autostart`, `status_rules`, `logging`, `profanity_*`,
+  `presence_gate`, `availability_sync` and `extra` survive verbatim — the
+  status-template, poll-interval and launch-at-login controls live in Settings
+  only now. The read is a deliberate
   `invoke('load_config')` rather than the store helper, because the helper
   swallows a failure into `defaultConfig` and would reintroduce exactly that
   clobber; a failed read aborts the save instead of inventing a base.
@@ -186,15 +191,29 @@ This means:
   never re-enter `tauri-plugin-store` (issue #65 closed that path).
 - **After a Spotify mid-OAuth crash:** pending auth *state* is no longer persisted to disk at all — the user restarts the OAuth flow. Crash-safe: PKCE verifier (a 10-min bearer credential) is in AppState only.
 - **Reconnect** clears tokens from both memory and the tokens.json file on disk, forcing re-auth.
-- **Boot gate (issue #530):** `commands::onboarding::is_onboarding_complete` is
-  the routing decision behind `dashboard` vs `onboarding`. A locally-expired
+- **Boot gate (issue #530, V6-07):** `commands::onboarding::is_onboarding_complete`
+  is the routing decision behind `dashboard` vs `onboarding`, and it is
+  **source-aware**. "Complete" means Teams is usable **and** the configured
+  playback path can produce a track here — `System` needs an OS media session
+  (Windows SMTC / Linux MPRIS) and no Spotify account at all, `Spotify` needs a
+  usable account session, and `Auto` is satisfied by either (it consults the OS
+  source first wherever one exists, so on macOS it degrades to requiring
+  Spotify). A locally-expired
   access token is **not** a dead session: the gate spends the refresh token
   under the shared CAS guard, persists the result, and only reports re-auth for
-  `invalid_grant` (or unavailable Spotify credentials). An incomplete verdict
+  `invalid_grant` (or unavailable Spotify credentials). The Spotify leg is
+  skipped entirely when the selected path does not need it, so a local-first
+  install never spends a refresh token for a source it will not read. An
+  incomplete verdict
   with the Spotify Client ID + keychain secret still stored routes to the
   **Reconnect** view rather than the setup wizard
   (`src/lib/utils/boot.ts::bootView`) — a returning user is never asked to
-  re-enter credentials the app already holds.
+  re-enter credentials the app already holds. `complete_onboarding` uses the
+  same predicates (`needs_spotify_session`, `playback_path_usable`,
+  `finish_gate_error`), so "finish" and "complete" cannot disagree; a
+  `This computer` choice on a platform without an OS source is rejected with the
+  routable code `source_unavailable`, which sends the wizard back to step 1
+  instead of to a sign-in that could not help.
 
 ## Reconnect Flow
 
