@@ -157,8 +157,7 @@ frontend type-check reads stale generated types.
 ├── tests/                   # Vitest (*.test.ts) + Playwright (tests/browser/*.spec.ts)
 ├── playwright.config.ts     # Chromium browser test configuration
 ├── vitest.config.js         # derives from vite.config.js (issue #839)
-├── vite.config.js
-├── svelte.config.js
+├── vite.config.js           # Vite + SvelteKit 3 adapter config
 └── package.json
 ```
 
@@ -308,7 +307,7 @@ and removed by that PR — do not reintroduce them.
 
 ### Buttons
 
-Every button is a `Button` from `$lib/components/` (or its variant). One-off
+Every button is a `Button` from `#lib/components/` (or its variant). One-off
 button styles are tracked in #903 (`chore: unify one-off button styles on the
 shared button primitives`) — do not add new ad-hoc styles, fix the variant.
 
@@ -335,7 +334,7 @@ The Vitest coverage ratchet remains a separate gate: per-file floors in `vitest.
 
 ### Debug logging
 
-Use `devLog()` from `$lib/utils/dev` — it is a no-op in production builds.
+Use `devLog()` from `#lib/utils/dev` — it is a no-op in production builds.
 `console.error` and `console.warn` are fine for real errors that should
 always be visible. Plain `console.log` is forbidden in `src/`.
 
@@ -347,7 +346,7 @@ always be visible. Plain `console.log` is forbidden in `src/`.
   `pt` is Brazilian Portuguese and `pt-BR` resolves to it, `en` stays the fallback (#984).
 - The shared `Dict` type enforces key parity at compile time: any missing or
   extra key in any of the eight dictionaries fails `npm run check`.
-- **All user-facing UI strings MUST go through `t()` from `$lib/i18n`** — no
+- **All user-facing UI strings MUST go through `t()` from `#lib/i18n`** — no
   hard-coded English strings in components. The single exception is literal
   punctuation and the app name itself.
 - The Rust side (`src-tauri/src/i18n.rs`) holds its own tray/menu table.
@@ -699,7 +698,7 @@ one outside this list, treat it as a bug and file an issue.
 | `--status` / `--sync-once` / `--set-status` / `--set-status-expiry` / `--clear-status` / `--profile` / `--serve` / `--daemon` / `--help` / `--minimized` | The ten documented CLI flags: nine `_FLAG` consts in `src-tauri/src/cli.rs` plus `MINIMIZED_FLAG` in `app.rs`. See README §Command-line flags. |
 | `presencejam://` | The deep-link scheme for the Spotify PKCE callback. |
 | `devLog()` | The frontend debug logger. No-op in production. |
-| `t()` | The i18n lookup from `$lib/i18n`. |
+| `t()` | The i18n lookup from `#lib/i18n`. |
 | `Dict` | The shared TS type that enforces eight-locale key parity. |
 | `ts(export)` | The ts-rs derive that materialises `src/lib/types-generated/*.ts`. |
 

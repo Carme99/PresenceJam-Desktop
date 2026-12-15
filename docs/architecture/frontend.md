@@ -317,8 +317,7 @@ PresenceJam-Desktop/
 ├── docs/                                  # architecture, setup, release and state-of-features docs
 ├── package.json                           # Node deps + scripts
 ├── package-lock.json                       # npm lockfile (committed)
-├── svelte.config.js                       # SvelteKit SPA config (adapter-static)
-├── vite.config.js                         # Vite + Tauri dev server
+├── vite.config.js                         # Vite + SvelteKit 3 adapter (svelte.config removed in Kit 3)
 └── jsconfig.json                          # TypeScript config
 ```
 

@@ -72,7 +72,7 @@ The UI is localized to eight languages via the i18n barrel — English, German, 
 (`src/lib/i18n.ts` re-exporting `src/lib/i18n/{en,de,fr}.ts` +
 `store.svelte.ts`):
 
-- Components import `{ t, i18n }` from `$lib/i18n`. `t(key, params)` resolves
+- Components import `{ t, i18n }` from `#lib/i18n`. `t(key, params)` resolves
   against the active locale's dictionary (English fallback) and substitutes
   `{name}` placeholders; reading `t(...)` in a template tracks `i18n.locale`,
   so switching locales re-renders reactively.
