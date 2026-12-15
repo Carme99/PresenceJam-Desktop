@@ -88,6 +88,9 @@ pub enum TestStatusCode {
     NoTrack,
     SourceUnavailable,
     TeamsNotConnected,
+    /// Local rules (quiet hours or a track rule with no replacement) would
+    /// suppress the status right now — the real write path posts nothing.
+    Suppressed,
     Error,
 }
 
@@ -106,7 +109,7 @@ pub struct TestStatusTrack {
 pub struct TestStatusResult {
     pub ok: bool,
     /// Exact Teams status string that would be posted. Empty when no track
-    /// or source was available.
+    /// or source was available, or when a local rule suppresses the write.
     pub status_text: String,
     /// Which concrete source answered (`spotify` / `smtc` / `mpris`), or
     /// null when nothing answered.
@@ -114,16 +117,22 @@ pub struct TestStatusResult {
     pub track: Option<TestStatusTrack>,
     pub teams_ready: bool,
     pub code: TestStatusCode,
+    /// True when the matched local rule (quiet hours or a track rule with no
+    /// replacement) suppresses the write: nothing would be posted.
+    pub suppressed: bool,
+    /// Local rule-gate reason token (`quiet-hours` / `track-rule`) when a
+    /// rule matched, or null.
+    pub gate_reason: Option<String>,
     pub message: Option<String>,
 }
 
-/// Read the current effective config snapshot, falling back to the on-disk
-/// config when the frontend has not loaded one into state yet. Read-only;
-/// never writes the config back.
+/// Read the current effective config snapshot from app state. Read-only:
+/// does not touch the keychain, disk, or config permissions. The snapshot is
+/// loaded at startup (`setup_config`), so it is present in normal operation;
+/// a `None` here simply means no config is available yet and callers fall
+/// back to compiled-in defaults.
 fn config_for(state: &crate::AppState) -> Option<Arc<AppConfig>> {
-    state
-        .snapshot_effective()
-        .or_else(|| crate::config::load_config(&state.caches).ok().map(Arc::new))
+    state.snapshot_effective()
 }
 
 /// Map the internal probe state onto the wire state.
@@ -268,23 +277,42 @@ pub async fn get_source_health(
     Ok(report)
 }
 
+/// Rendered status text plus the local rule-gate outcome that governs it.
+pub(crate) struct RenderedStatus {
+    pub text: String,
+    pub suppressed: bool,
+    pub gate_reason: Option<String>,
+}
+
 /// Render the exact Teams status string for one observed item through the
 /// same pipeline `process_track` uses: episode/music template selection,
 /// `format_status_with_context`, rule replacement, then the profanity filter
-/// with the user's lexicon and locale. Pure; writes nothing.
-pub(crate) fn render_status_text(
+/// with the user's lexicon and locale. When the local rule gate suppresses
+/// the write (quiet hours or a track rule with no replacement), `text` is
+/// empty and `suppressed` is true — matching what the real write path would
+/// do (post nothing). Pure; writes nothing. Live presence/calendar gates are
+/// not evaluated here (they need live session state).
+pub(crate) fn render_status_with_gate(
     config: &Option<Arc<AppConfig>>,
     now: &crate::spotify::NowPlaying,
-) -> String {
+) -> RenderedStatus {
     let track = &now.media;
     let rule = crate::polling::rules::rule_gate(config, &track.artist, &track.title);
+    let gate_reason = rule.reason.map(str::to_string);
+    if rule.suppresses() {
+        return RenderedStatus {
+            text: String::new(),
+            suppressed: true,
+            gate_reason,
+        };
+    }
     let status_format = if now.episode.is_some() {
         crate::spotify::DEFAULT_EPISODE_STATUS_FORMAT
     } else {
         config
             .as_ref()
             .map(|c| c.teams.status_format.as_str())
-            .unwrap_or("\u{1F3B5} {artist} - {track} \u{1F3A7}")
+            .unwrap_or("🎵 {artist} - {track} 🎧")
     };
     let status_message = crate::spotify::format_status_with_context(
         track,
@@ -300,7 +328,7 @@ pub(crate) fn render_status_text(
         .as_ref()
         .map(|c| c.teams.profanity_placeholder.as_str())
         .unwrap_or_else(|| crate::profanity::safe_placeholder_default());
-    if let Some(replacement) = rule.replacement.as_deref() {
+    let text = if let Some(replacement) = rule.replacement.as_deref() {
         replacement.to_string()
     } else if profanity_filter_enabled {
         let extra_words: &[String] = config
@@ -317,6 +345,11 @@ pub(crate) fn render_status_text(
         )
     } else {
         status_message
+    };
+    RenderedStatus {
+        text,
+        suppressed: false,
+        gate_reason,
     }
 }
 
@@ -346,6 +379,8 @@ where
                 track: None,
                 teams_ready,
                 code: TestStatusCode::SourceUnavailable,
+                suppressed: false,
+                gate_reason: None,
                 message: Some("The configured playback source is not available".to_string()),
             };
         }
@@ -359,30 +394,51 @@ where
                 episode: None,
                 context: crate::spotify::PlaybackContext::default(),
             };
-            let status_text = render_status_text(&config, &now);
+            let rendered = render_status_with_gate(&config, &now);
             let track = Some(TestStatusTrack {
                 title: np.title.clone(),
                 artist: np.artist.clone(),
             });
             let source_id = answered_id.map(|id| id.to_string());
-            if teams_ready {
+            if rendered.suppressed {
+                // Quiet hours or a suppress track rule: the real write path
+                // posts nothing, so the dry run reports that instead of an ok.
+                TestStatusResult {
+                    ok: false,
+                    status_text: String::new(),
+                    source_id,
+                    track,
+                    teams_ready,
+                    code: TestStatusCode::Suppressed,
+                    suppressed: true,
+                    gate_reason: rendered.gate_reason.clone(),
+                    message: Some(format!(
+                        "A status rule suppresses the status right now ({})",
+                        rendered.gate_reason.as_deref().unwrap_or("rule")
+                    )),
+                }
+            } else if teams_ready {
                 TestStatusResult {
                     ok: true,
-                    status_text,
+                    status_text: rendered.text,
                     source_id,
                     track,
                     teams_ready,
                     code: TestStatusCode::Ok,
+                    suppressed: false,
+                    gate_reason: rendered.gate_reason,
                     message: None,
                 }
             } else {
                 TestStatusResult {
                     ok: false,
-                    status_text,
+                    status_text: rendered.text,
                     source_id,
                     track,
                     teams_ready,
                     code: TestStatusCode::TeamsNotConnected,
+                    suppressed: false,
+                    gate_reason: rendered.gate_reason,
                     message: Some("Microsoft Teams is not connected".to_string()),
                 }
             }
@@ -394,6 +450,8 @@ where
             track: None,
             teams_ready,
             code: TestStatusCode::NoTrack,
+            suppressed: false,
+            gate_reason: None,
             message: Some("Nothing is currently playing".to_string()),
         },
         Err(SourceError::Unauthenticated) => TestStatusResult {
@@ -403,6 +461,8 @@ where
             track: None,
             teams_ready,
             code: TestStatusCode::SourceUnavailable,
+            suppressed: false,
+            gate_reason: None,
             message: Some("No playback source is configured or connected".to_string()),
         },
         Err(err) => TestStatusResult {
@@ -412,6 +472,8 @@ where
             track: None,
             teams_ready,
             code: TestStatusCode::Error,
+            suppressed: false,
+            gate_reason: None,
             message: Some(sources::safe_probe_detail(&err.to_string())),
         },
     }
@@ -541,7 +603,7 @@ mod tests {
         let detail = outcome.detail.expect("error detail");
         assert!(!detail.contains('\n'), "control chars must be stripped");
         assert!(
-            detail.chars().count() <= 161,
+            detail.chars().count() <= 160,
             "detail must be bounded, got {}",
             detail.chars().count()
         );
@@ -551,6 +613,54 @@ mod tests {
     fn probe_unsupported_platform_reports_unsupported_never_ready() {
         let outcome = sources::probe_optional_system_source(None, Duration::from_millis(50));
         assert_eq!(outcome.state, SystemProbeState::Unsupported);
+    }
+
+    #[test]
+    fn probe_panicking_source_reports_error_and_returns_promptly() {
+        struct PanickingSource;
+        impl PlaybackSource for PanickingSource {
+            fn poll(&mut self) -> Result<Option<NowPlaying>, SourceError> {
+                panic!("source exploded");
+            }
+            fn capabilities(&self) -> SourceCaps {
+                SourceCaps {
+                    has_progress: false,
+                    has_duration: false,
+                    has_album_art: false,
+                }
+            }
+            fn id(&self) -> PlaybackSourceId {
+                PlaybackSourceId::Mpris
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+        }
+        let started = Instant::now();
+        let outcome = sources::probe_with_source(Box::new(PanickingSource), Duration::from_secs(2));
+        assert_eq!(outcome.state, SystemProbeState::Error);
+        assert_eq!(outcome.detail.as_deref(), Some("source probe panicked"));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "panic must be caught immediately, not wait for the timeout"
+        );
+    }
+
+    #[test]
+    fn safe_probe_detail_is_bounded_to_160_chars_including_ellipsis() {
+        let long = "a".repeat(400);
+        let out = sources::safe_probe_detail(&long);
+        assert!(
+            out.chars().count() <= 160,
+            "got {} chars",
+            out.chars().count()
+        );
+        assert!(out.ends_with('…'));
+        let exact = "b".repeat(159);
+        assert_eq!(sources::safe_probe_detail(&exact), exact);
+        let spaced = sources::safe_probe_detail(&"c ".repeat(300));
+        assert!(spaced.chars().count() <= 160);
+        assert!(!spaced.contains('\n'));
     }
 
     #[test]
@@ -690,7 +800,7 @@ mod tests {
         assert_eq!(errored.state, SourceHealthState::Error);
         let detail = errored.detail.expect("error detail");
         assert!(!detail.contains('\n'));
-        assert!(detail.chars().count() <= 161);
+        assert!(detail.chars().count() <= 160);
     }
 
     #[test]
@@ -882,7 +992,82 @@ mod tests {
         assert_eq!(result.code, TestStatusCode::Error);
         let message = result.message.expect("error message");
         assert!(!message.contains('\n'));
-        assert!(message.chars().count() <= 161);
+        assert!(message.chars().count() <= 160);
+    }
+
+    #[test]
+    fn test_status_reports_rule_suppression_truthfully() {
+        // Quiet hours with no replacement: the real write path posts nothing.
+        let mut quiet_cfg = AppConfig::default();
+        quiet_cfg
+            .status_rules
+            .quiet_hours
+            .push(crate::config::QuietHoursEntry {
+                enabled: true,
+                start_minutes: 0,
+                end_minutes: 1440,
+                days: Vec::new(),
+                replacement_status: String::new(),
+                ..Default::default()
+            });
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(np("Bohemian Rhapsody", "Queen"))));
+        let result = test_status_with_builder(Some(Arc::new(quiet_cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert!(!result.ok);
+        assert!(result.suppressed);
+        assert_eq!(result.code, TestStatusCode::Suppressed);
+        assert_eq!(result.status_text, "");
+        assert_eq!(result.gate_reason.as_deref(), Some("quiet-hours"));
+        assert!(result.track.is_some());
+        assert!(result.teams_ready);
+
+        // A matching track rule with no replacement suppresses too.
+        let mut track_cfg = AppConfig::default();
+        track_cfg
+            .status_rules
+            .track_rules
+            .push(crate::config::TrackRuleEntry {
+                enabled: true,
+                artist_substring: "Queen".to_string(),
+                start_minutes: 0,
+                end_minutes: 1440,
+                ..Default::default()
+            });
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(np("Bohemian Rhapsody", "Queen"))));
+        let result = test_status_with_builder(Some(Arc::new(track_cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert!(!result.ok);
+        assert!(result.suppressed);
+        assert_eq!(result.code, TestStatusCode::Suppressed);
+        assert_eq!(result.gate_reason.as_deref(), Some("track-rule"));
+
+        // Quiet hours WITH a replacement text posts that text instead.
+        let mut repl_cfg = AppConfig::default();
+        repl_cfg
+            .status_rules
+            .quiet_hours
+            .push(crate::config::QuietHoursEntry {
+                enabled: true,
+                start_minutes: 0,
+                end_minutes: 1440,
+                days: Vec::new(),
+                replacement_status: "🌙 Focus".to_string(),
+                ..Default::default()
+            });
+        let fake = FakePlaybackSource::new(PlaybackSourceId::Mpris);
+        fake.push(Ok(Some(np("Bohemian Rhapsody", "Queen"))));
+        let result = test_status_with_builder(Some(Arc::new(repl_cfg)), true, None, move |_| {
+            Some(Box::new(fake))
+        });
+        assert!(result.ok);
+        assert!(!result.suppressed);
+        assert_eq!(result.status_text, "🌙 Focus");
+        assert_eq!(result.code, TestStatusCode::Ok);
+        assert_eq!(result.gate_reason.as_deref(), Some("quiet-hours"));
     }
 
     #[test]

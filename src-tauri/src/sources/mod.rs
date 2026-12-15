@@ -353,13 +353,16 @@ pub struct SystemProbeOutcome {
 pub const SYSTEM_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Keep probe details safe and bounded: no huge raw error dumps, no
-/// control characters that could break a log line or JSON surface.
+/// control characters that could break a log line or JSON surface. The
+/// result is at most `MAX_CHARS` characters including any trailing ellipsis.
 pub fn safe_probe_detail(detail: &str) -> String {
     const MAX_CHARS: usize = 160;
     let mut out = String::new();
+    let mut truncated = false;
     for ch in detail.chars() {
-        if out.chars().count() >= MAX_CHARS {
-            out.push('…');
+        // Keep one character in reserve for the ellipsis.
+        if out.chars().count() >= MAX_CHARS - 1 {
+            truncated = true;
             break;
         }
         if ch.is_control() || ch.is_whitespace() {
@@ -370,25 +373,52 @@ pub fn safe_probe_detail(detail: &str) -> String {
             out.push(ch);
         }
     }
-    let trimmed = out.trim().to_string();
-    if trimmed.chars().count() > MAX_CHARS {
-        let mut cut: String = trimmed.chars().take(MAX_CHARS).collect();
-        cut.push('…');
-        cut
+    let trimmed = out.trim();
+    if truncated {
+        format!("{trimmed}…")
     } else {
-        trimmed
+        trimmed.to_string()
     }
 }
 
 /// Probe the platform OS media-session source with one bounded,
 /// read-only poll. On an unsupported platform (macOS) this reports
 /// `Unsupported` without attempting any read — never faked.
+///
+/// Single-flight: at most one live OS probe worker can be alive at a time.
+/// A wedged D-Bus/SMTC call cannot be cancelled, so a worker that outlives
+/// the timeout stays detached until it returns; a further call meanwhile
+/// reports "already in progress" instead of spawning another thread, so
+/// repeated health checks cannot accumulate threads. The flag is cleared by
+/// the worker itself when it finishes (or immediately if the source cannot
+/// be built / the thread cannot start).
 pub fn probe_system_source() -> SystemProbeOutcome {
-    probe_optional_system_source(build_system_source(), SYSTEM_PROBE_TIMEOUT)
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static SYSTEM_PROBE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+    if SYSTEM_PROBE_IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        return SystemProbeOutcome {
+            state: SystemProbeState::Error,
+            detail: Some("a system source probe is already in progress".to_string()),
+        };
+    }
+    match build_system_source() {
+        None => {
+            SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
+            SystemProbeOutcome {
+                state: SystemProbeState::Unsupported,
+                detail: Some("OS media-session source is not available on this platform".into()),
+            }
+        }
+        Some(source) => probe_with_source_inner(source, SYSTEM_PROBE_TIMEOUT, move || {
+            SYSTEM_PROBE_IN_FLIGHT.store(false, Ordering::SeqCst);
+        }),
+    }
 }
 
 /// Seam behind [`probe_system_source`]: `None` is the unsupported-platform
-/// answer (macOS), `Some(source)` gets one bounded poll.
+/// answer (macOS), `Some(source)` gets one bounded poll. Test-only now that
+/// production goes through the single-flight wrapper.
+#[cfg(test)]
 pub(crate) fn probe_optional_system_source(
     source: Option<Box<dyn PlaybackSource>>,
     timeout: std::time::Duration,
@@ -403,16 +433,45 @@ pub(crate) fn probe_optional_system_source(
 }
 
 /// Probe an already-constructed source with a bounded wait. Kept as a
-/// seam so unit tests can drive every state with a fake source and no
-/// real D-Bus/SMTC/network.
+/// test-only seam so unit tests can drive every state with a fake source
+/// and no real D-Bus/SMTC/network.
+#[cfg(test)]
 pub(crate) fn probe_with_source(
-    mut source: Box<dyn PlaybackSource>,
+    source: Box<dyn PlaybackSource>,
     timeout: std::time::Duration,
 ) -> SystemProbeOutcome {
+    probe_with_source_inner(source, timeout, || {})
+}
+
+/// Calls `on_done` exactly once when dropped, so a worker thread that was
+/// spawned (or whose spawn failed) always releases any in-flight flag.
+struct DoneGuard<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Drop for DoneGuard<F> {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f();
+        }
+    }
+}
+
+fn probe_with_source_inner<F>(
+    mut source: Box<dyn PlaybackSource>,
+    timeout: std::time::Duration,
+    on_done: F,
+) -> SystemProbeOutcome
+where
+    F: FnOnce() + Send + 'static,
+{
     let (tx, rx) = std::sync::mpsc::channel();
+    // The guard lives inside the closure: if `spawn` fails the closure is
+    // dropped, and the guard releases the in-flight flag just as it does
+    // when the worker finishes.
+    let done = DoneGuard(Some(on_done));
     let spawned = std::thread::Builder::new()
         .name("source-probe".to_string())
         .spawn(move || {
+            let _done = done;
             let outcome =
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.poll())) {
                     Ok(Ok(Some(_))) => SystemProbeOutcome {
