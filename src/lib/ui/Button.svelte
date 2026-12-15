@@ -159,6 +159,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .ui-btn {
+      transition: none;
+    }
     .ui-btn__spinner {
       animation: none;
     }

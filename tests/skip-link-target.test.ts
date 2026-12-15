@@ -176,11 +176,12 @@ function expectSingleBodyTarget(headerSelector: string, bodySelector: string) {
 }
 
 describe('skip link targets each view body (#742)', () => {
-  it('leaves the app wrapper without the id and puts it on the Dashboard body', async () => {
+  it('leaves the app wrapper without the id and puts it on the Now page body', async () => {
     await mountPage();
 
     expect(document.querySelector('.app-container')?.getAttribute('id')).not.toBe('main-content');
-    expectSingleBodyTarget('.dashboard > header', '.dashboard main');
+    expectSingleBodyTarget('.shell__top', '.dashboard');
+    expect(document.querySelector('.dashboard')?.tagName).toBe('MAIN');
   });
 
   it('gives Settings exactly one target below its PageHeader', async () => {
@@ -215,14 +216,14 @@ describe('skip link targets each view body (#742)', () => {
     expectSingleBodyTarget('.reconnect .page-header', '.reconnect .content');
   });
 
-  it('keeps exactly one target across a Dashboard → Settings switch (no duplicates, no loss)', async () => {
+  it('keeps exactly one target across a Now → Settings switch (no duplicates, no loss)', async () => {
     await mountPage();
-    expectSingleBodyTarget('.dashboard > header', '.dashboard main');
+    expectSingleBodyTarget('.shell__top', '.dashboard');
 
     fireNavigate('settings');
     await waitFor(() => expect(document.querySelector('.settings')).not.toBeNull());
 
-    // The Dashboard unmounted with its `<main>`; Settings mounted with its
+    // The Now page unmounted with its `<main>`; Settings mounted with its
     // own `.sections` — one copy moved, none duplicated, none lost.
     expect(document.querySelector('.dashboard')).toBeNull();
     expectSingleBodyTarget('.settings .page-header', '.settings .sections');

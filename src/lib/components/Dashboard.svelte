@@ -2,21 +2,36 @@
   import { get } from 'svelte/store';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { currentView } from '#lib/stores/app';
-  import { detachedPanes, focusDetached } from '#lib/stores/detach';
   import { configStore, loadConfig, saveConfig, clientSecretStateOf } from '#lib/stores/config';
-  import type { ErrorEventPayload, TrackInfo } from '#lib/types';
+  import type {
+    ErrorEventPayload,
+    ManualStatus,
+    ManualStatusUpdated,
+    PresenceHistoryEntry,
+    TrackInfo
+  } from '#lib/types';
   import { devLog } from '#lib/utils/dev';
-  import { appliedTheme, toggleTheme } from '#lib/stores/theme';
-  import { presence, setSyncing, clearSyncFatal } from '#lib/stores/presence';
+  import { presence, setSyncing, clearSyncFatal, clearAuthPersistWarning } from '#lib/stores/presence';
   import { notifyTrackChange } from '#lib/stores/notifications';
-  import Logo from './Logo.svelte';
-  import { t, tCount, i18n } from '#lib/i18n';
+  import { t, tCount, i18n, type TKey } from '#lib/i18n';
   import { useListenerTeardown } from '#lib/utils/useAuthListeners';
+  import { gateReasonKey } from '#lib/utils/gateReason';
+  import {
+    Badge,
+    Button,
+    Card,
+    EmptyState,
+    Field,
+    Icon,
+    Select,
+    Sheet,
+    StatusPreview
+  } from '#lib/ui';
   // #888: the mount-time config read + status snapshot live in a store, so a
   // remount inside the TTL hydrates from memory instead of paying a keychain
-  // probe and a lock-taking status snapshot again. The connection badges read
+  // probe and a lock-taking status snapshot again. The connection strip reads
   // the shared snapshot directly; the track card keeps its own `$state`
   // because the `spotify-track-changed` listener writes it between snapshots.
   import {
@@ -24,7 +39,6 @@
     refreshDashboardHydration,
     syncStatusSnapshot
   } from '#lib/stores/dashboardHydration';
-
 
   /**
    * The gate chip's copy, derived from the reason the always-mounted
@@ -74,6 +88,7 @@
   let spotifyConnected = $derived($syncStatusSnapshot?.spotify_connected ?? false);
   let teamsConnected = $derived($syncStatusSnapshot?.teams_connected ?? false);
   let currentTrack = $state<TrackInfo | null>(null);
+  let hydrating = $state(true);
   // #547/#670: statusPreview / presenceGated live in the module-level presence
   // store (see #lib/stores/presence.ts), written by the always-mounted layout
   // listeners, so a remount shows what the poll loop last reported instead of
@@ -83,6 +98,8 @@
   let availabilityTimeout: ReturnType<typeof setTimeout> | null = null;
   const AVAILABILITY_CLEARED_DISMISS_MS = 5000;
   let displayError = $state('');
+  let lastNotice = $state<{ tone: 'warning' | 'danger'; message: string } | null>(null);
+  let lastEventAt = $state('');
 
   // Issue #868: the "why" row's expanded state. The body re-asks
   // `explain_rules` with the current track each time the user opens
@@ -173,6 +190,7 @@
   );
   let snoozeActive = $derived(snoozeRemainingMs !== null && snoozeRemainingMs > 0);
   let isResuming = $state(false);
+  let isSettingSnooze = $state(false);
 
   /**
    * `m:ss`, or `h:mm:ss` past an hour. Rounded UP like the tray's countdown, so
@@ -275,6 +293,7 @@
     if (displayErrorTimeout) clearTimeout(displayErrorTimeout);
     displayErrorTimeout = null;
     displayError = message;
+    lastNotice = { tone: 'danger', message };
     displayErrorTimeout = setTimeout(() => {
       displayError = '';
       displayErrorTimeout = null;
@@ -289,6 +308,7 @@
     if (displayError) return;
     if (displayWarningTimeout) clearTimeout(displayWarningTimeout);
     displayWarning = message;
+    lastNotice = { tone: 'warning', message };
     displayWarningTimeout = setTimeout(() => {
       displayWarning = '';
       displayWarningTimeout = null;
@@ -299,28 +319,14 @@
   let goToSetupTimeout: ReturnType<typeof setTimeout> | null = null;
   // #615: one teardown for every `listen()` below. It is created here,
   // before onMount's first `await`, and the "destroy while onMount is
-  // suspended" race (#287) — a registration that settles after unmount —
-  // is handled inside it, so the old `destroyed` flag is gone.
+  // suspended" race (#287) — a registration that settles after unmount — is
+  // handled inside it, so the old `destroyed` flag is gone.
   const teardown = useListenerTeardown();
   // #675: the track-change class — its 5 s throttle, its never-repeat-twice
   // rule and its replace-in-place notification id — now lives in
   // `stores/notifications.ts` with the other three classes.
 
-  onMount(() => {
-    // jsdom ships no `matchMedia`, so the compact label falls back to the full
-    // one there; the browser gate is where the compact form is verified.
-    if (typeof window.matchMedia !== 'function') return;
-    compactQuery = window.matchMedia(COMPACT_HEADER_QUERY);
-    const applyCompact = () => {
-      compactHeader = compactQuery?.matches ?? false;
-    };
-    applyCompact();
-    compactQuery.addEventListener('change', applyCompact);
-    return () => compactQuery?.removeEventListener('change', applyCompact);
-  });
-
   onDestroy(() => {
-    compactQuery?.removeEventListener('change', () => undefined);
     void teardown.dispose();
     // #704: the fatal banner's 5 s dismissal is component-local; consume
     // the shared record on unmount so a panic handled in a previous mount
@@ -357,13 +363,13 @@
   // Issue #762: `ManualStatusUpdated` is ts-rs-generated from
   // `src-tauri/src/events.rs` — a Rust-side field rename fails
   // `npm run check` instead of arriving here as `undefined`.
-  import type { ManualStatus, ManualStatusUpdated } from '#lib/types';
   let manualStatus = $state<ManualStatus | null>(null);
   let recentManualStatuses = $state<{ message: string; used_at: string }[]>([]);
   let composerDraft = $state('');
   let composerExpiryMinutes = $state<number>(60);
   let isSubmittingManualStatus = $state(false);
   let manualStatusError = $state('');
+  let manualSheetOpen = $state(false);
 
   async function refreshManualStatus(): Promise<void> {
     try {
@@ -395,6 +401,7 @@
       manualStatus = result;
       await refreshManualStatus();
       composerDraft = '';
+      manualSheetOpen = false;
     } catch (e) {
       manualStatusError = String(e);
       console.error('[DASHBOARD] submitManualStatus: FAILED:', e);
@@ -411,6 +418,7 @@
       await invoke('clear_manual_status_command');
       manualStatus = null;
       await refreshManualStatus();
+      manualSheetOpen = false;
     } catch (e) {
       manualStatusError = String(e);
       console.error('[DASHBOARD] clearManualStatus: FAILED:', e);
@@ -427,11 +435,18 @@
     if (!manualStatus) return '';
     const parsed = Date.parse(manualStatus.expires_at);
     if (!Number.isFinite(parsed)) return t('dashboard.manualStatusActiveEmpty');
-    return new Date(parsed).toLocaleTimeString(undefined, {
+    return new Date(parsed).toLocaleTimeString(i18n.locale, {
       hour: '2-digit',
       minute: '2-digit'
     });
   });
+
+  let expiryOptions = $derived([
+    { value: '15', label: t('dashboard.manualStatusExpiry15') },
+    { value: '30', label: t('dashboard.manualStatusExpiry30') },
+    { value: '60', label: t('dashboard.manualStatusExpiry60') },
+    { value: '120', label: t('dashboard.manualStatusExpiry120') }
+  ]);
 
   // ── 5.0 wave3 (#871) — volume slider + click-to-seek progress bar ─────────
   //
@@ -483,35 +498,17 @@
 
   let supportsSeeking = $derived(currentTrack?.actions?.seeking ?? false);
 
-  // ── 5.0 wave3 (#877) — bounded decision history, "Activity" card ─────────
+  // ── 5.0 wave3 (#877) — bounded decision history, "Today" feed ─────────────
   //
   // The card fetches the newest 20 entries directly from the Rust
   // history module. Refreshed on focus / on track-change / on
   // presence-updated, so a long-running Dashboard does not need a
   // hard timer.
-  let activityEntries = $state<
-    Array<{
-      at: string;
-      kind: string;
-      note: string;
-      track_fingerprint?: { title: string; artist: string } | null;
-      posted_status?: string | null;
-      gate_reason?: string | null;
-    }>
-  >([]);
+  let activityEntries = $state<PresenceHistoryEntry[]>([]);
 
   async function refreshActivity(): Promise<void> {
     try {
-      const entries = await invoke<
-        Array<{
-          at: string;
-          kind: string;
-          note: string;
-          track_fingerprint?: { title: string; artist: string } | null;
-          posted_status?: string | null;
-          gate_reason?: string | null;
-        }> | null
-      >('get_presence_history');
+      const entries = await invoke<PresenceHistoryEntry[] | null>('get_presence_history');
       activityEntries = entries ?? [];
     } catch (e) {
       console.error('[DASHBOARD] refreshActivity: FAILED:', e);
@@ -521,12 +518,81 @@
   function formatActivityTimestamp(at: string): string {
     const parsed = Date.parse(at);
     if (!Number.isFinite(parsed)) return at;
-    return new Date(parsed).toLocaleTimeString(undefined, {
+    return new Date(parsed).toLocaleTimeString(i18n.locale, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit'
     });
   }
+
+  const KIND_KEYS: Record<string, TKey> = {
+    'presence-updated': 'history.kind.presenceUpdated',
+    'presence-gated': 'history.kind.presenceGated',
+    'snooze-start': 'history.kind.snoozeStart',
+    'snooze-end': 'history.kind.snoozeEnd',
+    'preferred-presence-armed': 'history.kind.preferredPresenceArmed',
+    'preferred-presence-cleared': 'history.kind.preferredPresenceCleared'
+  };
+
+  const KIND_TONES: Record<string, 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent'> = {
+    'presence-updated': 'success',
+    'presence-gated': 'warning',
+    'snooze-start': 'warning',
+    'snooze-end': 'warning',
+    'preferred-presence-armed': 'info',
+    'preferred-presence-cleared': 'info'
+  };
+
+  function kindKey(kind: string): TKey {
+    return KIND_KEYS[kind] ?? 'history.kind.other';
+  }
+
+  function kindTone(kind: string) {
+    return KIND_TONES[kind] ?? 'neutral';
+  }
+
+  let sortedActivity = $derived.by(() => {
+    const indexed = activityEntries.map((entry, index) => ({
+      entry,
+      index,
+      time: Date.parse(entry.at)
+    }));
+    indexed.sort((a, b) => {
+      const aValid = Number.isFinite(a.time);
+      const bValid = Number.isFinite(b.time);
+      if (aValid && bValid) {
+        if (a.time !== b.time) return b.time - a.time;
+      } else if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      return a.index - b.index;
+    });
+    return indexed.map((item) => item.entry);
+  });
+
+  let todayFeed = $derived(sortedActivity.slice(0, 3));
+
+  let lastUpdatedMeta = $derived.by(() => {
+    const candidates = [lastEventAt, sortedActivity[0]?.at ?? '']
+      .map((at) => ({ at, time: Date.parse(at) }))
+      .filter((candidate) => candidate.at !== '' && Number.isFinite(candidate.time));
+    candidates.sort((a, b) => b.time - a.time);
+    const parts: string[] = [];
+    if (candidates.length > 0) {
+      parts.push(
+        t('now.lastUpdated', {
+          time: new Date(candidates[0].time).toLocaleTimeString(i18n.locale, {
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        })
+      );
+    }
+    if (manualStatus) {
+      parts.push(t('dashboard.manualStatusActive', { expiry: manualStatusExpiryLabel }));
+    }
+    return parts.join(' · ');
+  });
 
   // #551: `availabilityListening` is the shared condition and is applied as
   // "listening"; the "cleared" chip is a one-shot transition, so it only shows
@@ -605,6 +671,7 @@
     // measured against the deadline this mount actually saw.
     nowMs = Date.now();
     currentTrack = snapshot?.current_track ?? null;
+    hydrating = false;
 
     // Issue #870: hydrate the manual status snapshot. The SyncStatus
     // payload already carries it; we read the dedicated helper so a
@@ -627,13 +694,24 @@
       void refreshManualStatus();
     }));
 
-    // Issue #877: hydrate the bounded decision history so the Activity
-    // card renders the newest 20 entries on first paint. The card
-    // re-fetches on every presence-updated / presence-gated /
-    // snooze-start / snooze-end event below.
+    // Issue #877: hydrate the bounded decision history so the Today feed
+    // renders the newest three entries on first paint. The feed re-fetches
+    // on every presence-updated / presence-gated / snooze-start / snooze-end
+    // event below.
     await refreshActivity();
-    teardown.add(listen('presence-updated', () => { void refreshActivity(); }));
-    teardown.add(listen('presence-gated', () => { void refreshActivity(); }));
+    teardown.add(
+      listen('presence-updated', () => {
+        lastEventAt = new Date().toISOString();
+        void refreshActivity();
+      })
+    );
+    teardown.add(
+      listen('presence-gated', () => {
+        lastEventAt = new Date().toISOString();
+        void refreshActivity();
+      })
+    );
+    teardown.add(listen('history-appended', () => { void refreshActivity(); }));
 
     devLog('[DASHBOARD] onMount: setting up spotify-track-changed listener');
     teardown.add(listen<TrackInfo>('spotify-track-changed', (event) => {
@@ -760,6 +838,20 @@
     }
   }
 
+  async function startSnooze(minutes: number) {
+    if (isSettingSnooze) return;
+    isSettingSnooze = true;
+    try {
+      const until = new Date(Date.now() + minutes * 60_000).toISOString();
+      await saveConfig({ ...get(configStore), snooze_until: until });
+      nowMs = Date.now();
+    } catch (e) {
+      console.error('[DASHBOARD] startSnooze failed:', e);
+      showFatal(t('now.snoozeFailed'));
+    } finally {
+      isSettingSnooze = false;
+    }
+  }
 
   async function refreshStatus() {
     if (isRefreshing || !$presence.syncing) return;
@@ -784,39 +876,6 @@
     }
 
     devLog('[DASHBOARD] refreshStatus: EXIT');
-  }
-
-  function openSettings() {
-    devLog('[DASHBOARD] openSettings: ENTRY');
-    // C7: while Settings is popped out, focus the detached window
-    // instead of navigating currentView (main window never shows the
-    // pane content while it is detached).
-    if ($detachedPanes.settings) {
-      void focusDetached('settings');
-      return;
-    }
-    currentView.set('settings');
-    devLog('[DASHBOARD] openSettings: EXIT');
-  }
-
-  function openLogs() {
-    devLog('[DASHBOARD] openLogs: ENTRY');
-    if ($detachedPanes.logs) {
-      void focusDetached('logs');
-      return;
-    }
-    currentView.set('logs');
-    devLog('[DASHBOARD] openLogs: EXIT');
-  }
-
-  function openDiagnostics() {
-    devLog('[DASHBOARD] openDiagnostics: ENTRY');
-    currentView.set('diagnostics');
-    devLog('[DASHBOARD] openDiagnostics: EXIT');
-  }
-
-  function openAbout() {
-    currentView.set('about');
   }
 
   let goToSetupHint = $state('');
@@ -891,192 +950,151 @@
     }
   }
 
-  // ── #954 — the compact-width overflow menu ────────────────────────────────
-  //
-  // The five nav buttons are a fixed 256px of `.header-right`. At the 400px
-  // minimum window size that is most of the row, so below the breakpoint they
-  // collapse into one `⋯` menu. `menuAnchor` is what the outside-click test
-  // measures against, so a click anywhere else (including on the toggle
-  // itself) closes the menu.
-  let headerMenuOpen = $state(false);
-  let menuAnchor = $state<HTMLElement | null>(null);
+  // ── V6 Studio Now page derived state ─────────────────────────────────────
+  let setupRequired = $derived(!hydrating && (!spotifyConnected || !teamsConnected));
 
-  /**
-   * The open menu's commands, in visual order. Resolved from the DOM rather
-   * than held in an array so it cannot drift out of sync with the markup.
-   */
-  function menuCommands(): HTMLButtonElement[] {
-    if (!menuAnchor) return [];
-    return [...menuAnchor.querySelectorAll<HTMLButtonElement>('.header-menu [role="menuitem"]')];
-  }
+  let heroState = $derived.by(
+    (): { key: TKey; tone: 'neutral' | 'success' | 'warning' | 'accent' } => {
+      if ($presence.gated) return { key: 'now.stateGated', tone: 'warning' };
+      if (isPaused) return { key: 'now.statePaused', tone: 'warning' };
+      if (snoozeActive) return { key: 'now.stateSnoozed', tone: 'warning' };
+      if (!$presence.syncing) return { key: 'now.stateNotSyncing', tone: 'neutral' };
+      if ($presence.postedStatus) return { key: 'now.statePosted', tone: 'success' };
+      return { key: 'now.stateLive', tone: 'accent' };
+    }
+  );
 
-  /**
-   * #954 / P5: opening the menu from the keyboard has to land ON the menu.
-   * A toggle that only reveals the items leaves a keyboard user tabbing past
-   * all five of them to the Sync button — the menu would exist for pointer
-   * users only.
-   */
-  async function openHeaderMenu(): Promise<void> {
-    headerMenuOpen = true;
-    await tick();
-    menuCommands()[0]?.focus();
-  }
+  let healthSyncTone = $derived<'neutral' | 'success' | 'warning'>(
+    $presence.gated || $presence.paused || snoozeActive
+      ? 'warning'
+      : $presence.syncing
+        ? 'success'
+        : 'neutral'
+  );
 
-  function closeHeaderMenu(refocusToggle: boolean): void {
-    headerMenuOpen = false;
-    if (refocusToggle) menuAnchor?.querySelector<HTMLButtonElement>('.more-btn')?.focus();
-  }
+  let healthSyncLabel = $derived(
+    $presence.gated
+      ? t('now.stateGated')
+      : $presence.paused
+        ? t('now.statePaused')
+        : snoozeActive
+          ? t('now.stateSnoozed')
+          : $presence.syncing
+            ? t('shell.topStatusSyncing')
+            : t('now.stateNotSyncing')
+  );
 
-  /** Roving focus, per the `menu` pattern: arrows move, Tab leaves the menu. */
-  function onMenuKeydown(event: KeyboardEvent): void {
-    const commands = menuCommands();
-    const current = commands.indexOf(document.activeElement as HTMLButtonElement);
-    const focusAt = (index: number) => {
-      event.preventDefault();
-      commands[(index + commands.length) % commands.length]?.focus();
-    };
-    switch (event.key) {
-      case 'ArrowDown':
-        focusAt(current + 1);
-        break;
-      case 'ArrowUp':
-        focusAt(current - 1);
-        break;
-      case 'Home':
-        focusAt(0);
-        break;
-      case 'End':
-        focusAt(commands.length - 1);
-        break;
-      case 'Escape':
-        event.preventDefault();
-        closeHeaderMenu(true);
-        break;
-      case 'Tab':
-        // Tab is not trapped in a menu: it closes it and moves on.
-        closeHeaderMenu(false);
-        break;
-      default:
-        break;
+  let authPersistProviderLabel = $derived.by(() => {
+    const warning = $presence.authPersistWarning;
+    if (!warning) return '';
+    return warning.provider === 'teams'
+      ? t('settings.sectionTeams')
+      : t('settings.sectionSpotify');
+  });
+
+  let healthIssue = $derived.by(() => {
+    if (displayError || displayWarning) return '';
+    if ($presence.syncFatal) return $presence.syncFatal;
+    if ($presence.authPersistWarning) return '';
+    return lastNotice?.message ?? '';
+  });
+
+  let healthIssueTone = $derived(
+    $presence.syncFatal || lastNotice?.tone === 'danger' ? 'danger' : 'warning'
+  );
+
+  // Optional source/device chip: only drawn when the current track carries a
+  // string source/device field (the pinned TrackInfo has neither today, so the
+  // chip stays out of the way rather than inventing a value).
+  let trackSource = $derived.by(() => {
+    if (!currentTrack) return '';
+    const raw = currentTrack as unknown as Record<string, unknown>;
+    const device =
+      typeof raw.device === 'string'
+        ? raw.device
+        : raw.device && typeof raw.device === 'object' && typeof (raw.device as { name?: unknown }).name === 'string'
+          ? ((raw.device as { name: string }).name)
+          : '';
+    const source = typeof raw.source === 'string' ? raw.source : '';
+    return device || source;
+  });
+
+  // Optional profile switcher — uses the existing `presence_profiles` /
+  // `active_profile` config fields and the normal `save_config` command; no new
+  // schema. Hidden until the user actually defines a profile.
+  let profileNames = $derived.by(() => {
+    const raw = ($configStore as unknown as { presence_profiles?: unknown }).presence_profiles;
+    if (!Array.isArray(raw)) return [] as string[];
+    return raw
+      .map((entry) =>
+        entry && typeof entry === 'object' && typeof (entry as { name?: unknown }).name === 'string'
+          ? (entry as { name: string }).name
+          : ''
+      )
+      .filter((name) => name !== '');
+  });
+
+  let activeProfileName = $derived.by(() => {
+    const raw = ($configStore as unknown as { active_profile?: unknown }).active_profile;
+    return typeof raw === 'string' ? raw : '';
+  });
+
+  let profileOptions = $derived([
+    { value: '', label: t('now.profileBase') },
+    ...profileNames.map((name) => ({ value: name, label: name }))
+  ]);
+
+  let isSwitchingProfile = $state(false);
+
+  async function switchProfile(name: string) {
+    if (isSwitchingProfile) return;
+    isSwitchingProfile = true;
+    try {
+      await saveConfig({
+        ...get(configStore),
+        active_profile: name === '' ? null : name
+      });
+    } catch (e) {
+      console.error('[DASHBOARD] switchProfile failed:', e);
+      showFatal(t('now.profileFailed'));
+    } finally {
+      isSwitchingProfile = false;
     }
   }
 
-  // #954 / P7: the compact header cannot fit a full "Synchronisierung" badge in
-  // German (or "Synchronisation" in French) without truncating it into an
-  // unreadable fragment, and a second badge row is what pushes the playback
-  // card down. The shortened label is a real i18n string, not a truncation.
-  const COMPACT_HEADER_QUERY = '(max-width: 640px)';
-  let compactHeader = $state(false);
-  let compactQuery: MediaQueryList | null = null;
+  // V6-11 adds an opt-in `history` config section. When that section is
+  // present and off, offer the prompt; before it merges (no section at all),
+  // stay silent rather than inventing a config field.
+  let historySection = $derived.by(() => {
+    const raw = ($configStore as unknown as Record<string, unknown>).history;
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const enabled = (raw as Record<string, unknown>).enabled;
+    return { enabled: enabled === true };
+  });
+
+  let showHistoryOffPrompt = $derived(historySection !== null && !historySection.enabled);
+
+  function goHistory() {
+    currentView.set('history');
+  }
+
+  function openHistorySettings() {
+    currentView.set('settings');
+  }
+
+  function reconnectFromWarning() {
+    currentView.set('reconnect');
+  }
 </script>
 
-<svelte:window
-  onpointerdown={(event) => {
-    if (headerMenuOpen && !menuAnchor?.contains(event.target as Node)) headerMenuOpen = false;
-  }}
-/>
-
-<div class="dashboard">
-  <header>
-    <div class="header-left">
-      <Logo size={32} title={null} />
-      <div class="title">
-        <!-- #739: the navigation focus target for this view (see the effect in
-             `+page.svelte`). `tabindex="-1"` keeps it out of the tab order
-             while letting it take focus. -->
-        <h1 data-view-heading tabindex="-1">PresenceJam</h1>
-        <div class="badges">
-          <span class="badge" class:success={spotifyConnected} class:error={!spotifyConnected}>
-            <span class="dot"></span><span class="badge-label">{spotifyConnected ? 'Spotify' : t('dashboard.spotifyOff')}</span>
-          </span>
-          <span class="badge" class:success={teamsConnected} class:error={!teamsConnected}>
-            <span class="dot"></span><span class="badge-label">{teamsConnected ? 'Teams' : t('dashboard.teamsOff')}</span>
-          </span>
-          {#if $presence.syncing}
-            <span class="badge accent" title={t('dashboard.syncing')} aria-label={t('dashboard.syncing')}>
-              <span class="dot pulse"></span>
-              <span class="badge-label" aria-hidden="true">{compactHeader ? t('dashboard.syncingShort') : t('dashboard.syncing')}</span>
-            </span>
-          {/if}
-        </div>
-      </div>
-    </div>
-    <div class="header-right">
-      <!-- #954: below the compact breakpoint the five nav buttons move into the
-           overflow menu, because together they are 256px of fixed width — more
-           than a 400px window can give the title column once the header padding
-           and the Sync button are paid for. Above it they stay inline, so the
-           extra button costs nothing on a normal window. -->
-      <div class="header-extra">
-        <button class="icon-btn" onclick={toggleTheme} title={t('common.themeToggle')} aria-label={t('common.themeToggle')}>
-          <!-- #680: derived from the painted theme — under `system` the preference
-            alone cannot tell the user what the button shows or does. -->
-          {$appliedTheme === 'dark' ? '☀' : '☾'}
-        </button>
-        <button class="icon-btn" class:detached={$detachedPanes.logs}
-          onclick={openLogs}
-          title={$detachedPanes.logs ? t('dashboard.logsDetachedTitle') : t('dashboard.logsTitle')}
-          aria-label={$detachedPanes.logs ? t('dashboard.logsDetachedAria') : t('dashboard.openLogsAria')}>📋</button>
-        <button class="icon-btn" onclick={openDiagnostics} title={t('dashboard.diagnostics')} aria-label={t('dashboard.openDiagnosticsAria')}>🩺</button>
-        <button class="icon-btn" class:detached={$detachedPanes.settings}
-          onclick={openSettings}
-          title={$detachedPanes.settings ? t('dashboard.settingsDetachedTitle') : t('dashboard.settings')}
-          aria-label={$detachedPanes.settings ? t('dashboard.settingsDetachedAria') : t('dashboard.openSettingsAria')}>⚙</button>
-        <button class="icon-btn" onclick={openAbout} title={t('dashboard.about')} aria-label={t('dashboard.aboutAria')}>ⓘ</button>
-      </div>
-      <div class="menu-anchor" bind:this={menuAnchor}>
-        {#if headerMenuOpen}
-          <!-- #954: the overflow menu. `role="menu"` / `role="menuitem"` because
-               this is a list of commands, not navigation — each entry does the
-               same thing its inline button does. -->
-          <div
-            class="header-menu"
-            role="menu"
-            tabindex="-1"
-            aria-label={t('common.moreActions')}
-            onkeydown={onMenuKeydown}
-          >
-            <button type="button" class="btn-secondary menu-item" role="menuitem" onclick={toggleTheme}>
-              {$appliedTheme === 'dark' ? '☀' : '☾'}
-              <span>{t('common.themeToggle')}</span>
-            </button>
-            <button type="button" class="btn-secondary menu-item" role="menuitem" onclick={openLogs}>
-              <span aria-hidden="true">📋</span>
-              <span>{$detachedPanes.logs ? t('dashboard.logsDetachedAria') : t('dashboard.logsTitle')}</span>
-            </button>
-            <button type="button" class="btn-secondary menu-item" role="menuitem" onclick={openDiagnostics}>
-              <span aria-hidden="true">🩺</span>
-              <span>{t('dashboard.diagnostics')}</span>
-            </button>
-            <button type="button" class="btn-secondary menu-item" role="menuitem" onclick={openSettings}>
-              <span aria-hidden="true">⚙</span>
-              <span>{$detachedPanes.settings ? t('dashboard.settingsDetachedAria') : t('dashboard.settings')}</span>
-            </button>
-            <button type="button" class="btn-secondary menu-item" role="menuitem" onclick={openAbout}>
-              <span aria-hidden="true">ⓘ</span>
-              <span>{t('dashboard.about')}</span>
-            </button>
-          </div>
-        {/if}
-        <button
-          type="button"
-          class="icon-btn more-btn"
-          class:is-on={headerMenuOpen}
-          aria-haspopup="menu"
-          aria-expanded={headerMenuOpen}
-          onclick={() => {
-            if (headerMenuOpen) closeHeaderMenu(false);
-            else void openHeaderMenu();
-          }}
-          aria-label={t('common.moreActions')}
-          title={t('common.moreActions')}
-        >⋯</button>
-      </div>
-      <button class="icon-btn primary" class:is-on={$presence.syncing} onclick={toggleSync}
-        disabled={isToggling} aria-label={$presence.syncing ? t('dashboard.pauseSync') : t('dashboard.resumeSync')}
-        title={$presence.syncing ? t('dashboard.pauseSync') : t('dashboard.resumeSync')}>
-        {$presence.syncing ? '⏸' : '▶'}
-      </button>
+<main class="dashboard" id="main-content" tabindex="-1">
+  <header class="now__header">
+    <div class="now__heading">
+      <!-- #739: the navigation focus target for this view (see the effect in
+           `+page.svelte`). `tabindex="-1"` keeps it out of the tab order
+           while letting it take focus. -->
+      <h1 data-view-heading tabindex="-1">{t('shell.now')}</h1>
+      <p class="now__subtitle">{t('now.subtitle')}</p>
     </div>
   </header>
 
@@ -1088,31 +1106,61 @@
     <div class="error-banner" role="alert">{displayError}</div>
   {/if}
 
-  <!-- #742: the skip link's target. It used to sit on `.app-container` in
-       +page.svelte, which wraps this view *and* the header above it, so
-       "Skip to main content" landed on the very chrome the link promises to
-       bypass. `<main>` is the first region below the header (including the
-       warning/error banners), so one Tab from here reaches the body's first
-       control. `tabindex="-1"` keeps the target focusable without putting it
-       in the tab order. Only one view is mounted at a time, so the id stays
-       unique per document. -->
-  <main id="main-content" tabindex="-1">
+  <section class="now__hero" aria-label={t('dashboard.yourTeamsStatus')}>
+    <StatusPreview
+      status={statusPreview}
+      state={t(heroState.key)}
+      tone={heroState.tone}
+      meta={lastUpdatedMeta || undefined}
+      label={t('dashboard.yourTeamsStatus')}
+    />
+    <div class="now__hero-actions">
+      <Button
+        class="btn-refresh"
+        variant="outline"
+        size="sm"
+        icon="refresh"
+        loading={isRefreshing}
+        disabled={!$presence.syncing || isRefreshing}
+        onclick={refreshStatus}
+        aria-label={t('dashboard.refreshAria')}
+      >
+        {isRefreshing ? t('dashboard.refreshing') : t('dashboard.refreshStatus')}
+      </Button>
+      <Button
+        variant={$presence.syncing ? 'outline' : 'primary'}
+        size="sm"
+        icon={$presence.syncing ? 'pause' : 'play'}
+        loading={isToggling}
+        disabled={isToggling}
+        onclick={toggleSync}
+        data-action="sync-toggle"
+        aria-label={$presence.syncing ? t('dashboard.pauseSync') : t('dashboard.resumeSync')}
+      >
+        {$presence.syncing ? t('dashboard.pauseSync') : t('dashboard.resumeSync')}
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        icon="snooze"
+        disabled={isSettingSnooze}
+        onclick={() => void startSnooze(30)}
+      >
+        {t('now.snoozeAction')}
+      </Button>
+    </div>
+
     {#if $presence.gated}
       <div class="presence-chip" role="status">{gatedLabel}</div>
-      <!-- Issue #868: expandable "why" row. The presence-gated reason
-           the backend already publishes (see `presence-gated` event in
-           poll_once) is the headline; the user clicks to expand the
-           detail panel that maps the reason onto a per-rule verdict
-           via the dry-run tester. The tester always reflects the
-           CURRENT rule set, so a rule that fired five minutes ago and
-           has since been edited still explains "this was the rule that
-           was active when the gate fired". -->
-      <details class="gate-why" bind:open={gateWhyOpen}>
-        <summary>
-          {gateWhyOpen ? t('dashboard.gateWhyHide') : t('dashboard.gateWhyShow')}
-        </summary>
-        {#if gateWhyOpen}
-          <div class="gate-why-body">
+    {/if}
+
+    <details class="gate-why" bind:open={gateWhyOpen}>
+      <summary>
+        {gateWhyOpen ? t('dashboard.gateWhyHide') : t('dashboard.gateWhyShow')}
+      </summary>
+      {#if gateWhyOpen}
+        <div class="gate-why-body">
+          {#if $presence.gated}
             {#if gateWhyResult}
               <p class="gate-why-headline">
                 {#if gateWhyResult.matched_index !== null && gateWhyResult.matched_index !== undefined}
@@ -1132,10 +1180,13 @@
             {:else}
               <p class="hint">{t('dashboard.gateWhyEmpty')}</p>
             {/if}
-          </div>
-        {/if}
-      </details>
-    {/if}
+          {:else}
+            <p class="hint">{t('dashboard.gateWhyEmpty')}</p>
+          {/if}
+        </div>
+      {/if}
+    </details>
+
     {#if snoozeActive}
       <!-- S9 (issue #677) + #736: the tray snooze, mirrored from the persisted
            config. The chip is no longer the live region — the inner
@@ -1154,9 +1205,16 @@
           })}
         </span>
         <span class="snooze-countdown">{snoozeLabel}</span>
-        <button class="snooze-resume btn-quiet btn-sm" onclick={resumeSnooze} disabled={isResuming}>
+        <Button
+          class="snooze-resume"
+          variant="outline"
+          size="sm"
+          onclick={resumeSnooze}
+          disabled={isResuming}
+          loading={isResuming}
+        >
           {isResuming ? t('dashboard.snoozeResuming') : t('dashboard.snoozeResume')}
-        </button>
+        </Button>
       </div>
     {/if}
     {#if showResumeAnnouncement}
@@ -1164,13 +1222,7 @@
            contract — see tests/snooze.test.ts), so the exit announcement
            lives in this small standalone live region. Mounted for a few
            seconds, then dropped, so the polite queue gets exactly one
-           "Sync resumed" announcement.
-
-           #1120: it used to borrow the chip's `.snooze-status` class, which has
-           no rule of its own — outside `.snooze-chip` it rendered as unstyled
-           bare text while the entry sibling sat inside the styled chip. It
-           carries `.resume-announcement` now, which is the chip shell applied
-           to this node, so the two read the same wherever they appear. -->
+           "Sync resumed" announcement. -->
       <span class="resume-announcement snooze-status" role="status">{t('dashboard.snoozeStatusEnd')}</span>
     {/if}
     {#if availabilityAnnouncement}
@@ -1180,103 +1232,309 @@
           : t('dashboard.availabilityCleared')}
       </div>
     {/if}
-    {#if !spotifyConnected || !teamsConnected}
-      <div class="setup-card card">
-        <div class="setup-icon"><Logo size={56} title={null} /></div>
-        <h2>{t('dashboard.setupRequired')}</h2>
-        <p>{t('dashboard.setupHint')}</p>
-        <div class="setup-actions">
-          <button class="btn-full" onclick={goToSetup} disabled={goToSetupDisabled}>{t('dashboard.continueSetup')}</button>
-          {#if goToSetupHint}
-            <p class="hint" role="status">{goToSetupHint}</p>
-          {/if}
-        </div>
-      </div>
-    {:else if currentTrack}
-      <div class="track-card card">
-        {#if currentTrack.album_art_url}
-          <img src={currentTrack.album_art_url} alt="" class="album-art" />
-        {:else}
-          <div class="album-art placeholder" aria-hidden="true">🎵</div>
-        {/if}
-        <div class="track-info">
-          <div class="track-title">{currentTrack.title}</div>
-          <div class="track-artist">{currentTrack.artist}</div>
-          <div class="track-album">{currentTrack.album}</div>
+  </section>
 
-          {#if !isPaused}
-            <div class="playing-indicator">
-              <span class="pulse-dot" aria-hidden="true"></span>
-              <span>{t('dashboard.playing')}</span>
-            </div>
-          {:else}
-            <div class="paused-indicator"><span aria-hidden="true">⏸</span> {t('dashboard.paused')}</div>
-          {/if}
-
-          <!-- Issue #871: the click-to-seek progress bar. Disabled when
-               the active device refuses the seek capability; the click
-               handler is no-op in that case. -->
-          <button
-            type="button"
-            class="progress-bar"
-            class:progress-bar-disabled={!supportsSeeking}
-            disabled={!supportsSeeking}
-            onclick={onProgressBarClick}
-            aria-label={supportsSeeking ? t('dashboard.seekAria') : t('dashboard.seekUnavailableAria')}
-          >
-            <div class="progress-fill" style="width: {progressPercent}%"></div>
-          </button>
-          <div class="progress-time">
-            {#if currentTrack.progress_ms != null}
-              {formatDuration(currentTrack.progress_ms)} / {formatDuration(currentTrack.duration_ms)}
-            {:else}
-              <span class="live-label" aria-label={t('dashboard.liveStreamAria')}>{t('dashboard.live')}</span>
+  <div class="now__layout">
+    <div class="now__main">
+      {#if hydrating}
+        <Card padding="md">
+          <p class="now__loading" role="status">{t('common.loading')}</p>
+        </Card>
+      {:else if setupRequired}
+        <Card padding="md">
+          <div class="setup-card">
+            <EmptyState
+              icon="link"
+              title={t('dashboard.setupRequired')}
+              description={t('dashboard.setupHint')}
+            >
+              <Button variant="primary" onclick={goToSetup} disabled={goToSetupDisabled}>
+                {t('dashboard.continueSetup')}
+              </Button>
+            </EmptyState>
+            {#if goToSetupHint}
+              <p class="hint" role="status">{goToSetupHint}</p>
             {/if}
           </div>
-          <!-- Issue #871: the volume slider. Gated on
-               supports_volume + actions.setting_volume so a stale-capabilities
-               drag does not POST to Graph. The slider is the documented
-               Spotify range (0..=100); the click handler commits the value
-               after a drag finishes (issue #407-style debouncing — one POST
-               per drag, not per pixel). -->
-          <label class="volume-slider-label">
-            <span class="volume-slider-title">{t('dashboard.volumeLabel')}</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value={sliderVolume ?? currentTrack?.volume_percent ?? 0}
-              disabled={!volumeSliderEnabled}
-              oninput={(e) => { sliderVolume = Number((e.currentTarget as HTMLInputElement).value); }}
-              onchange={(e) => { void commitVolume(Number((e.currentTarget as HTMLInputElement).value)); }}
-              aria-label={t('dashboard.volumeAria')}
-            />
-            <span class="volume-slider-value">{sliderVolume ?? currentTrack?.volume_percent ?? 0}%</span>
-          </label>
-          <button
-            class="btn-refresh btn-secondary btn-sm"
-            onclick={refreshStatus}
-            disabled={!$presence.syncing || isRefreshing}
-            aria-label={t('dashboard.refreshAria')}
-            aria-busy={isRefreshing}
-          >⟳ {isRefreshing ? t('dashboard.refreshing') : t('dashboard.refreshStatus')}</button>
-        </div>
-      </div>
+        </Card>
+      {:else}
+        <section class="now__section" aria-labelledby="now-playing-heading">
+          <h2 id="now-playing-heading" class="now__section-title">{t('now.nowPlaying')}</h2>
+          {#if currentTrack}
+            <Card padding="md">
+              <div class="track-card">
+                {#if currentTrack.album_art_url}
+                  <img src={currentTrack.album_art_url} alt="" class="album-art" />
+                {:else}
+                  <div class="album-art placeholder" aria-hidden="true">
+                    <Icon name="music" size={24} />
+                  </div>
+                {/if}
+                <div class="track-info">
+                  <div class="track-head">
+                    <div class="track-meta">
+                      <div class="track-title">{currentTrack.title}</div>
+                      <div class="track-artist">{currentTrack.artist}</div>
+                      <div class="track-album">{currentTrack.album}</div>
+                    </div>
+                    <div class="track-state">
+                      {#if !isPaused}
+                        <span class="playing-indicator">
+                          <Badge tone="success" dot pulse>{t('dashboard.playing')}</Badge>
+                        </span>
+                      {:else}
+                        <span class="paused-indicator">
+                          <Badge tone="warning" dot>{t('dashboard.paused')}</Badge>
+                        </span>
+                      {/if}
+                      {#if trackSource}
+                        <Badge tone="neutral">{t('now.source')} — {trackSource}</Badge>
+                      {/if}
+                    </div>
+                  </div>
 
-      <!-- Issue #870: the manual-status composer. The card renders the
-           user's draft + an expiry select + Set / Clear buttons. The
-           "Recent statuses" quick-pick list reads the same ring the
-           tray's "Recent statuses" submenu reads, so a pick on either
-           surface lands here without a remount. -->
-      <div class="manual-status card">
-        <h3>{t('dashboard.manualStatusTitle')}</h3>
-        {#if manualStatus}
-          <p class="manual-status-active" role="status">
-            {t('dashboard.manualStatusActive', { expiry: manualStatusExpiryLabel })}
-          </p>
-        {/if}
+                  <!-- Issue #871: the click-to-seek progress bar. Disabled when
+                       the active device refuses the seek capability; the click
+                       handler is no-op in that case. -->
+                  <button
+                    type="button"
+                    class="progress-bar"
+                    class:progress-bar-disabled={!supportsSeeking}
+                    disabled={!supportsSeeking}
+                    onclick={onProgressBarClick}
+                    aria-label={supportsSeeking ? t('dashboard.seekAria') : t('dashboard.seekUnavailableAria')}
+                  >
+                    <div class="progress-fill" style="width: {progressPercent}%"></div>
+                  </button>
+                  <div class="progress-time">
+                    {#if currentTrack.progress_ms != null}
+                      {formatDuration(currentTrack.progress_ms)} / {formatDuration(currentTrack.duration_ms)}
+                    {:else}
+                      <span class="live-label" aria-label={t('dashboard.liveStreamAria')}>{t('dashboard.live')}</span>
+                    {/if}
+                  </div>
+                  <!-- Issue #871: the volume slider. Gated on
+                       supports_volume + actions.setting_volume so a stale-capabilities
+                       drag does not POST to Graph. The slider is the documented
+                       Spotify range (0..=100); the click handler commits the value
+                       after a drag finishes (issue #407-style debouncing — one POST
+                       per drag, not per pixel). -->
+                  <label class="volume-slider-label">
+                    <span class="volume-slider-title">{t('dashboard.volumeLabel')}</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={sliderVolume ?? currentTrack?.volume_percent ?? 0}
+                      disabled={!volumeSliderEnabled}
+                      oninput={(e) => { sliderVolume = Number((e.currentTarget as HTMLInputElement).value); }}
+                      onchange={(e) => { void commitVolume(Number((e.currentTarget as HTMLInputElement).value)); }}
+                      aria-label={t('dashboard.volumeAria')}
+                    />
+                    <span class="volume-slider-value">{sliderVolume ?? currentTrack?.volume_percent ?? 0}%</span>
+                  </label>
+                </div>
+              </div>
+            </Card>
+          {:else}
+            <Card padding="md">
+              <div class="not-playing">
+                <div class="not-playing-icon" aria-hidden="true">
+                  <Icon name="music" size={24} />
+                </div>
+                <h3>{t('dashboard.nothingPlaying')}</h3>
+                <p>{t('dashboard.nothingPlayingHint')}</p>
+              </div>
+            </Card>
+          {/if}
+        </section>
+
+        <section class="now__section" aria-labelledby="quick-actions-heading">
+          <h2 id="quick-actions-heading" class="now__section-title">{t('now.quickActions')}</h2>
+          <Card padding="md">
+            <div class="quick-actions">
+              <div class="quick-group">
+                <span class="quick-label">{t('dashboard.manualStatusTitle')}</span>
+                <div class="manual-status-summary">
+                  {#if manualStatus}
+                    <p class="manual-status-active" role="status">
+                      {t('dashboard.manualStatusActive', { expiry: manualStatusExpiryLabel })}
+                    </p>
+                  {/if}
+                  <Button variant="outline" size="sm" icon="edit" onclick={() => (manualSheetOpen = true)}>
+                    {t('now.manualStatusOpen')}
+                  </Button>
+                </div>
+              </div>
+
+              <div class="quick-group">
+                <span class="quick-label">{t('now.snooze')}</span>
+                <div class="snooze-presets">
+                  <Button variant="outline" size="sm" disabled={isSettingSnooze} onclick={() => void startSnooze(15)}>
+                    {t('now.snooze15')}
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={isSettingSnooze} onclick={() => void startSnooze(30)}>
+                    {t('now.snooze30')}
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={isSettingSnooze} onclick={() => void startSnooze(60)}>
+                    {t('now.snooze60')}
+                  </Button>
+                </div>
+              </div>
+
+              {#if profileNames.length > 0}
+                <div class="quick-group quick-group--profile">
+                  <Select
+                    label={t('now.profileLabel')}
+                    options={profileOptions}
+                    value={activeProfileName}
+                    disabled={isSwitchingProfile}
+                    onchange={(value) => void switchProfile(value)}
+                  />
+                </div>
+              {/if}
+            </div>
+          </Card>
+        </section>
+      {/if}
+    </div>
+
+    <aside class="now__aside">
+      <section class="now__section" aria-labelledby="today-heading">
+        <div class="now__section-head">
+          <h2 id="today-heading" class="now__section-title">{t('now.today')}</h2>
+          <Button variant="ghost" size="sm" onclick={goHistory}>{t('now.viewHistory')}</Button>
+        </div>
+        <Card padding="md">
+          {#if sortedActivity.length === 0}
+            <EmptyState
+              small
+              icon="history"
+              title={t('dashboard.activityTitle')}
+              description={t('dashboard.activityEmpty')}
+            />
+          {:else}
+            <ul class="activity-list today-feed">
+              {#each todayFeed as entry (entry.at + entry.kind)}
+                <li class="activity-row today-feed__row">
+                  <div class="today-feed__head">
+                    <Badge tone={kindTone(entry.kind)}>
+                      <span data-kind={entry.kind}>{t(kindKey(entry.kind))}</span>
+                    </Badge>
+                    <time class="activity-time" datetime={entry.at}>{formatActivityTimestamp(entry.at)}</time>
+                  </div>
+                  {#if entry.posted_status}
+                    <p class="today-feed__detail">{entry.posted_status}</p>
+                  {/if}
+                  {#if entry.kind === 'presence-gated' && entry.gate_reason?.trim()}
+                    <p class="today-feed__detail">{t(gateReasonKey(entry.gate_reason))}</p>
+                  {/if}
+                  {#if entry.track_fingerprint}
+                    <p class="activity-track">
+                      {entry.track_fingerprint.title} — {entry.track_fingerprint.artist}
+                    </p>
+                  {/if}
+                  {#if entry.note?.trim() && !(entry.kind in KIND_KEYS)}
+                    <p class="today-feed__detail">{entry.note}</p>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </Card>
+      </section>
+
+      {#if showHistoryOffPrompt}
+        <section class="now__section" aria-labelledby="history-off-heading">
+          <Card padding="md">
+            <div class="history-off">
+              <h2 id="history-off-heading" class="now__section-title">{t('now.historyOffTitle')}</h2>
+              <p>{t('now.historyOffBody')}</p>
+              <Button variant="outline" size="sm" onclick={openHistorySettings}>
+                {t('now.historyOffAction')}
+              </Button>
+            </div>
+          </Card>
+        </section>
+      {/if}
+
+      <section class="now__section" aria-labelledby="health-heading">
+        <h2 id="health-heading" class="now__section-title">{t('now.health')}</h2>
+        <Card padding="md">
+          <div class="health" data-health>
+            <div class="health__row" data-health-provider="spotify">
+              <span class="health__label">
+                <Icon name="spotify" size={14} />
+                {spotifyConnected ? 'Spotify' : t('dashboard.spotifyOff')}
+              </span>
+              <Badge tone={spotifyConnected ? 'success' : 'danger'} dot>
+                {spotifyConnected ? t('common.connected') : t('common.notConnected')}
+              </Badge>
+            </div>
+            <div class="health__row" data-health-provider="teams">
+              <span class="health__label">
+                <Icon name="teams" size={14} />
+                {teamsConnected ? 'Teams' : t('dashboard.teamsOff')}
+              </span>
+              <Badge tone={teamsConnected ? 'success' : 'danger'} dot>
+                {teamsConnected ? t('common.connected') : t('common.notConnected')}
+              </Badge>
+            </div>
+            <div class="health__row" data-health-sync>
+              <span class="health__label">
+                <Icon name="now" size={14} />
+                {t('now.syncLabel')}
+              </span>
+              <Badge tone={healthSyncTone} dot pulse={$presence.syncing && healthSyncTone === 'success'}>
+                {healthSyncLabel}
+              </Badge>
+            </div>
+            {#if setupRequired}
+              <div class="health__action">
+                <span>{t('now.actionNeeded')}</span>
+                <Button variant="outline" size="sm" onclick={goToSetup} disabled={goToSetupDisabled}>
+                  {t('dashboard.continueSetup')}
+                </Button>
+              </div>
+            {/if}
+            {#if $presence.authPersistWarning}
+              <div class="health__warning" role="alert">
+                <p>{t('settings.authPersistWarning', { provider: authPersistProviderLabel })}</p>
+                <div class="health__warning-actions">
+                  <Button variant="outline" size="sm" onclick={reconnectFromWarning}>
+                    {t('common.reconnect')}
+                  </Button>
+                  <Button variant="ghost" size="sm" onclick={clearAuthPersistWarning}>
+                    {t('common.dismiss')}
+                  </Button>
+                </div>
+              </div>
+            {/if}
+            {#if healthIssue}
+              <p class="health__issue" data-tone={healthIssueTone} role="status">{healthIssue}</p>
+            {/if}
+          </div>
+        </Card>
+      </section>
+    </aside>
+  </div>
+
+  <Sheet
+    bind:open={manualSheetOpen}
+    title={t('dashboard.manualStatusTitle')}
+    closeLabel={t('common.dismiss')}
+    side="right"
+  >
+    <div class="manual-status manual-status-sheet">
+      {#if manualStatus}
+        <p class="manual-status-active" role="status">
+          {t('dashboard.manualStatusActive', { expiry: manualStatusExpiryLabel })}
+        </p>
+      {/if}
+      <Field label={t('now.manualStatusMessageLabel')} id="manual-status-input">
         <input
+          id="manual-status-input"
           type="text"
           class="manual-status-input"
           placeholder={t('dashboard.manualStatusPlaceholder')}
@@ -1284,264 +1542,139 @@
           bind:value={composerDraft}
           disabled={isSubmittingManualStatus}
         />
-        <div class="manual-status-row">
-          <label class="manual-status-expiry">
-            <span>{t('dashboard.manualStatusExpiryLabel')}</span>
-            <select
-              bind:value={composerExpiryMinutes}
-              disabled={isSubmittingManualStatus}
-            >
-              <option value={15}>{t('dashboard.manualStatusExpiry15')}</option>
-              <option value={30}>{t('dashboard.manualStatusExpiry30')}</option>
-              <option value={60}>{t('dashboard.manualStatusExpiry60')}</option>
-              <option value={120}>{t('dashboard.manualStatusExpiry120')}</option>
-            </select>
-          </label>
-          <button
-            class="btn-primary"
-            onclick={submitManualStatus}
-            disabled={isSubmittingManualStatus || composerDraft.trim().length === 0}
-          >{t('dashboard.manualStatusSet')}</button>
-          {#if manualStatus}
-            <button
-              class="btn-secondary"
-              onclick={clearManualStatus}
-              disabled={isSubmittingManualStatus}
-            >{t('dashboard.manualStatusClear')}</button>
-          {/if}
-        </div>
-        {#if manualStatusError}
-          <p class="manual-status-error" role="alert">{manualStatusError}</p>
-        {/if}
-        {#if recentManualStatuses.length > 0}
-          <div class="manual-status-recent">
-            <h4>{t('dashboard.manualStatusRecentTitle')}</h4>
-            <ul>
-              {#each recentManualStatuses.slice(0, 5) as entry (entry.message + entry.used_at)}
-                <li>
-                  <button
-                    type="button"
-                    class="recent-pick"
-                    onclick={() => pickRecentStatus(entry.message)}
-                  >{entry.message}</button>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </div>
-
-      <div class="status-preview card">
-        <h3>{t('dashboard.yourTeamsStatus')}</h3>
-        <p class="status-text" aria-live="polite">{statusPreview}</p>
-      </div>
-
-      <!-- Issue #877: the Activity card. Renders the newest 20
-           entries the bounded decision history has recorded, newest
-           first. Each entry shows the timestamp, the kind tag, the
-           note, and (when present) the track fingerprint so the user
-           can correlate a "gated" entry with the song that fired it. -->
-      <div class="activity card">
-        <h3>{t('dashboard.activityTitle')}</h3>
-        {#if activityEntries.length === 0}
-          <p class="activity-empty">{t('dashboard.activityEmpty')}</p>
-        {:else}
-          <ul class="activity-list">
-            {#each activityEntries as entry (entry.at + entry.kind)}
-              <li class="activity-row">
-                <span class="activity-time">{formatActivityTimestamp(entry.at)}</span>
-                <span class="activity-kind" data-kind={entry.kind}>{entry.kind}</span>
-                <span class="activity-note">{entry.note}</span>
-                {#if entry.track_fingerprint}
-                  <span class="activity-track">
-                    {entry.track_fingerprint.title} — {entry.track_fingerprint.artist}
-                  </span>
-                {/if}
+      </Field>
+      <Select
+        label={t('dashboard.manualStatusExpiryLabel')}
+        options={expiryOptions}
+        value={String(composerExpiryMinutes)}
+        disabled={isSubmittingManualStatus}
+        onchange={(value) => { composerExpiryMinutes = Number(value); }}
+      />
+      {#if manualStatusError}
+        <p class="manual-status-error" role="alert">{manualStatusError}</p>
+      {/if}
+      {#if recentManualStatuses.length > 0}
+        <div class="manual-status-recent">
+          <h3>{t('dashboard.manualStatusRecentTitle')}</h3>
+          <ul>
+            {#each recentManualStatuses.slice(0, 5) as entry (entry.message + entry.used_at)}
+              <li>
+                <button
+                  type="button"
+                  class="recent-pick"
+                  onclick={() => pickRecentStatus(entry.message)}
+                >{entry.message}</button>
               </li>
             {/each}
           </ul>
-        {/if}
-      </div>
-    {:else}
-      <div class="not-playing card">
-        <div class="not-playing-icon" aria-hidden="true">
-          <Logo size={64} title={null} />
         </div>
-        <h3>{t('dashboard.nothingPlaying')}</h3>
-        <p>{t('dashboard.nothingPlayingHint')}</p>
-      </div>
-    {/if}
-  </main>
-</div>
+      {:else}
+        <p class="hint">{t('dashboard.manualStatusRecentEmpty')}</p>
+      {/if}
+    </div>
+    {#snippet footer()}
+      {#if manualStatus}
+        <Button
+          variant="destructive"
+          size="sm"
+          onclick={clearManualStatus}
+          disabled={isSubmittingManualStatus}
+        >
+          {t('dashboard.manualStatusClear')}
+        </Button>
+      {/if}
+      <Button
+        variant="primary"
+        size="sm"
+        onclick={submitManualStatus}
+        disabled={isSubmittingManualStatus || composerDraft.trim().length === 0}
+        loading={isSubmittingManualStatus}
+      >
+        {t('dashboard.manualStatusSet')}
+      </Button>
+    {/snippet}
+  </Sheet>
+</main>
 
 <style>
   .dashboard {
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-base);
-  }
-
-  header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--sp-4);
-    padding: var(--sp-4) var(--sp-5);
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-base);
-  }
-  .header-left {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    /* #954: the title column is the flexible one. Without this the flex item
-       keeps its content width, the ellipsis on `h1` below never engages, and
-       the title paints straight across the icon row. */
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-  .title {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-1);
-    min-width: 0;
-  }
-  /* #954: the same treatment PageHeader's title already had — a fixed-width
-     action group leaves the title a few dozen pixels at the 400px minimum, and
-     without the ellipsis the title overflows into it instead of shrinking. */
-  h1 {
-    font-size: var(--fs-lg);
-    font-weight: 600;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-2);
-    min-width: 0;
-  }
-  .header-right {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    flex-shrink: 0;
-  }
-  /* #954: the inline nav group. It is the wide layout's default; the compact
-     breakpoint below hides it in favour of the overflow menu. */
-  .header-extra {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-  }
-  /* #954: the badge label is its own box so the compact breakpoint can
-     ellipsise it. On an `inline-flex` badge the text is an anonymous flex item,
-     and `text-overflow` has nothing to attach to. */
-  .badge-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* #954: anchored so the menu can drop below the toggle without affecting the
-     header's own layout. */
-  .menu-anchor {
-    position: relative;
-    display: flex;
-  }
-  .more-btn {
-    display: none;
-  }
-  .header-menu {
-    position: absolute;
-    top: calc(100% + var(--sp-2));
-    right: 0;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-1);
-    min-width: 200px;
-    padding: var(--sp-2);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  }
-  /* Layout only — the look is the shared `btn-secondary` variant. */
-  .menu-item {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    width: 100%;
-    justify-content: flex-start;
-    text-align: left;
-  }
-
-  /* #960: the size comes from the shared `app.css` `.icon-btn` rule, which
-     paints `var(--ctl-h)`. This pane keeps only its detached-dot and
-     primary variants. */
-  /* C7: dot badge marks a nav button whose pane is popped out. */
-  .icon-btn.detached {
-    position: relative;
-  }
-  .icon-btn.detached::after {
-    content: '';
-    position: absolute;
-    top: -2px;
-    right: -2px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent, #4a9eff);
-  }
-  .icon-btn.primary {
-    color: var(--accent-text);
-    border-color: var(--border);
-  }
-  .icon-btn.primary.is-on {
-    background: var(--accent-soft);
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-
-  .warning-banner {
-    background: var(--warning-soft);
-    color: var(--warning);
-    padding: var(--sp-3) var(--sp-5);
-    text-align: center;
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    border-bottom: 1px solid var(--warning);
-  }
-
-  .error-banner {
-    background: var(--danger-soft);
-    color: var(--danger);
-    padding: var(--sp-3) var(--sp-5);
-    text-align: center;
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    border-bottom: 1px solid var(--danger);
-  }
-
-  main {
     flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     padding: var(--sp-5);
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);
+    background: var(--bg-base);
+    color: var(--fg);
   }
-
-
-  /* Presence indicators (issue #3.0-P1/P2): the gate chip while the status
-     write is suppressed, and the availability-sync bubble state. */
+  .now__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .now__heading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+  .now__heading h1 {
+    margin: 0;
+    font-size: var(--fs-2xl);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .now__subtitle {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-normal);
+  }
+  .warning-banner {
+    background: var(--warning-soft);
+    color: var(--warning);
+    padding: var(--sp-3) var(--sp-4);
+    text-align: center;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    border: 1px solid var(--warning);
+    border-radius: var(--r-md);
+  }
+  .error-banner {
+    background: var(--danger-soft);
+    color: var(--danger);
+    padding: var(--sp-3) var(--sp-4);
+    text-align: center;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    border: 1px solid var(--danger);
+    border-radius: var(--r-md);
+  }
+  .now__hero {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .now__hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+  }
   .presence-chip,
   .availability-chip {
     align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
     background: var(--bg-elevated);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
@@ -1549,58 +1682,14 @@
     font-size: var(--fs-sm);
     color: var(--fg);
   }
-
-  /* S9 (issue #677): the tray-snooze chip. Same shell as the presence chips,
-     with the "still holding your updates back" accent and a Resume button
-     beside the countdown so the way out is one click. */
-  .snooze-chip {
-    align-self: flex-start;
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    background: var(--bg-elevated);
-    border: 1px solid var(--accent, var(--border));
-    border-radius: var(--r-md);
-    padding: var(--sp-2) var(--sp-3);
-    font-size: var(--fs-sm);
-    color: var(--fg);
+  .presence-chip {
+    border-color: var(--warning);
+    color: var(--warning);
+    background: var(--warning-soft);
   }
-  /* #1120: the "Sync resumed" live region lives outside `.snooze-chip` (the
-     chip unmounts when the snooze ends), so it cannot inherit the shell above.
-     `.resume-announcement` applies that same shell to the bare span, which is
-     what kept it rendering as unstyled text in the dashboard flow. The accent
-     border reads as "the snooze that just ended" next to the plain one it
-     replaces. */
-  .resume-announcement {
-    align-self: flex-start;
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    background: var(--bg-elevated);
-    border: 1px solid var(--accent, var(--border));
-    border-radius: var(--r-md);
-    padding: var(--sp-2) var(--sp-3);
-    font-size: var(--fs-sm);
-    color: var(--fg);
-  }
-  /* Issue #736: the countdown sibling uses tabular numerals so the per-second
-     tick does not reflow the chip horizontally. */
-  .snooze-countdown {
-    font-variant-numeric: tabular-nums;
-  }
-  /* #903: the chip's own layout hook; the button's box is `.btn-quiet .btn-sm`
-     from `app.css`. */
-  .snooze-resume:disabled {
-    cursor: default;
-    opacity: 0.6;
-  }
-
-  /* Issue #868: the "why is the status paused?" row. The native
-     `<details>` element gives keyboard / screen-reader affordance for
-     free, so the panel expands on focus and Enter / Space alike. */
   .gate-why {
     align-self: flex-start;
-    background: var(--bg-elevated);
+    background: var(--bg-surface);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     padding: var(--sp-2) var(--sp-3);
@@ -1619,45 +1708,87 @@
     gap: var(--sp-2);
   }
   .gate-why-headline {
+    margin: 0;
     font-weight: 600;
   }
   .gate-why-reason {
+    margin: 0;
     color: var(--fg-muted);
-    font-size: var(--fs-xs, 0.75rem);
+    font-size: var(--fs-xs);
   }
-
+  .snooze-chip,
+  .resume-announcement {
+    align-self: flex-start;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-3);
+    background: var(--bg-elevated);
+    border: 1px solid var(--accent);
+    border-radius: var(--r-md);
+    padding: var(--sp-2) var(--sp-3);
+    font-size: var(--fs-sm);
+    color: var(--fg);
+  }
+  .snooze-countdown {
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-muted);
+  }
+  .now__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-4);
+    align-items: start;
+    min-width: 0;
+  }
+  .now__main,
+  .now__aside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+  }
+  .now__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .now__section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .now__section-title {
+    margin: 0;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .now__loading {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+  }
   .setup-card {
-    text-align: center;
-    padding: var(--sp-9) var(--sp-5);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--sp-3);
+    gap: var(--sp-2);
+    text-align: center;
   }
-  .setup-icon {
-    width: 72px;
-    height: 72px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-elevated);
-    border-radius: var(--r-lg);
-    margin-bottom: var(--sp-2);
+  .setup-card .hint {
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-sm);
   }
-  .setup-card h2 { font-size: var(--fs-2xl); }
-  .setup-card p {
-    color: var(--fg-muted);
-    max-width: 36ch;
-  }
-  .setup-actions {
-    width: 100%;
-    max-width: 280px;
-    margin-top: var(--sp-3);
-  }
-
   .track-card {
     display: grid;
-    grid-template-columns: var(--art-lg) 1fr;
+    grid-template-columns: var(--art-lg) minmax(0, 1fr);
     gap: var(--sp-4);
     align-items: flex-start;
   }
@@ -1672,9 +1803,23 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 32px;
+    color: var(--fg-subtle);
+    border: 1px solid var(--border);
   }
   .track-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .track-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .track-meta {
     min-width: 0;
   }
   .track-title {
@@ -1701,51 +1846,32 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .playing-indicator {
+  .track-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--sp-1);
+    flex-shrink: 0;
+  }
+  .playing-indicator,
+  .paused-indicator {
     display: inline-flex;
     align-items: center;
-    gap: var(--sp-2);
-    color: var(--success);
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin: var(--sp-3) 0 var(--sp-2);
-  }
-  .paused-indicator {
-    color: var(--fg-subtle);
-    font-size: var(--fs-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin: var(--sp-3) 0 var(--sp-2);
-  }
-  .pulse-dot {
-    width: 8px; height: 8px;
-    background: var(--success);
-    border-radius: 50%;
-    box-shadow: 0 0 0 0 var(--success);
-    animation: pulse 1.5s var(--ease-out) infinite;
-  }
-  @keyframes pulse {
-    0%   { box-shadow: 0 0 0 0 var(--success-soft); }
-    70%  { box-shadow: 0 0 0 8px transparent; }
-    100% { box-shadow: 0 0 0 0 transparent; }
-  }
-
-  /* WCAG 2.3.3: honour prefers-reduced-motion — the "Playing" indicator's
-   * pulse is decorative (the label carries the state), so freeze it. */
-  @media (prefers-reduced-motion: reduce) {
-    .pulse-dot {
-      animation: none;
-    }
   }
   .progress-bar {
+    display: block;
+    width: 100%;
     height: 4px;
-    background: var(--bg-elevated);
+    padding: 0;
+    border: 0;
     border-radius: var(--r-pill);
+    background: var(--bg-elevated);
     overflow: hidden;
-    margin: var(--sp-3) 0 var(--sp-1);
+    cursor: pointer;
+  }
+  .progress-bar:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
   .progress-fill {
     height: 100%;
@@ -1759,74 +1885,106 @@
     font-variant-numeric: tabular-nums;
   }
   .live-label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp-2);
-    color: var(--success);
+    color: var(--accent-text);
     font-size: var(--fs-xs);
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
-  /* #903: layout only. The look is the shared `btn-secondary` variant plus the
-     `.btn-sm` size modifier (both from `app.css`), so this control matches
-     every other compact secondary action on height and radius. */
-  .btn-refresh {
-    margin-top: var(--sp-3);
-    display: inline-flex;
+  .volume-slider-label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--sp-2);
+    width: 100%;
+    max-width: 360px;
   }
-  /* The hover is `.btn-secondary`'s token-driven one. It used to be a
-     `filter: brightness(1.08)` here, which brightened the label and the icon
-     along with the box and bypassed the theme tokens entirely — a palette
-     revision could not reach it. */
-  /* The reduced-motion override must stay: `.btn-refresh` declares no
-     `transition` of its own, so it takes the one on the global `button` rule
-     (`app.css`), and this is the only thing suppressing the press animation
-     for users who asked for less motion. */
-  @media (prefers-reduced-motion: reduce) {
-    .btn-refresh {
-      transition: none;
-    }
-  }
-
-  .status-preview {
-    padding: var(--sp-4) var(--sp-5);
-  }
-  .status-preview h3 {
+  .volume-slider-title {
+    color: var(--fg-muted);
     font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--fg-subtle);
-    margin-bottom: var(--sp-2);
     font-weight: 600;
+    white-space: nowrap;
   }
-  .status-text {
-    font-size: var(--fs-md);
-    color: var(--fg);
-    word-break: break-word;
+  .volume-slider-label input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
-
-  /* Issue #877: the Activity card. The kind tag is a coloured chip
-     so the timeline reads at a glance: green for "posted", amber for
-     "gated", red for "preferred-presence" actions. The exact colours
-     fall back to the dashboard palette's fg-subtle so a missing
-     data-kind attribute does not render an unstyled chip. */
-  .activity {
-    padding: var(--sp-4) var(--sp-5);
-  }
-  .activity h3 {
+  .volume-slider-value {
+    color: var(--fg-subtle);
     font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--fg-subtle);
-    margin-bottom: var(--sp-2);
-    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    min-width: 3ch;
+    text-align: right;
   }
-  .activity-empty {
+  .not-playing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: var(--sp-5) var(--sp-3);
+    text-align: center;
+  }
+  .not-playing-icon {
+    width: var(--art-lg);
+    height: var(--art-lg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-elevated);
+    border-radius: var(--r-lg);
     color: var(--fg-subtle);
+  }
+  .not-playing h3 {
+    margin: 0;
+    font-size: var(--fs-lg);
+  }
+  .not-playing p {
+    margin: 0;
+    max-width: 42ch;
+    color: var(--fg-muted);
     font-size: var(--fs-sm);
+  }
+  .quick-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+  }
+  .quick-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .quick-label {
+    color: var(--fg-muted);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .manual-status-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .manual-status-active {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+  }
+  .snooze-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+  .quick-group--profile {
+    max-width: 320px;
   }
   .activity-list {
     list-style: none;
@@ -1834,111 +1992,198 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--sp-1);
-  }
-  .activity-row {
-    display: grid;
-    grid-template-columns: auto auto 1fr;
-    align-items: center;
     gap: var(--sp-2);
-    font-size: var(--fs-sm);
-    padding: var(--sp-1) 0;
-    border-bottom: 1px solid var(--border-subtle, var(--border));
   }
-  .activity-row:last-child {
-    border-bottom: none;
-  }
-  .activity-time {
-    font-family: var(--font-mono, monospace);
-    font-size: var(--fs-xs);
-    color: var(--fg-subtle);
-  }
-  .activity-kind {
-    font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: var(--bg-subtle, var(--bg-base));
-    color: var(--fg-subtle);
-  }
-  .activity-kind[data-kind="presence-updated"] {
-    background: rgba(72, 187, 120, 0.18);
-    color: rgb(72, 187, 120);
-  }
-  .activity-kind[data-kind="presence-gated"],
-  .activity-kind[data-kind="snooze-start"],
-  .activity-kind[data-kind="snooze-end"] {
-    background: rgba(237, 187, 50, 0.18);
-    color: rgb(237, 187, 50);
-  }
-  .activity-kind[data-kind="preferred-presence-armed"],
-  .activity-kind[data-kind="preferred-presence-cleared"] {
-    background: rgba(220, 90, 90, 0.18);
-    color: rgb(220, 90, 90);
-  }
-  .activity-note {
-    color: var(--fg);
-    word-break: break-word;
-  }
-  .activity-track {
-    grid-column: 1 / -1;
-    font-size: var(--fs-xs);
-    color: var(--fg-subtle);
-    padding-left: var(--sp-2);
-  }
-
-  .not-playing {
-    text-align: center;
-    padding: var(--sp-9) var(--sp-5);
+  .today-feed__row {
     display: flex;
     flex-direction: column;
+    gap: var(--sp-1);
+    padding: var(--sp-2) 0;
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .today-feed__row:last-child {
+    border-bottom: none;
+  }
+  .today-feed__head {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .activity-time {
+    color: var(--fg-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .today-feed__detail {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+  }
+  .activity-track {
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+  }
+  .history-off {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--sp-2);
   }
-  .not-playing-icon {
-    width: var(--art-lg); height: var(--art-lg);
-    background: var(--bg-elevated);
-    border-radius: var(--r-lg);
+  .history-off p {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-normal);
+  }
+  .health {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    min-width: 0;
+  }
+  .health__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .health__label {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    margin-bottom: var(--sp-2);
+    gap: var(--sp-2);
+    min-width: 0;
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    font-weight: 500;
   }
-  .not-playing h3 { font-size: var(--fs-xl); }
-
-  /* #954: the 400px minimum window. Below this the five inline nav buttons
-     (256px of fixed width) leave the title a few dozen pixels, so they move
-     into the overflow menu. The header padding and the icon buttons shrink
-     too, and the badges are pinned to a single row whose labels ellipsise —
-     a second badge row is what pushes the playback card down. The cut-over is
-     the ~640px the issue names: the shipped 600px default sits just inside it,
-     which is the whole point — that width is "only just wide enough" with the
-     full icon row, and the German and French badge labels are longer still.
-
-     This block lives at the END of the stylesheet on purpose: `.icon-btn`'s
-     base size below has the same specificity, so a compact rule placed above it
-     is dead code and the buttons stay 36px. */
-  @media (max-width: 640px) {
-    header {
-      padding: var(--sp-3) var(--sp-4);
-      gap: var(--sp-2);
+  .health__action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    padding-top: var(--sp-2);
+    border-top: 1px solid var(--border);
+    color: var(--warning);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+  .health__warning {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--warning-soft);
+    border: 1px solid var(--warning);
+    border-radius: var(--r-md);
+    color: var(--warning);
+    font-size: var(--fs-sm);
+  }
+  .health__warning p {
+    margin: 0;
+    color: inherit;
+  }
+  .health__warning-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+  .health__issue {
+    margin: 0;
+    padding-top: var(--sp-2);
+    border-top: 1px solid var(--border);
+    color: var(--fg-muted);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+  }
+  .health__issue[data-tone='danger'] {
+    color: var(--danger);
+  }
+  .health__issue[data-tone='warning'] {
+    color: var(--warning);
+  }
+  .manual-status-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+  .manual-status-sheet h3 {
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-sm);
+    color: var(--fg-muted);
+  }
+  .manual-status-input {
+    width: 100%;
+  }
+  .manual-status-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: var(--fs-sm);
+  }
+  .manual-status-recent ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+  .recent-pick {
+    width: 100%;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--bg-elevated);
+    color: var(--fg);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+  }
+  .recent-pick:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+  }
+  .manual-status-sheet .hint {
+    margin: 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-xs);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-fill {
+      transition: none;
     }
-    .icon-btn {
-      width: 32px;
-      height: 32px;
+  }
+  @media (min-width: 880px) {
+    .now__layout {
+      grid-template-columns: minmax(0, 1fr) 250px;
     }
-    .header-extra { display: none; }
-    .more-btn { display: inline-flex; }
-    .badges {
-      flex-wrap: nowrap;
-      gap: var(--sp-1);
+  }
+  @media (max-width: 560px) {
+    .dashboard {
+      padding: var(--sp-3);
     }
-    .badge {
-      min-width: 0;
-      font-size: var(--fs-xs);
-      padding: 2px var(--sp-1);
-      gap: var(--sp-1);
+    .track-card {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .track-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .track-meta {
+      width: 100%;
+    }
+    .track-state {
+      align-items: flex-start;
     }
   }
 </style>

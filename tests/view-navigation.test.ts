@@ -178,8 +178,8 @@ describe('A view switch moves focus and announces (#739)', () => {
     await mountPage();
     const region = document.querySelector('.view-announcement');
     expect(region?.getAttribute('aria-live')).toBe('polite');
-    // The Dashboard is the app itself, so it announces by its product name.
-    expect(region?.textContent?.trim()).toBe('PresenceJam');
+    // V6-04: the Now page announces its own localized name.
+    expect(region?.textContent?.trim()).toBe(t('shell.now'));
 
     fireNavigate('settings');
 

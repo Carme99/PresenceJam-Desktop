@@ -63,7 +63,7 @@ async function openDashboard(page: Page): Promise<void> {
   });
 
   await page.goto('/');
-  await expect(page.locator('.dashboard header')).toBeVisible();
+  await expect(page.locator('.dashboard')).toBeVisible();
   await expect(page.locator('.track-card')).toBeVisible();
 }
 
@@ -91,14 +91,20 @@ async function activeElement(page: Page): Promise<FocusReport> {
 test('activating the skip link moves focus to its target and keeps it keyboard-reachable', async ({ page }) => {
   await openDashboard(page);
 
-  // #739 puts focus on the view's heading at load, so the skip link — the
-  // first focusable in the document — is one Shift+Tab back from there.
+  // #739 puts focus on the view's heading at load; the skip link is still the
+  // first focusable in DOM order, ahead of the shell rail and top strip.
   await expect.poll(async () => (await activeElement(page)).tagName).toBe('H1');
-  await page.keyboard.press('Shift+Tab');
-  const onSkipLink = await page.evaluate(() =>
-    Boolean(document.activeElement?.classList.contains('skip-link'))
-  );
-  expect(onSkipLink, 'the skip link is not the first focusable in the document').toBe(true);
+  const skipLinkIsFirst = await page.evaluate(() => {
+    const first = document.querySelector(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    return Boolean(first?.classList.contains('skip-link'));
+  });
+  expect(skipLinkIsFirst, 'the skip link is not the first focusable in the document').toBe(true);
+  await page.locator('a.skip-link').focus();
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.classList.contains('skip-link')))
+  ).toBe(true);
 
   // Activating it is a fragment navigation, which is what moves focus.
   await page.keyboard.press('Enter');

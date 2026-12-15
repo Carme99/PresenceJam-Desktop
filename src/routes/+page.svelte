@@ -260,9 +260,8 @@
   // readers read it, so without this the change would be visible-only.
   const VIEW_ANNOUNCEMENT_KEY: Record<View, TKey | null> = {
     onboarding: 'onboarding.title',
-    // The Dashboard is the app itself — the product name needs no translation,
-    // and i18n's only literal exception is exactly this.
-    dashboard: null,
+    // V6-04: the Now page names itself, like History and Settings.
+    dashboard: 'shell.now',
     history: 'history.title',
     settings: 'settings.title',
     logs: 'logs.title',
@@ -305,7 +304,7 @@
     {#if $currentView === 'onboarding'}
       <Onboarding />
     {:else if $currentView === 'dashboard'}
-      <Dashboard />
+      <AppShell view={$currentView} onnavigate={navigateTo}><Dashboard /></AppShell>
     {:else if $currentView === 'history'}
       <AppShell view={$currentView} onnavigate={navigateTo}><History onnavigate={navigateTo} /></AppShell>
     {:else if $currentView === 'settings'}

@@ -104,7 +104,7 @@ async function openApp(page: Page): Promise<void> {
   );
 
   await page.goto('/');
-  await expect(page.locator('.dashboard header')).toBeVisible();
+  await expect(page.locator('.dashboard')).toBeVisible();
 }
 
 async function openHistory(page: Page): Promise<void> {
@@ -217,7 +217,7 @@ for (const width of WIDTHS) {
   });
 }
 
-test('shell wraps Logs, Diagnostics and About while Dashboard, Onboarding and Reconnect stay full-screen', async ({ browser }) => {
+test('shell wraps Now, History, Settings, Logs, Diagnostics and About while Onboarding and Reconnect stay full-screen', async ({ browser }) => {
   const context = await browser.newContext({
     baseURL: 'http://127.0.0.1:4173',
     viewport: { width: 760, height: 860 }
@@ -225,8 +225,9 @@ test('shell wraps Logs, Diagnostics and About while Dashboard, Onboarding and Re
   const page = await context.newPage();
   try {
     await openApp(page);
-    await expect(page.locator('.dashboard header')).toBeVisible();
-    await expect(page.locator('.shell')).toHaveCount(0);
+    await expect(page.locator('.shell .dashboard')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(1);
+    await expectSingleMainTarget(page, '.dashboard');
 
     await emitNavigate(page, 'reconnect');
     await expect(page.locator('.reconnect')).toBeVisible();
@@ -238,7 +239,7 @@ test('shell wraps Logs, Diagnostics and About while Dashboard, Onboarding and Re
 
     // The configured install can leave the wizard for Now, then enter the shell.
     await emitNavigate(page, 'dashboard');
-    await expect(page.locator('.dashboard')).toBeVisible();
+    await expect(page.locator('.shell .dashboard')).toBeVisible();
 
     await emitNavigate(page, 'history');
     await expect(page.locator('.shell .history')).toBeVisible();
@@ -266,8 +267,9 @@ test('shell wraps Logs, Diagnostics and About while Dashboard, Onboarding and Re
     await expectSingleMainTarget(page, '.about .about-card');
 
     await page.locator('button[aria-label="Now"]').click();
-    await expect(page.locator('.dashboard')).toBeVisible();
-    await expect(page.locator('.shell')).toHaveCount(0);
+    await expect(page.locator('.shell .dashboard')).toBeVisible();
+    await expect(page.locator('.shell')).toHaveCount(1);
+    await expectSingleMainTarget(page, '.dashboard');
   } finally {
     await context.close();
   }
