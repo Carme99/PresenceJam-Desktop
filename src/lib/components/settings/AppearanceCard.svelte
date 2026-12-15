@@ -6,6 +6,9 @@
   import { updateConfig } from '#lib/stores/config';
   import { shortcutReasonLabel, normalizeShortcutReason } from '#lib/utils/shortcuts';
   import SettingsCard from './SettingsCard.svelte';
+  import SettingRow from '#lib/ui/SettingRow.svelte';
+  import Switch from '#lib/ui/Switch.svelte';
+  import Select from '#lib/ui/Select.svelte';
 
   interface Props {
     /** Bindable slice: the locale lives on the draft (kept in step on change). */
@@ -59,9 +62,49 @@
     buttons[next]?.focus();
   }
 
-  async function toggleAutostart(e: Event) {
-    const target = e.currentTarget as HTMLInputElement;
-    const enabled = target.checked;
+  const LANGUAGE_OPTIONS = [
+    { value: 'en', label: 'English' },
+    { value: 'de', label: 'Deutsch' },
+    { value: 'fr', label: 'Français' },
+    { value: 'es', label: 'Español' },
+    { value: 'it', label: 'Italiano' },
+    { value: 'pl', label: 'Polski' },
+    { value: 'pt', label: 'Português (BR)' },
+    { value: 'nl', label: 'Nederlands' }
+  ];
+
+  function changeLanguage(next: Locale): void {
+    // 4.7.0 (issue #674): `config.locale` is the single source of
+    // truth. The store applies the locale to this webview, persists
+    // it and relabels the tray + native application menu; the draft is
+    // kept in step so a language change alone never marks the form
+    // dirty.
+    locale = next;
+    void i18n.set(next);
+  }
+
+  function changeFollowSystem(on: boolean): void {
+    // #984: follow-system is a resolution policy, not a language — it
+    // lives in the i18n store's own mirror, never in `config.locale`.
+    // Checking re-resolves from the OS language and persists the
+    // resolution; unchecking pins the current resolution as the
+    // explicit choice, so the draft's tag is exactly what the user
+    // keeps. Either way the language select stays in step.
+    if (on) {
+      void i18n.followSystemLanguage().then(() => {
+        locale = i18n.locale;
+        followSystemChecked = i18n.followSystem;
+      });
+    } else {
+      const pinned = i18n.locale;
+      locale = pinned;
+      void i18n.set(pinned).then(() => {
+        followSystemChecked = i18n.followSystem;
+      });
+    }
+  }
+
+  async function toggleAutostart(enabled: boolean) {
     const previous = !enabled;
     autostart = enabled;
     try {
@@ -69,16 +112,17 @@
       // Issue #811: the command now owns the `config.autostart` flag
       // too, so converge the store immediately. `updateConfig` merges just
       // this field backend-side and adopts the persisted document. The
-      // input carries `data-no-draft` (like the notification toggles): the
+      // control carries `data-no-draft` (like the notification toggles): the
       // toggle applies itself, so it must not mark the form dirty.
       const converged = await updateConfig({ autostart: enabled });
       autostart = converged.autostart;
     } catch (err) {
       console.warn('[SETTINGS] set_autostart_enabled failed:', err);
       autostart = previous;
-      target.checked = previous;
       saveMessage = t('settings.shortcutRejected', {
-        reason: shortcutReasonLabel(normalizeShortcutReason(err) ?? { kind: 'Unknown', message: String(err).slice(0, 120) })
+        reason: shortcutReasonLabel(
+          normalizeShortcutReason(err) ?? { kind: 'Unknown', message: String(err).slice(0, 120) }
+        )
       });
       // #750 slice 2: the parent owns the 3000ms auto-clear (main's
       // `saveTimeout`), so a stuck failure line cannot outlive its window.
@@ -88,7 +132,7 @@
 </script>
 
 <SettingsCard title={t('settings.sectionAppearance')} resetLabel={t('common.resetToDefault')} {onreset}>
-  <div class="form-group">
+  <div class="appearance-group">
     <span class="form-label">{t('settings.themeLabel')}</span>
     <div class="theme-grid" role="radiogroup" aria-label={t('settings.themeLabel')}>
       <button type="button" class="theme-card" role="radio" bind:this={themeDarkButton}
@@ -121,120 +165,93 @@
     </div>
     <p class="hint">{t('settings.themeHint')}</p>
   </div>
-  <!-- #680: spacing/type density. Token-scale override only (app.css
-    `[data-density="compact"]`), independent of the theme picker. -->
-  <div class="toggle-row">
-    <label for="compact-density">{t('settings.densityCompactLabel')}</label>
-    <input
-      id="compact-density"
-      data-no-draft
-      type="checkbox"
-      checked={$density === 'compact'}
-      onchange={(e) =>
-        density.set((e.currentTarget as HTMLInputElement).checked ? 'compact' : 'comfortable')}
-    />
-  </div>
-  <p class="hint">{t('settings.densityHint')}</p>
-  <div class="form-group">
-    <label for="language">{t('settings.languageLabel')}</label>
-    <!-- Language names are endonyms: shown in their own language by convention. -->
-    <select
-      id="language"
-      data-no-draft
-      value={i18n.locale}
-      disabled={followSystemChecked}
-      onchange={(e) => {
-        const next = (e.currentTarget as HTMLSelectElement).value as Locale;
-        // 4.7.0 (issue #674): `config.locale` is the single source of
-        // truth. The store applies the locale to this webview, persists
-        // it and relabels the tray + native application menu; the draft is
-        // kept in step so a language change alone never marks the form
-        // dirty.
-        locale = next;
-        void i18n.set(next);
-      }}
+
+  <div class="rows" data-no-draft>
+    <!-- #680: spacing/type density. Token-scale override only (app.css
+      `[data-density="compact"]`), independent of the theme picker. -->
+    <SettingRow
+      label={t('settings.densityCompactLabel')}
+      description={t('settings.densityHint')}
     >
-      <option value="en">English</option>
-      <option value="de">Deutsch</option>
-      <option value="fr">Français</option>
-      <option value="es">Español</option>
-      <option value="it">Italiano</option>
-      <option value="pl">Polski</option>
-      <option value="pt">Português (BR)</option>
-      <option value="nl">Nederlands</option>
-    </select>
-    <p class="hint">{t('settings.languageHint')}</p>
-  </div>
-  <div class="toggle-row">
-    <label for="follow-system-language">{t('settings.languageFollowSystemLabel')}</label>
-    <input
-      id="follow-system-language"
-      data-no-draft
-      type="checkbox"
-      checked={followSystemChecked}
-      onchange={(e) => {
-        // #984: follow-system is a resolution policy, not a language — it
-        // lives in the i18n store's own mirror, never in `config.locale`.
-        // Checking re-resolves from the OS language and persists the
-        // resolution; unchecking pins the current resolution as the
-        // explicit choice, so the draft's tag is exactly what the user
-        // keeps. Either way the language select stays in step.
-        const on = (e.currentTarget as HTMLInputElement).checked;
-        if (on) {
-          void i18n.followSystemLanguage().then(() => {
-            locale = i18n.locale;
-            followSystemChecked = i18n.followSystem;
-          });
-        } else {
-          const pinned = i18n.locale;
-          locale = pinned;
-          void i18n.set(pinned).then(() => {
-            followSystemChecked = i18n.followSystem;
-          });
-        }
-      }}
-    />
-  </div>
-  <p class="hint">{t('settings.languageFollowSystemHint')}</p>
-  <div class="toggle-row">
-    <label for="autostart">{t('common.launchAtLogin')}</label>
-    <input
-      id="autostart"
-      type="checkbox"
-      data-no-draft
-      checked={autostart}
-      onchange={toggleAutostart}
-    />
+      <Switch
+        id="compact-density"
+        checked={$density === 'compact'}
+        ariaLabel={t('settings.densityCompactLabel')}
+        onchange={(checked) => density.set(checked ? 'compact' : 'comfortable')}
+      />
+    </SettingRow>
+    <div class="stack-row">
+      <SettingRow label={t('settings.languageLabel')} for="language">
+        <!-- Language names are endonyms: shown in their own language by convention. -->
+        <Select
+          id="language"
+          ariaLabel={t('settings.languageLabel')}
+          options={LANGUAGE_OPTIONS}
+          value={i18n.locale}
+          disabled={followSystemChecked}
+          onchange={(value) => changeLanguage(value as Locale)}
+        />
+      </SettingRow>
+      <p class="hint">{t('settings.languageHint')}</p>
+    </div>
+    <SettingRow
+      label={t('settings.languageFollowSystemLabel')}
+      description={t('settings.languageFollowSystemHint')}
+    >
+      <Switch
+        id="follow-system-language"
+        checked={followSystemChecked}
+        ariaLabel={t('settings.languageFollowSystemLabel')}
+        onchange={changeFollowSystem}
+      />
+    </SettingRow>
+    <SettingRow label={t('common.launchAtLogin')}>
+      <Switch
+        id="autostart"
+        checked={autostart}
+        ariaLabel={t('common.launchAtLogin')}
+        onchange={toggleAutostart}
+      />
+    </SettingRow>
   </div>
 </SettingsCard>
 
 <style>
-  .form-group {
+  .appearance-group {
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
+    min-width: 0;
   }
-  .form-group label,
-  .form-group .form-label {
+  .form-label {
     font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--fg);
   }
-  .toggle-row {
+  .rows {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-3);
-    padding: var(--sp-2) 0;
+    flex-direction: column;
+    min-width: 0;
   }
-  .toggle-row label {
-    font-size: var(--fs-base);
-    color: var(--fg);
+  .stack-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    padding-bottom: var(--sp-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .stack-row :global(.ui-setting-row) {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .stack-row .hint {
+    padding-left: 0;
   }
   .theme-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--sp-3);
+    max-width: 520px;
   }
   .theme-card {
     display: flex;
@@ -258,11 +275,7 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
-  /* #904: the swatches paint through app.css tokens, not hex literals. The
-     light swatch is on screen while the dark theme is live, so these cannot
-     be the theme-scoped surface tokens — `--preview-*` is the preview-only
-     pair app.css declares for exactly this, and `--swatch-h` is what compact
-     density scales. Changing the palette moves the swatch from here alone. */
+  /* #904: the swatches paint through app.css tokens, not hex literals. */
   .swatch {
     display: block;
     height: var(--swatch-h);
@@ -277,5 +290,10 @@
     font-weight: 600;
     color: var(--fg);
     text-align: left;
+  }
+  @media (max-width: 420px) {
+    .theme-grid {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

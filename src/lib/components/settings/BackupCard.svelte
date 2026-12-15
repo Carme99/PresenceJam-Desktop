@@ -3,6 +3,7 @@
   import { t } from '#lib/i18n';
   import type { AppConfig } from '#lib/types';
   import SettingsCard from './SettingsCard.svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   interface Props {
     /** The import path adopts the on-disk document; the parent re-snapshots. */
@@ -78,13 +79,13 @@
      does. -->
 <SettingsCard title={t('settings.sectionBackup')}>
   <p class="hint">{t('settings.backupHint')}</p>
-  <div class="row-2">
-    <button class="btn-secondary btn-full" onclick={exportConfig} disabled={backupBusy}>
+  <div class="action-row">
+    <Button variant="outline" onclick={exportConfig} disabled={backupBusy}>
       {t('settings.backupExport')}
-    </button>
-    <button class="btn-secondary btn-full" onclick={importConfig} disabled={backupBusy}>
+    </Button>
+    <Button variant="outline" onclick={importConfig} disabled={backupBusy}>
       {t('settings.backupImport')}
-    </button>
+    </Button>
   </div>
   {#if backupMessage}
     <p class="hint" role="status">{backupMessage}</p>
@@ -92,17 +93,9 @@
 </SettingsCard>
 
 <style>
-  .row-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--sp-3);
-  }
-  @media (max-width: 480px) {
-    .row-2 {
-      grid-template-columns: 1fr;
-    }
-  }
-  .btn-full.btn-secondary {
-    background: var(--bg-elevated);
+  .action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
   }
 </style>

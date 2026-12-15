@@ -83,13 +83,16 @@ const CONFIG = {
 interface OpenOptions {
   connected?: boolean;
   locale?: string;
+  /** Extra fixed IPC responses, keyed by command name (V6-06 rule flows). */
+  responses?: Record<string, unknown>;
 }
 
 async function openSettings(page: Page, options: OpenOptions = {}): Promise<void> {
   const connected = options.connected ?? true;
   const locale = options.locale ?? 'en';
+  const extraResponses = options.responses ?? {};
   await page.addInitScript(
-    ({ config, isConnected, selectedLocale }) => {
+    ({ config, isConnected, selectedLocale, responses }) => {
       localStorage.setItem('presencejam:locale', selectedLocale);
       const configCopy = structuredClone(config);
       if (!isConnected) {
@@ -150,6 +153,9 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
           }
           if (command === 'get_presence_history') return [];
           if (command === 'load_manual_status_command') return null;
+          if (Object.prototype.hasOwnProperty.call(responses, command)) {
+            return responses[command];
+          }
           return null;
         }
       };
@@ -162,7 +168,7 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
         value: internals
       });
     },
-    { config: CONFIG, isConnected: connected, selectedLocale: locale }
+    { config: CONFIG, isConnected: connected, selectedLocale: locale, responses: extraResponses }
   );
 
   await page.goto('/');
@@ -216,7 +222,7 @@ for (const size of SIZES) {
     const page = await context.newPage();
     try {
       await openSettings(page);
-      for (const section of ['connections', 'presence', 'advanced']) {
+      for (const section of ['connections', 'presence', 'rules', 'appearance', 'advanced']) {
         await page.locator(`#settings-tab-${section}`).click();
         await expect(page.locator(`#settings-panel-${section}`)).toBeVisible();
         const geometry = await measureGeometry(page);
@@ -428,3 +434,166 @@ for (const locale of ['de', 'fr'] as const) {
     }
   });
 }
+
+
+test('Rules cards use an editor Sheet with focus trap, undo and save', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openSettings(page);
+    await page.locator('#settings-tab-rules').click();
+    await expect(page.locator('#settings-panel-rules')).toBeVisible();
+
+    // Add a quiet-hours window through the Sheet.
+    await page.getByRole('button', { name: 'Add quiet hours' }).click();
+    const sheet = page.locator('.ui-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.ui-sheet__title')).toHaveText('Add quiet hours');
+    await sheet.locator('#quiet-start').fill('21:30');
+    await sheet.locator('#quiet-end').fill('06:30');
+    await sheet.locator('#quiet-replacement').fill('Night off');
+    await sheet.getByLabel('Mon', { exact: true }).click();
+    await sheet.getByRole('button', { name: 'Save rule' }).click();
+    await expect(sheet).toBeHidden();
+
+    const card = page.locator('[data-rule-list="quiet_hours"][data-rule-index="0"]');
+    await expect(card.locator('.ui-rulecard__title')).toHaveText('21:30–06:30');
+    await expect(card.locator('.ui-rulecard__description')).toContainText('Night off');
+    await expect(page.locator('.dirty-banner')).toBeVisible();
+
+    // Edit opens the same sheet prefilled; Escape closes and restores focus.
+    const edit = card.getByRole('button', { name: 'Edit' });
+    await edit.click();
+    await expect(page.locator('.ui-sheet__title')).toHaveText('Edit quiet hours');
+    await expect(page.locator('#quiet-replacement')).toHaveValue('Night off');
+    await page.locator('#quiet-replacement').fill('Edited off');
+    // Focus trap: Tab from the last control stays inside the dialog.
+    await page.getByRole('button', { name: 'Save rule' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.ui-sheet')).toBeVisible();
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.ui-sheet')))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ui-sheet')).toBeHidden();
+    await expect(edit).toBeFocused();
+    // Escape discarded the unapplied draft edit.
+    await expect(card.locator('.ui-rulecard__description')).toContainText('Night off');
+
+    // Edit again, save, then remove and undo.
+    await edit.click();
+    await page.locator('#quiet-replacement').fill('Edited off');
+    await page.getByRole('button', { name: 'Save rule' }).click();
+    await expect(card.locator('.ui-rulecard__description')).toContainText('Edited off');
+    await card.getByRole('button', { name: 'Remove' }).click();
+    await expect(card).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo remove' }).click();
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('.ui-rulecard__description')).toContainText('Edited off');
+
+    await page.locator('.actions .btn-full').click();
+    await expect(page.locator('.dirty-banner')).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Rules preserves working-hours import and the rule tester', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openSettings(page, {
+      responses: {
+        import_working_hours: {
+          entries: [
+            {
+              enabled: true,
+              start_minutes: 720,
+              end_minutes: 780,
+              days: [1, 2],
+              replacement_status: 'Lunch',
+              presence_availability: '',
+              presence_activity: '',
+              pause_polling: false
+            }
+          ],
+          working: {
+            start_minutes: 540,
+            end_minutes: 1020,
+            days: [1, 2, 3, 4, 5],
+            time_zone_offset_minutes: 0
+          },
+          message: null
+        },
+        explain_rules: {
+          matched_index: null,
+          summary: 'No match',
+          reason_chain: [],
+          synthetic_track: {
+            artist: 'Artist',
+            track: 'Track',
+            album: '',
+            show: '',
+            device: '',
+            playlist_uri: '',
+            duration_ms: 0,
+            weekday: 1
+          },
+          now_minutes: 720,
+          weekday: 1
+        }
+      }
+    });
+    await page.locator('#settings-tab-rules').click();
+
+    await page.getByRole('button', { name: 'Import Outlook working hours' }).click();
+    await expect(page.getByText('Outlook working hours preview')).toBeVisible();
+    await expect(page.locator('.ui-sheet')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Apply these rules' }).click();
+    await expect(
+      page.locator('[data-rule-list="quiet_hours"][data-rule-index="0"] .ui-rulecard__title')
+    ).toHaveText('12:00–13:00');
+
+    await page.getByRole('button', { name: 'Run test' }).click();
+    await expect(page.getByText('No rule would match this track.')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Advanced restores defaults only after confirmation', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openSettings(page);
+    await page.locator('#settings-tab-rules').click();
+    await page.getByRole('button', { name: 'Add quiet hours' }).click();
+    await page.getByRole('button', { name: 'Save rule' }).click();
+    await expect(page.locator('[data-rule-list="quiet_hours"]')).toHaveCount(1);
+
+    await page.locator('#settings-tab-advanced').click();
+    await expect(page.getByRole('button', { name: 'Open logs', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open diagnostics', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+    await expect(page.getByText(/Restore every setting to its default value/)).toBeVisible();
+    // Not applied yet: the rule is still there.
+    await page.locator('#settings-tab-rules').click();
+    await expect(page.locator('[data-rule-list="quiet_hours"]')).toHaveCount(1);
+
+    await page.locator('#settings-tab-advanced').click();
+    await page.getByRole('button', { name: 'Yes, restore defaults' }).click();
+    await page.locator('#settings-tab-rules').click();
+    await expect(page.locator('[data-rule-list="quiet_hours"]')).toHaveCount(0);
+    await expect(page.locator('.dirty-banner')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

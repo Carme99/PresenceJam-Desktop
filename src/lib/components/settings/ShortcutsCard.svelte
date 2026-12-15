@@ -14,6 +14,8 @@
     validateShortcutBinding
   } from '#lib/utils/shortcuts';
   import SettingsCard from './SettingsCard.svelte';
+  import Field from '#lib/ui/Field.svelte';
+  import Button from '#lib/ui/Button.svelte';
 
   interface Props {
     /** Bindable slice: the card edits `shortcuts.*` in place. */
@@ -252,23 +254,24 @@
 <SettingsCard title={t('settings.sectionShortcuts')}>
   <p class="hint">{t('settings.shortcutsHint')}</p>
   {#each SHORTCUT_SLOTS as slot (slot)}
-    <div class="form-group">
-      <label for={`shortcut-${slot}`}>{t(SHORTCUT_LABEL_KEYS[slot])}</label>
-      <div class="shortcut-row">
-        <input
-          id={`shortcut-${slot}`}
-          type="text"
-          readonly
-          value={shortcutBindings[slot] ?? ''}
-          placeholder={t('settings.shortcutUnbound')}
-          onfocus={() => beginShortcutCapture(slot)}
-          onblur={() => endShortcutCapture(slot)}
-          onkeydown={(e) => onShortcutKeydown(e, slot)}
-        />
-        <button type="button" class="btn-link" onclick={() => setShortcutBinding(slot, null)}>
-          {t('settings.shortcutClear')}
-        </button>
-      </div>
+    <div class="shortcut-item form-group">
+      <Field label={t(SHORTCUT_LABEL_KEYS[slot])} id={`shortcut-${slot}`}>
+        <div class="shortcut-row">
+          <input
+            id={`shortcut-${slot}`}
+            type="text"
+            readonly
+            value={shortcutBindings[slot] ?? ''}
+            placeholder={t('settings.shortcutUnbound')}
+            onfocus={() => beginShortcutCapture(slot)}
+            onblur={() => endShortcutCapture(slot)}
+            onkeydown={(e) => onShortcutKeydown(e, slot)}
+          />
+          <Button variant="ghost" size="sm" onclick={() => setShortcutBinding(slot, null)}>
+            {t('settings.shortcutClear')}
+          </Button>
+        </div>
+      </Field>
       {#if shortcutErrors[slot]}
         <p class="error-message" role="alert">
           {t('settings.shortcutRejected', {
@@ -293,15 +296,11 @@
 </SettingsCard>
 
 <style>
-  .form-group {
+  .shortcut-item {
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
-  }
-  .form-group label {
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: var(--fg);
+    min-width: 0;
   }
   /* 4.7.0 (issue #676): a shortcut row pairs the capture field with its Clear
      action. The field is read-only on purpose — a combination is recorded, not
@@ -311,6 +310,7 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
+    max-width: 520px;
   }
   .shortcut-row input[type='text'] {
     flex: 1 1 auto;
@@ -319,7 +319,7 @@
     font-size: var(--fs-sm);
     cursor: pointer;
   }
-  .shortcut-row .btn-link {
+  .shortcut-row :global(.ui-btn) {
     flex: 0 0 auto;
     white-space: nowrap;
   }

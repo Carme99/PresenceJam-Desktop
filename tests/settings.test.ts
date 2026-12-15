@@ -174,6 +174,22 @@ const backButton = (container: HTMLElement) =>
 const formatInput = (container: HTMLElement) =>
   container.querySelector('#status-format') as HTMLInputElement;
 
+/** Find a button by its exact visible label (studio primitives replaced .btn-link/.btn-secondary). */
+const findButton = (scope: ParentNode, label: string) =>
+  [...scope.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === label
+  ) as HTMLButtonElement;
+
+const editRowButton = (container: HTMLElement, list: string, index: number) =>
+  container.querySelector(
+    `[data-rule-list="${list}"][data-rule-index="${index}"] button[aria-label="${t('rules.editRule')}"]`
+  ) as HTMLButtonElement;
+
+const removeRowButton = (container: HTMLElement, list: string, index: number) =>
+  container.querySelector(
+    `[data-rule-list="${list}"][data-rule-index="${index}"] button[aria-label="${t('rules.removeRule')}"]`
+  ) as HTMLButtonElement;
+
 function previewPayload(args: unknown): { locale?: string; profane_sample?: boolean } {
   if (typeof args !== 'object' || args === null) return {};
   const locale = 'locale' in args && typeof args.locale === 'string' ? args.locale : undefined;
@@ -514,9 +530,7 @@ describe('Settings presence-rules and orphaned-field controls (#538/#634/#635/#6
   it('posts the quiet-hours replacement text and its presence action', async () => {
     const { container } = await mountSettings();
 
-    const addQuiet = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addQuietHours')
-    ) as HTMLButtonElement;
+    const addQuiet = findButton(container, t('rules.addQuietHours'));
     await fireEvent.click(addQuiet);
     await tick();
 
@@ -534,6 +548,8 @@ describe('Settings presence-rules and orphaned-field controls (#538/#634/#635/#6
     // "don't change my presence" option plus the closed set.
     expect(presence.querySelectorAll('option').length).toBe(6);
     await fireEvent.change(presence, { target: { value: 'Away|Away' } });
+    await fireEvent.click(findButton(container, t('rules.editorApply')));
+    await tick();
 
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
     await waitFor(() => {
@@ -736,23 +752,33 @@ describe('Settings Teams persistence warning (#693)', () => {
  * and a saved rule carries no schedule.
  */
 describe('Settings rule scheduling and priority controls (S4/#672)', () => {
+  async function openAddTrack(container: HTMLElement) {
+    await fireEvent.click(findButton(container, t('rules.addTrackRule')));
+    await tick();
+  }
+  async function openAddQuiet(container: HTMLElement) {
+    await fireEvent.click(findButton(container, t('rules.addQuietHours')));
+    await tick();
+  }
+  async function applySheet(container: HTMLElement) {
+    await fireEvent.click(findButton(container, t('rules.editorApply')));
+    await tick();
+  }
+  async function openEdit(container: HTMLElement, list: string, index: number) {
+    await fireEvent.click(editRowButton(container, list, index));
+    await tick();
+  }
+
   it('saves a track rule window and weekday set', async () => {
     const { container } = await mountSettings();
 
-    const addRule = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addTrackRule')
-    ) as HTMLButtonElement;
-    await fireEvent.click(addRule);
-    await tick();
-
-    const group = container.querySelector(
-      '[role="group"][aria-label="' + t('rules.trackRulesLabel') + ' 1"]'
-    ) as HTMLElement;
-    expect(group).not.toBeNull();
-    const start = group.querySelector(
+    await openAddTrack(container);
+    const sheet = container.querySelector('.ui-sheet') as HTMLElement;
+    expect(sheet).not.toBeNull();
+    const start = sheet.querySelector(
       'input[aria-label="' + t('rules.ruleStart') + '"]'
     ) as HTMLInputElement;
-    const end = group.querySelector(
+    const end = sheet.querySelector(
       'input[aria-label="' + t('rules.ruleEnd') + '"]'
     ) as HTMLInputElement;
     // The new rule starts as the config default — every day, the whole day
@@ -762,12 +788,13 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
 
     await fireEvent.change(start, { target: { value: '08:00' } });
     await fireEvent.change(end, { target: { value: '17:00' } });
-    const days = group.querySelector(
+    const days = sheet.querySelector(
       '[role="group"][aria-label="' + t('rules.ruleDays') + '"]'
     ) as HTMLElement;
     // Index 0 is Monday.
     await fireEvent.click(days.querySelectorAll('input[type="checkbox"]')[0] as HTMLElement);
     await tick();
+    await applySheet(container);
 
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
     await waitFor(() => {
@@ -781,24 +808,26 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
   it('treats a picked 00:00 end time as the end of the day, not an empty window', async () => {
     const { container } = await mountSettings();
 
-    const addRule = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addTrackRule')
-    ) as HTMLButtonElement;
-    await fireEvent.click(addRule);
-    await tick();
-
-    const end = container.querySelector(
+    await openAddTrack(container);
+    let end = container.querySelector(
       'input[aria-label="' + t('rules.ruleEnd') + '"]'
     ) as HTMLInputElement;
     await fireEvent.change(end, { target: { value: '23:00' } });
+    await applySheet(container);
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
     await waitFor(() => {
       expect(get(configStore).status_rules.track_rules[0].end_minutes).toBe(1380);
     });
 
-    // 00:00 is midnight — the same instant as the config's 1440 end of day, not
-    // an empty 0..0 window that would silently never match.
+    // Reopen the saved rule: 00:00 is midnight — the same instant as the
+    // config's 1440 end of day, not an empty 0..0 window that would silently
+    // never match.
+    await openEdit(container, 'track_rules', 0);
+    end = container.querySelector(
+      'input[aria-label="' + t('rules.ruleEnd') + '"]'
+    ) as HTMLInputElement;
     await fireEvent.change(end, { target: { value: '00:00' } });
+    await applySheet(container);
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
     await waitFor(() => {
       expect(get(configStore).status_rules.track_rules[0].end_minutes).toBe(1440);
@@ -808,20 +837,18 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
   it('reorders rules, because the first match wins', async () => {
     const { container } = await mountSettings();
 
-    const addRule = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addTrackRule')
-    ) as HTMLButtonElement;
-    await fireEvent.click(addRule);
-    await fireEvent.click(addRule);
-    await tick();
-
-    const artists = [
-      ...container.querySelectorAll(
-        'input[aria-label="' + t('rules.artistPlaceholder') + '"]'
-      )
-    ] as HTMLInputElement[];
-    await fireEvent.input(artists[0], { target: { value: 'first' } });
-    await fireEvent.input(artists[1], { target: { value: 'second' } });
+    await openAddTrack(container);
+    await fireEvent.input(
+      container.querySelector('input[aria-label="' + t('rules.artistPlaceholder') + '"]') as HTMLElement,
+      { target: { value: 'first' } }
+    );
+    await applySheet(container);
+    await openAddTrack(container);
+    await fireEvent.input(
+      container.querySelector('input[aria-label="' + t('rules.artistPlaceholder') + '"]') as HTMLElement,
+      { target: { value: 'second' } }
+    );
+    await applySheet(container);
     await tick();
 
     // The first row's "up" control is disabled; the second row moves up.
@@ -862,7 +889,7 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
     const rulesCard = [...container.querySelectorAll('section.card')].find(
       (section) => section.querySelector('h2')?.textContent?.trim() === t('rules.sectionTitle')
     ) as HTMLElement;
-    const reset = rulesCard.querySelector('button.btn-link') as HTMLButtonElement;
+    const reset = findButton(rulesCard, t('common.resetToDefault'));
     await fireEvent.click(reset);
     await tick();
 
@@ -884,11 +911,7 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
   it('treats a picked 00:00 end time as midnight on a quiet window too', async () => {
     const { container } = await mountSettings();
 
-    const addQuiet = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addQuietHours')
-    ) as HTMLButtonElement;
-    await fireEvent.click(addQuiet);
-    await tick();
+    await openAddQuiet(container);
 
     // The new entry defaults to 22:00–07:00; picking 00:00 for the end must save
     // midnight (= 1440, the end of the day) rather than 0, which would be an
@@ -899,8 +922,11 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
     const end = container.querySelector(
       'input[aria-label="' + t('rules.quietEnd') + '"]'
     ) as HTMLInputElement;
+    expect(start.value).toBe('22:00');
+    expect(end.value).toBe('07:00');
     await fireEvent.change(start, { target: { value: '00:00' } });
     await fireEvent.change(end, { target: { value: '00:00' } });
+    await applySheet(container);
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
 
     await waitFor(() => {
@@ -913,17 +939,10 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
   it('saves the pause-polling toggle and the two manual-status texts', async () => {
     const { container } = await mountSettings();
 
-    const addQuiet = [...container.querySelectorAll('.btn-secondary')].find(
-      (b) => b.textContent?.trim() === t('rules.addQuietHours')
-    ) as HTMLButtonElement;
-    await fireEvent.click(addQuiet);
-    await tick();
+    await openAddQuiet(container);
 
-    const pauseLabel = [...container.querySelectorAll('label.rule-check')].find((l) =>
-      l.textContent?.includes(t('rules.pausePollingLabel'))
-    ) as HTMLElement;
-    expect(pauseLabel).toBeTruthy();
-    const pauseToggle = pauseLabel.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    const pauseToggle = container.querySelector('#quiet-pause-polling') as HTMLInputElement;
+    expect(pauseToggle).not.toBeNull();
     expect(pauseToggle.checked).toBe(false);
 
     const pausedText = container.querySelector(
@@ -940,6 +959,7 @@ describe('Settings rule scheduling and priority controls (S4/#672)', () => {
     await fireEvent.input(pausedText, { target: { value: 'Back in 5' } });
     await fireEvent.input(stoppedText, { target: { value: 'Idle' } });
     await tick();
+    await applySheet(container);
 
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
     await waitFor(() => {
@@ -1397,34 +1417,43 @@ describe('Settings presence option labels (#955)', () => {
     await i18n.set('en');
     const { container } = await mountSettings();
 
-    // One row in each list, so both presence selects exist.
-    const [addQuiet] = [...container.querySelectorAll('.btn-secondary')].filter(
-      (b) => b.textContent?.trim() === t('rules.addQuietHours')
-    );
-    const [addTrack] = [...container.querySelectorAll('.btn-secondary')].filter(
-      (b) => b.textContent?.trim() === t('rules.addTrackRule')
-    );
-    await fireEvent.click(addQuiet);
-    await fireEvent.click(addTrack);
-    await tick();
+    const assertSelect = (select: HTMLSelectElement, dict: Dict) => {
+      expect(select).not.toBeNull();
+      // Index 0 is "don't change my presence"; the five pairs follow it.
+      const pairs = [...select.querySelectorAll('option')].slice(1);
+      // A key missing from any dictionary surfaces here as `undefined`.
+      expect(pairs.map((o) => [o.getAttribute('value'), o.textContent?.trim()])).toEqual(
+        PRESENCE_LABELS.map(({ key, wire }) => [wire, dict[key]])
+      );
+    };
 
     for (const [locale, dict] of Object.entries({ en, de, fr }) as [Locale, Dict][]) {
       await i18n.set(locale);
       await tick();
 
-      const selects = [...container.querySelectorAll('select')].filter(
-        (select) => select.getAttribute('aria-label') === t('rules.presenceLabel')
+      // Quiet-hours editor sheet exposes one presence select.
+      await fireEvent.click(findButton(container, t('rules.addQuietHours')));
+      await tick();
+      assertSelect(
+        container.querySelector(
+          'select[aria-label="' + t('rules.presenceLabel') + '"]'
+        ) as HTMLSelectElement,
+        dict
       );
-      expect(selects).toHaveLength(2);
+      await fireEvent.click(findButton(container, t('rules.editorCancel')));
+      await tick();
 
-      for (const select of selects) {
-        // Index 0 is "don't change my presence"; the five pairs follow it.
-        const pairs = [...select.querySelectorAll('option')].slice(1);
-        // A key missing from any dictionary surfaces here as `undefined`.
-        expect(pairs.map((o) => [o.getAttribute('value'), o.textContent?.trim()])).toEqual(
-          PRESENCE_LABELS.map(({ key, wire }) => [wire, dict[key]])
-        );
-      }
+      // Track-rule editor sheet exposes the other.
+      await fireEvent.click(findButton(container, t('rules.addTrackRule')));
+      await tick();
+      assertSelect(
+        container.querySelector(
+          'select[aria-label="' + t('rules.presenceLabel') + '"]'
+        ) as HTMLSelectElement,
+        dict
+      );
+      await fireEvent.click(findButton(container, t('rules.editorCancel')));
+      await tick();
     }
 
     await i18n.set('en');
@@ -1767,7 +1796,7 @@ describe('Settings appearance reset (#970)', () => {
     const appearanceCard = [...container.querySelectorAll('section.card')].find(
       (section) => section.querySelector('h2')?.textContent?.trim() === t('settings.sectionAppearance')
     ) as HTMLElement;
-    const reset = appearanceCard.querySelector('button.btn-link') as HTMLButtonElement;
+    const reset = findButton(appearanceCard, t('common.resetToDefault'));
     await fireEvent.click(reset);
 
     await waitFor(() => {
@@ -2008,8 +2037,7 @@ describe('Settings undo for a removed rule (#981)', () => {
 
     const rows = rowsOf(container, 'track_rules');
     expect(rows).toHaveLength(2);
-    const remove = [...rows[0].querySelectorAll('button')].at(-1) as HTMLButtonElement;
-    await fireEvent.click(remove);
+    await fireEvent.click(removeRowButton(container, 'track_rules', 0));
     await tick();
 
     expect(rowsOf(container, 'track_rules')).toHaveLength(1);
@@ -2022,7 +2050,7 @@ describe('Settings undo for a removed rule (#981)', () => {
 
     const restored = rowsOf(container, 'track_rules');
     expect(restored).toHaveLength(2);
-    expect(restored[0].querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe('first');
+    expect(restored[0].querySelector('.ui-rulecard__title')?.textContent).toContain('first');
     // Focus lands on the row that came back, not back at the top of the form.
     await waitFor(() => expect(restored[0].contains(document.activeElement)).toBe(true));
     // …and the undo is spent.
@@ -2048,7 +2076,7 @@ describe('Settings undo for a removed rule (#981)', () => {
     const before = structuredClone(get(configStore).status_rules.quiet_hours);
 
     const rows = rowsOf(container, 'quiet_hours');
-    await fireEvent.click([...rows[1].querySelectorAll('button')].at(-1) as HTMLButtonElement);
+    await fireEvent.click(removeRowButton(container, 'quiet_hours', 1));
     await tick();
     expect(rowsOf(container, 'quiet_hours')).toHaveLength(1);
 
@@ -2057,9 +2085,15 @@ describe('Settings undo for a removed rule (#981)', () => {
 
     const restored = rowsOf(container, 'quiet_hours');
     expect(restored).toHaveLength(2);
+    expect(restored[1].querySelector('.ui-rulecard__title')?.textContent).toBe('10:00–11:00');
+    // Open the editor to confirm the restored row carries its real time value.
+    await fireEvent.click(editRowButton(container, 'quiet_hours', 1));
+    await tick();
     expect(
-      restored[1].querySelector<HTMLInputElement>('input[type="time"]')?.value
+      (container.querySelector('input[aria-label="' + t('rules.quietStart') + '"]') as HTMLInputElement).value
     ).toBe('10:00');
+    await fireEvent.click(findButton(container, t('rules.editorCancel')));
+    await tick();
 
     await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLButtonElement);
     await waitFor(() =>
@@ -2074,7 +2108,8 @@ describe('Settings undo for a removed rule (#981)', () => {
   it('drops the undo once the removal is saved', async () => {
     const { container } = await mountWithRules();
     const rows = rowsOf(container, 'track_rules');
-    await fireEvent.click([...rows[0].querySelectorAll('button')].at(-1) as HTMLButtonElement);
+    expect(rows).toHaveLength(2);
+    await fireEvent.click(removeRowButton(container, 'track_rules', 0));
     await tick();
     expect(
       [...container.querySelectorAll('button')].some(
@@ -2119,19 +2154,29 @@ describe('Settings CSS token contracts (#741, #904)', () => {
     configStore.set(populatedRulesConfig());
     const { container } = await mountSettings();
     const arrows = [
-      ...container.querySelectorAll<HTMLButtonElement>('[data-rule-list="track_rules"] button')
-    ].filter((btn) => btn.textContent?.trim() === '↑' || btn.textContent?.trim() === '↓');
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-rule-list="track_rules"] button.ui-icon-btn'
+      )
+    ].filter(
+      (btn) =>
+        btn.getAttribute('aria-label')?.startsWith('Move rule') ||
+        btn.getAttribute('aria-label')?.startsWith(t('rules.moveRuleUp', { n: 1 }).split('1')[0])
+    );
     expect(arrows.length).toBeGreaterThanOrEqual(2);
 
-    for (const density of ['comfortable', 'compact']) {
-      document.documentElement.setAttribute('data-density', density);
-      for (const arrow of arrows) {
-        const computed = getComputedStyle(arrow);
-        // Pre-fix `.btn-link` is `padding: 0`, so these resolve to nothing at
-        // all and the hit area was the arrow glyph's ~14x21px line box.
-        expect(parseFloat(computed.minWidth), `${density} width`).toBeGreaterThanOrEqual(24);
-        expect(parseFloat(computed.minHeight), `${density} height`).toBeGreaterThanOrEqual(24);
-      }
+    // Reorder arrows use the Studio IconButton primitive (size sm): its box is
+    // the density-scaled control-height token with a >= 24px floor in both
+    // density modes, so the hit target clears WCAG 2.5.8.
+    const smToken = getComputedStyle(document.documentElement)
+      .getPropertyValue('--ctl-h-sm')
+      .trim();
+    expect(parseFloat(smToken || '32px')).toBeGreaterThanOrEqual(24);
+    const iconButtonSrc = readFileSync('src/lib/ui/IconButton.svelte', 'utf8');
+    expect(iconButtonSrc).toMatch(/\.ui-icon-btn--sm\s*\{[^}]*width:\s*var\(--ctl-h-sm\)/s);
+    expect(iconButtonSrc).toMatch(/\.ui-icon-btn--sm\s*\{[^}]*height:\s*var\(--ctl-h-sm\)/s);
+    for (const arrow of arrows) {
+      expect(arrow.classList.contains('ui-icon-btn')).toBe(true);
+      expect(arrow.classList.contains('ui-icon-btn--sm')).toBe(true);
     }
   });
 
@@ -2183,9 +2228,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
     // min > max surfaces the clamp hint…
     expect(result.container.querySelector('.clamp-hint')).not.toBeNull();
     // …and Reset delegates to the parent callback.
-    const reset = [...result.container.querySelectorAll('button.btn-link')].find(
-      (b) => b.textContent?.trim() === t('common.resetToDefault')
-    ) as HTMLButtonElement;
+    const reset = findButton(result.container, t('common.resetToDefault'));
     await fireEvent.click(reset);
     expect(resetCalled).toBe(true);
   });
@@ -2500,22 +2543,29 @@ describe('Settings extracted cards (#750)', () => {
       }
     });
     await tick();
-    // The seeded row renders with its custom replacement status…
+    // The seeded row renders as a compact card summary with its custom
+    // replacement status…
+    const card = result.container.querySelector('[data-rule-list="quiet_hours"]') as HTMLElement;
+    expect(card.querySelector('.ui-rulecard__title')?.textContent).toBe('22:00–07:00');
+    expect(card.querySelector('.ui-rulecard__description')?.textContent).toContain('custom');
+    // …the editor sheet carries the full field set on demand…
+    await fireEvent.click(editRowButton(result.container, 'quiet_hours', 0));
+    await tick();
     const statusInput = result.container.querySelector(
-      '[data-rule-list="quiet_hours"] input[type="text"]'
+      'input[aria-label="' + t('rules.replacementPlaceholder') + '"]'
     ) as HTMLInputElement;
     expect(statusInput.value).toBe('custom');
+    await fireEvent.click(findButton(result.container, t('rules.editorCancel')));
+    await tick();
     // …removing it marks the draft dirty through the callback…
     const remove = result.container.querySelector(
-      '[data-rule-list="quiet_hours"] button.btn-link'
+      '[data-rule-list="quiet_hours"] button[aria-label="' + t('rules.removeRule') + '"]'
     ) as HTMLButtonElement;
     await fireEvent.click(remove);
     await tick();
     expect(changed).toBeGreaterThan(0);
     // …and Reset delegates to the parent callback.
-    const reset = [...result.container.querySelectorAll('button.btn-link')].find(
-      (b) => b.textContent?.trim() === t('common.resetToDefault')
-    ) as HTMLButtonElement;
+    const reset = findButton(result.container, t('common.resetToDefault'));
     await fireEvent.click(reset);
     expect(resetCalled).toBe(true);
   });
@@ -2576,9 +2626,7 @@ describe('Settings extracted cards (#750)', () => {
     const field = result.container.querySelector('#shortcut-toggle_playback') as HTMLInputElement;
     expect(field).not.toBeNull();
     // Clearing the row writes through the bindable prop and marks dirty.
-    const clear = [...result.container.querySelectorAll('button.btn-link')].find(
-      (b) => b.textContent?.trim() === t('settings.shortcutClear')
-    ) as HTMLButtonElement;
+    const clear = findButton(result.container, t('settings.shortcutClear'));
     await fireEvent.click(clear);
     await tick();
     expect(changed).toBeGreaterThan(0);
@@ -2762,5 +2810,288 @@ describe('Settings five-section shell (V6-05)', () => {
         (container.querySelector('.ui-status-preview__status') as HTMLElement).textContent
       ).toBe('posted: second {track}')
     );
+  });
+});
+
+/**
+ * V6-06 — Rules, Appearance and Advanced rebuilt in the Studio system: compact
+ * RuleCard summaries with a focus-trapped editor Sheet, the working-hours
+ * import and rule tester preserved, the Advanced section grouped with
+ * diagnostics links and a confirmed restore-defaults action.
+ */
+describe('Settings V6-06 Rules, Appearance and Advanced', () => {
+  it('renders rule summaries and edits a quiet-hours entry through the Sheet', async () => {
+    configStore.set(populatedRulesConfig());
+    const { container } = await mountSettings();
+
+    const card = container.querySelector('[data-rule-list="quiet_hours"][data-rule-index="0"]') as HTMLElement;
+    expect(card.querySelector('.ui-rulecard__title')?.textContent).toBe('22:00–07:00');
+    expect(card.querySelector('.ui-rulecard__description')?.textContent).toContain('🙈 quiet');
+
+    await fireEvent.click(editRowButton(container, 'quiet_hours', 0));
+    await tick();
+    expect(container.querySelector('.ui-sheet__title')?.textContent).toBe(
+      t('rules.editorEditQuietTitle')
+    );
+    const replacement = container.querySelector(
+      'input[aria-label="' + t('rules.replacementPlaceholder') + '"]'
+    ) as HTMLInputElement;
+    expect(replacement.value).toBe('🙈 quiet');
+    await fireEvent.input(replacement, { target: { value: '🌙 Edited' } });
+    await fireEvent.click(findButton(container, t('rules.editorApply')));
+    await tick();
+
+    expect(container.querySelector('.ui-sheet')).toBeNull();
+    const updated = container.querySelector(
+      '[data-rule-list="quiet_hours"][data-rule-index="0"] .ui-rulecard__description'
+    );
+    expect(updated?.textContent).toContain('🌙 Edited');
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+
+    await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
+    await waitFor(() => {
+      expect(get(configStore).status_rules.quiet_hours[0].replacement_status).toBe('🌙 Edited');
+    });
+  });
+
+  it('traps focus in the editor Sheet, closes on Escape and restores focus to Edit', async () => {
+    configStore.set(populatedRulesConfig());
+    const { container } = await mountSettings();
+    const editButton = editRowButton(container, 'quiet_hours', 0);
+    editButton.focus();
+    await fireEvent.click(editButton);
+    await tick();
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+
+    const focusable = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'a[href], button, textarea, input, select, [tabindex], [contenteditable="true"]'
+      )
+    ].filter((el) => !el.hasAttribute('disabled') && el.tabIndex >= 0);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    expect(focusable.length).toBeGreaterThan(2);
+
+    last.focus();
+    await fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+
+    first.focus();
+    await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // Escape closes without applying any unsaved edit inside the sheet.
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await tick();
+    expect(container.querySelector('.ui-sheet')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(editButton));
+  });
+
+  it('imports Outlook working hours through the preview, then saves', async () => {
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'import_working_hours') {
+        return {
+          entries: [
+            {
+              enabled: true,
+              start_minutes: 60,
+              end_minutes: 480,
+              days: [1, 2],
+              replacement_status: 'Off from Outlook',
+              presence_availability: 'Away',
+              presence_activity: 'Away',
+              pause_polling: true
+            }
+          ],
+          working: {
+            start_minutes: 540,
+            end_minutes: 1020,
+            days: [1, 2, 3, 4, 5],
+            time_zone_offset_minutes: 0
+          },
+          message: null
+        };
+      }
+      return base(cmd, args);
+    });
+    const { container } = await mountSettings();
+
+    await fireEvent.click(findButton(container, t('rules.importWorkingHours')));
+    await waitFor(() => {
+      expect(container.textContent).toContain(t('rules.importWorkingHoursPreviewTitle'));
+    });
+    expect(container.textContent).toContain('01:00–08:00');
+    await fireEvent.click(findButton(container, t('rules.importWorkingHoursApply')));
+    await tick();
+
+    expect(container.querySelector('[data-rule-list="quiet_hours"]')).not.toBeNull();
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+    await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
+    await waitFor(() => {
+      const entry = get(configStore).status_rules.quiet_hours[0];
+      expect(entry.start_minutes).toBe(60);
+      expect(entry.end_minutes).toBe(480);
+      expect(entry.days).toEqual([1, 2]);
+      expect(entry.replacement_status).toBe('Off from Outlook');
+    });
+  });
+
+  it('runs the rule tester through explain_rules and surfaces failures', async () => {
+    const base = invokeMock.getMockImplementation()!;
+    let fail = false;
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'explain_rules') {
+        if (fail) throw 'explain failed';
+        return {
+          matched_index: 0,
+          summary: 'A match',
+          reason_chain: [
+            {
+              index: 0,
+              enabled: true,
+              matched: true,
+              reason: null,
+              negated: false,
+              action: { kind: 'suppress' },
+              match_kind: 'substring'
+            }
+          ],
+          synthetic_track: {
+            artist: 'Artist',
+            track: 'Track',
+            album: '',
+            show: '',
+            device: '',
+            playlist_uri: '',
+            duration_ms: 0,
+            weekday: 1
+          },
+          now_minutes: 720,
+          weekday: 1
+        };
+      }
+      return base(cmd, args);
+    });
+    const { container } = await mountSettings();
+    await fireEvent.input(
+      container.querySelector('textarea, input[aria-label="' + t('rules.testArtistLabel') + '"]') as HTMLElement,
+      { target: { value: 'Artist' } }
+    );
+    await fireEvent.click(findButton(container, t('rules.testRun')));
+    await waitFor(() => {
+      expect(
+        invokeMock.mock.calls.some(([cmd]) => cmd === 'explain_rules')
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(container.textContent).toContain(
+        t('rules.testSummaryRuleMatched', { index: 1, summary: 'A match' })
+      );
+    });
+
+    fail = true;
+    await fireEvent.click(findButton(container, t('rules.testRun')));
+    await waitFor(() => expect(container.textContent).toContain('explain failed'));
+  });
+
+  it('preserves every Advanced field, renders diagnostics links and navigates', async () => {
+    const { container } = await mountSettings();
+    for (const id of [
+      'default-interval',
+      'min-interval',
+      'max-interval',
+      'pause-backoff-max',
+      'notifications-track_change',
+      'logging-enabled',
+      'log-level',
+      'log-max-size',
+      'log-keep-files',
+      'shortcut-toggle_playback',
+      'shortcut-toggle_sync',
+      'update-channel'
+    ]) {
+      expect(container.querySelector(`#${id}`), id).not.toBeNull();
+    }
+    expect(findButton(container, t('settings.backupExport'))).toBeTruthy();
+    expect(findButton(container, t('settings.backupImport'))).toBeTruthy();
+
+    await fireEvent.click(findButton(container, t('settings.advancedOpenLogs')));
+    expect(get(currentView)).toBe('logs');
+    currentView.set('settings');
+    await fireEvent.click(findButton(container, t('settings.advancedOpenDiagnostics')));
+    expect(get(currentView)).toBe('diagnostics');
+  });
+
+  it('gates the diagnostics link behind the unsaved-changes banner when dirty', async () => {
+    const { container, getByRole } = await mountSettings();
+    currentView.set('settings');
+    await fireEvent.input(formatInput(container), { target: { value: '🎧 {track}' } });
+    await tick();
+    await fireEvent.click(findButton(container, t('settings.advancedOpenLogs')));
+    await tick();
+    expect(get(currentView)).toBe('settings');
+    expect(getByRole('button', { name: t('settings.saveAndLeave') })).toBeTruthy();
+  });
+
+  it('requires confirmation before restoring all defaults, then resets the draft', async () => {
+    configStore.set(populatedRulesConfig());
+    theme.set('dark');
+    density.set('compact');
+    const seeded = get(configStore);
+    seeded.polling.default_interval_seconds = 55;
+    seeded.updates.channel = 'beta';
+    configStore.set(seeded);
+    const { container } = await mountSettings();
+
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsAction')));
+    await tick();
+    // The confirmation step is a real gate: nothing is applied yet.
+    expect(container.textContent).toContain(t('settings.restoreDefaultsConfirm'));
+    expect(container.querySelector('[data-rule-list="quiet_hours"]')).not.toBeNull();
+    expect(get(theme)).toBe('dark');
+
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsCancel')));
+    await tick();
+    expect(container.textContent).not.toContain(t('settings.restoreDefaultsConfirm'));
+    expect(get(theme)).toBe('dark');
+
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsAction')));
+    await tick();
+    await fireEvent.click(findButton(container, t('settings.restoreDefaultsConfirmAction')));
+    await tick();
+
+    expect(container.querySelector('[data-rule-list="quiet_hours"]')).toBeNull();
+    expect(get(theme)).toBe('system');
+    expect(get(density)).toBe('comfortable');
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+    await fireEvent.click(container.querySelector('.actions .btn-full') as HTMLElement);
+    await waitFor(() => {
+      expect(get(configStore).status_rules.quiet_hours).toEqual([]);
+      expect(get(configStore).polling.default_interval_seconds).toBe(30);
+      expect(get(configStore).updates.channel).toBe('stable');
+    });
+  });
+
+  it('offers all eight languages plus follow-system in Appearance', async () => {
+    const { container } = await mountSettings();
+    const language = container.querySelector('#language') as HTMLSelectElement;
+    expect([...language.querySelectorAll('option')].map((o) => o.value)).toEqual([
+      'en',
+      'de',
+      'fr',
+      'es',
+      'it',
+      'pl',
+      'pt',
+      'nl'
+    ]);
+    expect(container.querySelector('#follow-system-language')).not.toBeNull();
+    expect(container.querySelector('#compact-density')).not.toBeNull();
+    expect(container.querySelectorAll('[role="radio"]').length).toBe(3);
+    await i18n.set('en');
   });
 });

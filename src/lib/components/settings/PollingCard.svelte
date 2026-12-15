@@ -2,6 +2,7 @@
   import { t } from '#lib/i18n';
   import type { AppConfig } from '#lib/types';
   import SettingsCard from './SettingsCard.svelte';
+  import Field from '#lib/ui/Field.svelte';
 
   interface Props {
     /** Bindable slice: the card edits `polling.*` in place. */
@@ -39,8 +40,10 @@
 </script>
 
 <SettingsCard title={t('settings.sectionPolling')} resetLabel={t('common.resetToDefault')} {onreset}>
-  <div class="form-group">
-    <label for="default-interval">{t('settings.defaultIntervalLabel', { seconds: Number(polling.default_interval_seconds) })}</label>
+  <Field
+    label={t('settings.defaultIntervalLabel', { seconds: Number(polling.default_interval_seconds) })}
+    id="default-interval"
+  >
     <input
       id="default-interval"
       type="range"
@@ -49,10 +52,9 @@
       step="5"
       bind:value={polling.default_interval_seconds}
     />
-  </div>
+  </Field>
   <div class="row-2">
-    <div class="form-group">
-      <label for="min-interval">{t('settings.minIntervalLabel')}</label>
+    <Field label={t('settings.minIntervalLabel')} id="min-interval">
       <input
         id="min-interval"
         type="number"
@@ -60,9 +62,8 @@
         max="30"
         bind:value={polling.minimum_interval_seconds}
       />
-    </div>
-    <div class="form-group">
-      <label for="max-interval">{t('settings.maxIntervalLabel')}</label>
+    </Field>
+    <Field label={t('settings.maxIntervalLabel')} id="max-interval">
       <!-- `min` tracks clamp_polling's effective minimum; `max` is the
            backend's fixed upper bound (config.rs) — `pollingClamp.effMax`
            depends on the entered max, so using it here would be
@@ -74,15 +75,12 @@
         max="300"
         bind:value={polling.max_interval_seconds}
       />
-    </div>
+    </Field>
   </div>
   <!-- Issue #538: `polling.pause_backoff_max_seconds` was config-only
        until 4.6. `min`/`max` mirror Rust's `clamp_polling` (60..=3600) and
        the hint reports the effective value a typed value would land on. -->
-  <div class="form-group">
-    <label for="pause-backoff-max">
-      {t('settings.pauseBackoffMaxLabel')}
-    </label>
+  <Field label={t('settings.pauseBackoffMaxLabel')} id="pause-backoff-max">
     <input
       id="pause-backoff-max"
       type="number"
@@ -90,16 +88,16 @@
       max={PAUSE_BACKOFF_MAX_SECONDS}
       bind:value={polling.pause_backoff_max_seconds}
     />
-    {#if pauseBackoffClamp.active}
-      <p class="clamp-hint" role="status">
-        {t('settings.pauseBackoffClampHint', {
-          min: PAUSE_BACKOFF_MIN_SECONDS,
-          max: PAUSE_BACKOFF_MAX_SECONDS,
-          effective: pauseBackoffClamp.effective
-        })}
-      </p>
-    {/if}
-  </div>
+  </Field>
+  {#if pauseBackoffClamp.active}
+    <p class="clamp-hint" role="status">
+      {t('settings.pauseBackoffClampHint', {
+        min: PAUSE_BACKOFF_MIN_SECONDS,
+        max: PAUSE_BACKOFF_MAX_SECONDS,
+        effective: pauseBackoffClamp.effective
+      })}
+    </p>
+  {/if}
   {#if pollingClamp.active}
     <p class="clamp-hint" role="status">
       {t('settings.clampHint', { max: pollingClamp.effMax })}
@@ -108,16 +106,6 @@
 </SettingsCard>
 
 <style>
-  .form-group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-  }
-  .form-group label {
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: var(--fg);
-  }
   .row-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
