@@ -3,22 +3,26 @@
   import IconButton from './IconButton.svelte';
   import Switch from './Switch.svelte';
 
-  interface Props {
+  type BaseProps = {
     title: string;
     description?: string;
     enabled?: boolean;
     toggleLabel?: string;
     disabledReason?: string;
-    editable?: boolean;
-    deletable?: boolean;
-    /** Caller-supplied accessible names for the row actions (required when `editable` / `deletable`). */
-    editLabel?: string;
-    deleteLabel?: string;
     onToggle?: (enabled: boolean) => void;
     onedit?: () => void;
     ondelete?: () => void;
     children?: Snippet;
-  }
+  };
+  type Props = BaseProps &
+    (
+      | { editable: true; editLabel: string }
+      | { editable?: false; editLabel?: string }
+    ) &
+    (
+      | { deletable: true; deleteLabel: string }
+      | { deletable?: false; deleteLabel?: string }
+    );
 
   let {
     title,

@@ -3,16 +3,18 @@
   import type { IconName } from './icon-paths';
   import type { Snippet } from 'svelte';
 
-  interface Props {
+  type BaseProps = {
     tone?: 'info' | 'success' | 'warning' | 'danger';
     title?: string;
     icon?: IconName;
-    dismissible?: boolean;
-    /** Caller-supplied accessible name for the dismiss control (required when `dismissible`). */
-    dismissLabel?: string;
     onDismiss?: () => void;
     children?: Snippet;
-  }
+  };
+  type Props = BaseProps &
+    (
+      | { dismissible: true; dismissLabel: string }
+      | { dismissible?: false; dismissLabel?: string }
+    );
 
   let {
     tone = 'info',

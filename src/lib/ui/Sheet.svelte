@@ -40,9 +40,16 @@
     if (!panel) return [];
     return [
       ...panel.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        'a[href], button, textarea, input, select, [tabindex], [contenteditable="true"]'
       )
-    ].filter((el) => el.getAttribute('aria-hidden') !== 'true');
+    ].filter((el) => {
+      if (el.hasAttribute('disabled')) return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      if (el.closest('[inert]')) return false;
+      if (el.hasAttribute('hidden')) return false;
+      if (el.tabIndex < 0) return false;
+      return true;
+    });
   }
 
   function handleKeydown(event: KeyboardEvent) {

@@ -535,6 +535,36 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(bodyBtn);
   });
 
+  it('skips hidden, disabled, inert and tabindex=-1 controls in the trap', async () => {
+    const { container } = render(Sheet, {
+      props: {
+        open: true,
+        title: 'Rule',
+        closeLabel: 'Close',
+        children: raw(
+          '<div>' +
+            '<button id="hidden-btn" hidden>Hidden</button>' +
+            '<button id="neg-btn" tabindex="-1">Negative</button>' +
+            '<div inert><button id="inert-btn">Inert</button></div>' +
+            '<button id="live-btn">Live</button>' +
+            '</div>'
+        )
+      }
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
+    });
+    const closeBtn = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
+    const liveBtn = container.querySelector('#live-btn') as HTMLButtonElement;
+    liveBtn.focus();
+    await fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    liveBtn.focus();
+    await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(liveBtn);
+  });
+
   it('locks body scroll and restores focus and overflow on close', async () => {
     const trigger = document.createElement('button');
     trigger.textContent = 'Open sheet';
