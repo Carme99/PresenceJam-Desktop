@@ -543,10 +543,10 @@ describe('Sheet', () => {
         closeLabel: 'Close',
         children: raw(
           '<div>' +
+            '<button id="live-btn">Live</button>' +
             '<button id="hidden-btn" hidden>Hidden</button>' +
             '<button id="neg-btn" tabindex="-1">Negative</button>' +
             '<div inert><button id="inert-btn">Inert</button></div>' +
-            '<button id="live-btn">Live</button>' +
             '</div>'
         )
       }
