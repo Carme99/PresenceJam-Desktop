@@ -1847,7 +1847,14 @@ pub fn set_teams_presence(
         activity: activity.to_string(),
         expiration_duration: expiration_duration.to_string(),
     };
-    let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    let client = match build_teams_client() {
+        Ok(client) => client,
+        Err(e) => {
+            let error = TeamsApiError::Transient(e);
+            record_api_failure(&error);
+            return Err(error);
+        }
+    };
     let result = match post_presence(
         &client,
         access_token,
@@ -2229,7 +2236,14 @@ pub fn set_user_preferred_presence(
         activity: activity.to_string(),
         expiration_duration: expiration_duration.to_string(),
     };
-    let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    let client = match build_teams_client() {
+        Ok(client) => client,
+        Err(e) => {
+            let error = TeamsApiError::Transient(e);
+            record_api_failure(&error);
+            return Err(error);
+        }
+    };
     let result = match post_presence(
         &client,
         access_token,

@@ -76,6 +76,7 @@ export function setTeamsFailure(
   message: string | null = null
 ) {
   authFlow.teams.phase = 'error';
+  authFlow.teams.healthStale = false;
   authFlow.teams.failureCode = code;
   if (message !== null) authFlow.teams.error = message;
 }
