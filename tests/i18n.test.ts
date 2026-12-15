@@ -161,6 +161,24 @@ describe('i18n key coverage (#488)', () => {
     void i18n.set('en');
   });
 
+  it('keeps the History page title localized in every non-English locale', () => {
+    const expected = {
+      en: 'History',
+      de: 'Verlauf',
+      fr: 'Historique',
+      es: 'Historial',
+      it: 'Cronologia',
+      pl: 'Historia',
+      pt: 'Histórico',
+      nl: 'Geschiedenis'
+    } as const;
+    for (const [locale, title] of Object.entries(expected)) {
+      void i18n.set(locale as (typeof LOCALES_8)[number]);
+      expect(t('history.title'), `${locale}:history.title`).toBe(title);
+    }
+    void i18n.set('en');
+  });
+
   // #907: fr.ts mixed ASCII apostrophes with the typographic U+2019, and used
   // a plain space before `: ? ! ;` — a legal line-break opportunity in French
   // typesetting, which is the defect the non-breaking space exists to prevent

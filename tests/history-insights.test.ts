@@ -5,7 +5,7 @@
  * helpers, all driven with an explicit `nowMs` so no test depends on the wall
  * clock or the machine's time zone beyond "local days are local".
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   buildWeeklyRecap,
   distinctArtists,
@@ -45,6 +45,7 @@ function localIso(year: number, month: number, day: number, hour = 12, minute = 
 }
 
 const NOW = new Date(2026, 4, 14, 15, 0, 0, 0).getTime(); // Thu 14 May 2026, local
+const DAY_MS = 86_400_000;
 
 describe('startedAtMs / sortNewestFirst', () => {
   it('parses instants and parks unparsable ones last', () => {
@@ -66,11 +67,11 @@ describe('startedAtMs / sortNewestFirst', () => {
 });
 
 describe('entrySourceBucket', () => {
-  it('buckets a missing source onto the Spotify poll hook', () => {
-    expect(entrySourceBucket(entry({ started_at: '2026-01-01T00:00:00Z' }))).toBe('spotify');
+  it('buckets a missing or blank source as unknown, never Spotify', () => {
+    expect(entrySourceBucket(entry({ started_at: '2026-01-01T00:00:00Z' }))).toBe('unknown');
     expect(
       entrySourceBucket(entry({ started_at: '2026-01-01T00:00:00Z', source: '  ' }))
-    ).toBe('spotify');
+    ).toBe('unknown');
   });
 
   it('recognises Spotify and the local media-session sources', () => {
@@ -93,13 +94,15 @@ describe('filterEntries', () => {
       started_at: localIso(2026, 5, 14, 9),
       title: 'Morning Song',
       artist: 'Alpha',
-      album: 'First Light'
+      album: 'First Light',
+      source: 'spotify'
     }),
     entry({
       started_at: localIso(2026, 5, 10, 9),
       title: 'Mid Week',
       artist: 'Beta',
-      album: 'Second'
+      album: 'Second',
+      source: 'spotify'
     }),
     entry({
       started_at: localIso(2026, 3, 1, 9),
@@ -158,6 +161,23 @@ describe('filterEntries', () => {
     ).toEqual(['Ancient Track']);
     expect(
       filterEntries(entries, { query: '', range: 'all', source: 'spotify', nowMs: NOW }).map(
+        (e) => e.title
+      )
+    ).toEqual(['Morning Song', 'Mid Week']);
+  });
+
+  it('sends entries without a source to the unknown filter, not Spotify', () => {
+    const unsourced = [
+      ...entries,
+      entry({ started_at: localIso(2026, 5, 12, 9), title: 'No Source', source: null })
+    ];
+    expect(
+      filterEntries(unsourced, { query: '', range: 'all', source: 'unknown', nowMs: NOW }).map(
+        (e) => e.title
+      )
+    ).toEqual(['No Source']);
+    expect(
+      filterEntries(unsourced, { query: '', range: 'all', source: 'spotify', nowMs: NOW }).map(
         (e) => e.title
       )
     ).toEqual(['Morning Song', 'Mid Week']);
@@ -319,6 +339,88 @@ describe('weekly recap', () => {
     );
     expect(recap.topArtists).toHaveLength(2);
     expect(recap.topTracks).toHaveLength(2);
+  });
+});
+
+describe('DST-safe local week and range boundaries', () => {
+  const priorTZ = process.env.TZ;
+
+  afterEach(() => {
+    process.env.TZ = priorTZ;
+  });
+
+  it('ends the spring-forward week at local Monday midnight, not an hour later', () => {
+    process.env.TZ = 'America/New_York';
+    // Week of Mon 2 Mar 2026: DST starts Sun 8 Mar 2026 at 02:00.
+    const now = new Date(2026, 2, 4, 12, 0, 0, 0).getTime();
+    const weekStart = startOfLocalWeek(now);
+    expect(weekStart).toBe(new Date(2026, 2, 2, 0, 0, 0, 0).getTime());
+    expect(localDayKey(weekStart)).toBe('2026-03-02');
+
+    const recap = buildWeeklyRecap(
+      [
+        entry({
+          started_at: new Date(2026, 2, 8, 23, 30, 0, 0).toISOString(),
+          title: 'Sunday late'
+        }),
+        entry({
+          started_at: new Date(2026, 2, 9, 0, 0, 0, 0).toISOString(),
+          title: 'Next Monday'
+        })
+      ],
+      now
+    );
+    expect(recap.weekEnd).toBe(new Date(2026, 2, 9, 0, 0, 0, 0).getTime());
+    expect(localDayKey(recap.weekEnd)).toBe('2026-03-09');
+    // 2 Mar 00:00 EST → 9 Mar 00:00 EDT is 167 real hours, not 168.
+    expect(recap.weekEnd - recap.weekStart).toBe(7 * DAY_MS - 3_600_000);
+    expect(recap.plays).toBe(1);
+  });
+
+  it('keeps the whole fall-back Sunday inside the week', () => {
+    process.env.TZ = 'America/New_York';
+    // Week of Mon 26 Oct 2026: DST ends Sun 1 Nov 2026 at 02:00.
+    const now = new Date(2026, 9, 28, 12, 0, 0, 0).getTime();
+    const recap = buildWeeklyRecap(
+      [
+        entry({
+          started_at: new Date(2026, 10, 1, 23, 30, 0, 0).toISOString(),
+          title: 'Sunday last hour'
+        }),
+        entry({
+          started_at: new Date(2026, 10, 2, 0, 0, 0, 0).toISOString(),
+          title: 'Next Monday'
+        })
+      ],
+      now
+    );
+    expect(recap.weekStart).toBe(new Date(2026, 9, 26, 0, 0, 0, 0).getTime());
+    expect(recap.weekEnd).toBe(new Date(2026, 10, 2, 0, 0, 0, 0).getTime());
+    expect(localDayKey(recap.weekEnd)).toBe('2026-11-02');
+    // 26 Oct 00:00 EDT → 2 Nov 00:00 EST is 169 real hours.
+    expect(recap.weekEnd - recap.weekStart).toBe(7 * DAY_MS + 3_600_000);
+    expect(recap.plays).toBe(1);
+  });
+
+  it('computes the 7-day range cutoff from local midnight across a DST transition', () => {
+    process.env.TZ = 'America/New_York';
+    const now = new Date(2026, 2, 11, 15, 0, 0, 0).getTime();
+    const sixDaysAgo = entry({
+      started_at: new Date(2026, 2, 4, 0, 30, 0, 0).toISOString(),
+      title: 'In range'
+    });
+    const beforeCutoff = entry({
+      started_at: new Date(2026, 2, 3, 23, 59, 0, 0).toISOString(),
+      title: 'Before range'
+    });
+    expect(
+      filterEntries([sixDaysAgo, beforeCutoff], {
+        query: '',
+        range: '7',
+        source: 'all',
+        nowMs: now
+      }).map((e) => e.title)
+    ).toEqual(['In range']);
   });
 });
 

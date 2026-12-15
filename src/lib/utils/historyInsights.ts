@@ -19,10 +19,10 @@ import type { ListeningEntry } from '#lib/types-generated/ListeningEntry';
 export type RangeFilter = 'all' | '7' | '30';
 
 /** Source filter values, as the segmented control names them. */
-export type SourceFilter = 'all' | 'spotify' | 'computer';
+export type SourceFilter = 'all' | 'spotify' | 'computer' | 'unknown';
 
-/** Where a play came from, bucketed onto the two shipped capture paths. */
-export type SourceBucket = 'spotify' | 'computer';
+/** Where a play came from, plus plays whose source was not recorded. */
+export type SourceBucket = 'spotify' | 'computer' | 'unknown';
 
 export interface ListeningFilters {
   query: string;
@@ -82,8 +82,6 @@ export interface ListeningRecap {
   hours: number[];
 }
 
-const DAY_MS = 86_400_000;
-/** Range filter → days back from `nowMs`; `null` means no cutoff. */
 const RANGE_DAYS: Record<RangeFilter, number | null> = { all: null, '7': 7, '30': 30 };
 
 /** Parsed start instant in ms, or `NaN` when the stored value is unusable. */
@@ -94,17 +92,17 @@ export function startedAtMs(entry: ListeningEntry): number {
 }
 
 /**
- * Bucket a play onto the two capture paths the app has.
+ * Bucket a play by its recorded source.
  *
- * `ListeningEntry.source` is reserved for per-source capture and is `None` on
- * the current single-source hook, which is the Spotify poll. A missing value
- * therefore means Spotify; anything the OS media session reports (MPRIS on
- * Linux, SMTC on Windows) is this computer. An unrecognised future value is
- * grouped with the local sources rather than silently claiming to be Spotify.
+ * `ListeningEntry.source` is reserved for per-source capture; the current
+ * single-source hook writes `None` on every captured entry, so a missing value
+ * is bucketed as `unknown` rather than claiming to be Spotify. Explicit
+ * Spotify values map to Spotify; anything else the OS media session reports
+ * (MPRIS on Linux, SMTC on Windows) is this computer.
  */
 export function entrySourceBucket(entry: ListeningEntry): SourceBucket {
   const raw = (entry.source ?? '').trim().toLowerCase();
-  if (raw === '') return 'spotify';
+  if (raw === '') return 'unknown';
   if (raw.includes('spotify')) return 'spotify';
   return 'computer';
 }
@@ -127,6 +125,18 @@ export function sortNewestFirst(entries: ListeningEntry[]): ListeningEntry[] {
     .map((item) => item.entry);
 }
 
+/**
+ * Local midnight `days` calendar days before the day `ms` falls in. Uses
+ * calendar arithmetic (`setDate`), so a DST transition inside the span cannot
+ * shift the boundary by an hour.
+ */
+export function startOfLocalDaysAgo(ms: number, days: number): number {
+  const date = new Date(ms);
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - days);
+  return date.getTime();
+}
+
 /** Search + range + source, applied client-side to already-loaded entries. */
 export function filterEntries(
   entries: ListeningEntry[],
@@ -134,7 +144,8 @@ export function filterEntries(
 ): ListeningEntry[] {
   const query = filters.query.trim().toLowerCase();
   const days = RANGE_DAYS[filters.range];
-  const cutoff = days === null ? Number.NEGATIVE_INFINITY : filters.nowMs - days * DAY_MS;
+  const cutoff =
+    days === null ? Number.NEGATIVE_INFINITY : startOfLocalDaysAgo(filters.nowMs, days);
   return sortNewestFirst(entries).filter((entry) => {
     if (filters.source !== 'all' && entrySourceBucket(entry) !== filters.source) return false;
     if (days !== null) {
@@ -235,11 +246,21 @@ export function summarise(entries: ListeningEntry[]): ListeningSummary {
 
 /** Local Monday 00:00 of the week containing `nowMs`. */
 export function startOfLocalWeek(nowMs: number): number {
-  const dayStart = startOfLocalDay(nowMs);
-  const date = new Date(dayStart);
+  const date = new Date(startOfLocalDay(nowMs));
   // `getDay()` is 0 for Sunday; a Monday-first week maps Sunday to 6.
   const offset = (date.getDay() + 6) % 7;
-  return dayStart - offset * DAY_MS;
+  // Calendar arithmetic lets the runtime normalise a DST boundary in the span.
+  date.setDate(date.getDate() - offset);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/** Local Monday 00:00 of the week after the one starting `weekStart`. */
+export function endOfLocalWeek(weekStart: number): number {
+  const date = new Date(weekStart);
+  date.setDate(date.getDate() + 7);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
 }
 
 function rank<T>(counts: Map<string, T & { count: number }>, limit: number): T[] {
@@ -259,7 +280,7 @@ export function buildWeeklyRecap(
   limit = 3
 ): ListeningRecap {
   const weekStart = startOfLocalWeek(nowMs);
-  const weekEnd = weekStart + 7 * DAY_MS;
+  const weekEnd = endOfLocalWeek(weekStart);
   const weekEntries = entries.filter((entry) => {
     const time = startedAtMs(entry);
     return Number.isFinite(time) && time >= weekStart && time < weekEnd;

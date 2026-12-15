@@ -15,7 +15,7 @@
    * entry — filters narrow the timeline, never the week's facts.
    */
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     Banner,
     Button,
@@ -101,6 +101,7 @@
   let recapError = $state('');
   let recapFallback = $state('');
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let clearRegionEl = $state<HTMLElement | null>(null);
 
   // Mirror the persisted history section into the retention inputs until the
   // user edits them, then stop overwriting their draft. A successful save
@@ -228,7 +229,10 @@
 
   async function setCapture(next: boolean): Promise<void> {
     if (captureBusy) return;
-    const previous = enabled;
+    // The switch has already synced the new value through its binding, so the
+    // prior state of a toggle is the negation — reading `enabled` here would
+    // read the failed value itself.
+    const previous = !next;
     captureBusy = true;
     try {
       const cfg = await updateConfig({ history: { enabled: next } });
@@ -366,6 +370,18 @@
     source = 'all';
   }
 
+  async function armClear(): Promise<void> {
+    clearArmed = true;
+    await tick();
+    clearRegionEl?.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
+  async function cancelClear(): Promise<void> {
+    clearArmed = false;
+    await tick();
+    clearRegionEl?.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
   function goNow(): void {
     if (onnavigate) onnavigate('dashboard');
     else currentView.set('dashboard');
@@ -456,9 +472,9 @@
           <Stat
             label={t('history.statsPlays')}
             value={number(summary.plays)}
-            detail={filtered.length === entries.length
+            detail={filtered.length === entries.length && entries.length === total
               ? t('history.statsPlaysAllDetail')
-              : t('history.statsPlaysDetail', { total: entries.length })}
+              : t('history.statsPlaysDetail', { total })}
           />
           <Stat
             label={t('history.statsArtists')}
@@ -526,7 +542,8 @@
             options={[
               { value: 'all', label: t('history.sourceAll') },
               { value: 'spotify', label: t('history.sourceSpotify') },
-              { value: 'computer', label: t('history.sourceComputer') }
+              { value: 'computer', label: t('history.sourceComputer') },
+              { value: 'unknown', label: t('history.sourceUnknown') }
             ]}
           />
         </div>
@@ -620,6 +637,11 @@
               detail={t('history.statsArtistsDetail')}
             />
           </div>
+          {#if entries.length < total}
+            <p class="recap__note">
+              {t('history.recapLoadedNote', { shown: entries.length, total })}
+            </p>
+          {/if}
 
           <div class="recap__columns">
             <div class="recap__column">
@@ -661,8 +683,11 @@
                     style:height={`${count === 0 ? 2 : Math.max(4, (count / clockPeak) * 100)}%`}
                     aria-hidden="true"
                   ></span>
-                  <span class="clock__label" aria-label={t('history.recapHourLabel', { hour, count })}>
+                  <span class="clock__label" aria-hidden="true">
                     {hour % 6 === 0 ? `${hour}` : ''}
+                  </span>
+                  <span class="sr-only">
+                    {t('history.recapHourLabel', { hour, count })}
                   </span>
                 </li>
               {/each}
@@ -717,7 +742,7 @@
               {t('history.exportAction')}
             </Button>
           </div>
-          <div class="history__action-group history__action-group--danger">
+          <div class="history__action-group history__action-group--danger" bind:this={clearRegionEl}>
             {#if clearArmed}
               <Banner tone="danger" title={t('history.clearConfirmTitle')}>
                 {t('history.clearConfirmBody', { count: total })}
@@ -731,7 +756,7 @@
                 >
                   {t('history.clearConfirmAction')}
                 </Button>
-                <Button variant="ghost" size="sm" onclick={() => (clearArmed = false)}>
+                <Button variant="ghost" size="sm" onclick={() => void cancelClear()}>
                   {t('history.clearCancel')}
                 </Button>
               </div>
@@ -741,7 +766,7 @@
                 variant="destructive"
                 size="sm"
                 icon="trash"
-                onclick={() => (clearArmed = true)}
+                onclick={() => void armClear()}
               >
                 {t('history.clearAction')}
               </Button>
@@ -779,6 +804,7 @@
                 min="0"
                 max={RETENTION_MAX_DAYS}
                 step="1"
+                aria-describedby="history-retention-days-hint"
                 bind:value={retentionDays}
                 oninput={() => (retentionDirty = true)}
               />
@@ -791,6 +817,7 @@
                 min={ENTRIES_MIN}
                 max={ENTRIES_MAX}
                 step="100"
+                aria-describedby="history-retention-max-hint"
                 bind:value={retentionMax}
                 oninput={() => (retentionDirty = true)}
               />
@@ -1067,6 +1094,11 @@
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: var(--sp-4);
     min-width: 0;
+  }
+  .recap__note {
+    margin: var(--sp-2) 0 0;
+    color: var(--fg-subtle);
+    font-size: var(--fs-xs);
   }
   .recap__columns {
     display: grid;

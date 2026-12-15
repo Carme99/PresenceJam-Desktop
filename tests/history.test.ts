@@ -320,7 +320,7 @@ describe('History page filters', () => {
     expect(container.textContent).toContain(t('history.noMatchesBody'));
   });
 
-  it('filters Spotify plays from plays captured on this computer', async () => {
+  it('filters plays by their recorded source, with unsourced plays as Unknown', async () => {
     const { container } = render(History);
     await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(4));
 
@@ -328,8 +328,12 @@ describe('History page filters', () => {
     await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(1));
     expect(container.querySelector('.track__title')?.textContent).toBe('Older Song');
 
-    await fireEvent.change(radio(container, 'history-source', 'spotify'));
+    // The three plays with no recorded source are Unknown, not Spotify.
+    await fireEvent.change(radio(container, 'history-source', 'unknown'));
     await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(3));
+
+    await fireEvent.change(radio(container, 'history-source', 'spotify'));
+    await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(0));
   });
 });
 
@@ -366,7 +370,20 @@ describe('History page stats', () => {
     const input = container.querySelector('#history-search') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'Older' } });
     await waitFor(() => expect(statValue(container, t('history.statsPlays'))).toBe('1'));
-    expect(container.textContent).toContain('of 4 recorded'.replace('4', '4'));
+    expect(container.textContent).toContain(t('history.statsPlaysDetail', { total: 4 }));
+  });
+
+  it('does not claim all recorded when more plays exist than were loaded', async () => {
+    snapshot = { ...snapshot, total: 10_000 };
+    const { container } = render(History);
+    await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(4));
+
+    expect(statValue(container, t('history.statsPlays'))).toBe('4');
+    expect(container.textContent).toContain(t('history.statsPlaysDetail', { total: 10_000 }));
+    expect(container.textContent).not.toContain(t('history.statsPlaysAllDetail'));
+    expect(container.textContent).toContain(
+      t('history.recapLoadedNote', { shown: 4, total: 10_000 })
+    );
   });
 });
 
@@ -384,6 +401,10 @@ describe('History page weekly recap', () => {
     expect(container.textContent).toContain(t('history.recapTopTracks'));
     const bars = [...clock.querySelectorAll('.clock__bar')];
     expect(bars.some((bar) => (bar as HTMLElement).style.height !== '2%')).toBe(true);
+    // Every slot carries screen-reader text announcing the hour and count.
+    const spoken = [...clock.querySelectorAll('.clock__slot .sr-only')];
+    expect(spoken).toHaveLength(24);
+    expect(spoken.every((node) => (node.textContent ?? '').trim().length > 0)).toBe(true);
   });
 
   it('shows the quiet-week empty state and disables the PNG action', async () => {
@@ -545,6 +566,29 @@ describe('History page export and clear', () => {
     expect(invoke).not.toHaveBeenCalledWith('clear_listening_history');
     expect(container.querySelectorAll('.track').length).toBe(4);
   });
+
+  it('moves focus to the confirm action when arming and restores it on cancel', async () => {
+    const { container } = render(History);
+    await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(4));
+
+    const trigger = buttonByText(container, t('history.clearAction')) as HTMLButtonElement;
+    trigger.focus();
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(container.textContent).toContain(t('history.clearConfirmTitle')));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        buttonByText(container, t('history.clearConfirmAction'))
+      )
+    );
+
+    await fireEvent.click(
+      buttonByText(container, t('history.clearCancel')) as HTMLButtonElement
+    );
+    await waitFor(() => expect(container.textContent).not.toContain(t('history.clearConfirmTitle')));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(buttonByText(container, t('history.clearAction')))
+    );
+  });
 });
 
 describe('History page retention controls', () => {
@@ -556,6 +600,10 @@ describe('History page retention controls', () => {
     const max = container.querySelector('#history-retention-max') as HTMLInputElement;
     expect(days.value).toBe('365');
     expect(max.value).toBe('50000');
+    expect(days.getAttribute('aria-describedby')).toBe('history-retention-days-hint');
+    expect(max.getAttribute('aria-describedby')).toBe('history-retention-max-hint');
+    expect(container.querySelector('#history-retention-days-hint')).not.toBeNull();
+    expect(container.querySelector('#history-retention-max-hint')).not.toBeNull();
 
     await fireEvent.input(days, { target: { value: '30' } });
     await fireEvent.input(max, { target: { value: '1000' } });
@@ -600,6 +648,22 @@ describe('History page retention controls', () => {
         patch: { history: { enabled: false } }
       })
     );
+  });
+
+  it('rolls the switch back and shows an error when update_config rejects', async () => {
+    const { container } = render(History);
+    await waitFor(() => expect(container.querySelectorAll('.track').length).toBe(4));
+    const toggle = container.querySelector('.ui-switch__input') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+
+    invoke.mockRejectedValueOnce(new Error('refused'));
+    await fireEvent.click(toggle);
+
+    await waitFor(() => expect(container.textContent).toContain(t('history.recordFailed')));
+    await waitFor(() =>
+      expect((container.querySelector('.ui-switch__input') as HTMLInputElement).checked).toBe(true)
+    );
+    expect(container.textContent).not.toContain(t('history.recordOff'));
   });
 });
 
