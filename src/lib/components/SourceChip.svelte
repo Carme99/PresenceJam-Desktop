@@ -12,6 +12,7 @@
    *   Spotify                               ← the Spotify Web API answered
    *   Spotify · Not configured              ← no client id / no account
    *   This computer · No media session      ← the bus exists, no player
+   *   This computer · No active session     ← players registered, none answer
    *   This computer · Not available         ← macOS: no OS source exists
    *   Source · Checking… / Not checked      ← in flight / no report
    *
@@ -36,7 +37,7 @@
   let view = $derived(deriveSourceChip(report, phase));
 
   let countLabel = $derived(
-    view.playerCount === null ? null : tCount('sources.playerCount', view.playerCount)
+    view.playerCount === null ? null : tCount(view.playerCountKey, view.playerCount)
   );
 
   let tooltip = $derived(

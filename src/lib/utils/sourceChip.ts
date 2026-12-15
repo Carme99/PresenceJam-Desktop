@@ -19,7 +19,8 @@
  * `auto` follows the documented read order of the poll loop: the OS source
  * first, Spotify as the fallback — so a ready system session is shown as the
  * answering source, and a "no session" probe falls through to Spotify's state
- * (with the system detail kept in the tooltip so the fallback is visible).
+ * with the system detail kept in the chip's detail/tooltip so the fallback is
+ * visible.
  *
  * Pure: no `invoke`, no stores, no i18n lookups (it returns `TKey`s so the copy
  * lives in the eight dictionaries and the tests can assert on keys).
@@ -47,6 +48,9 @@ export type SourceChipState =
 /** Fetch lifecycle as the component sees it. */
 export type SourceChipPhase = 'checking' | 'ok' | 'failed';
 
+/** Which count copy fits the state: normal sessions, or registered-but-none-active. */
+export type SourcePlayerCountKey = 'sources.playerCount' | 'sources.playerCountInactive';
+
 export interface SourceChipView {
   state: SourceChipState;
   /** Concrete source name shown on the chip. */
@@ -58,6 +62,8 @@ export interface SourceChipView {
   detail: string;
   /** `null` when the probe did not enumerate anything. */
   playerCount: number | null;
+  /** Plural base key for the player count label. */
+  playerCountKey: SourcePlayerCountKey;
 }
 
 const STATE_COPY: Record<
@@ -102,7 +108,8 @@ export function deriveSourceChip(
       stateKey: 'sources.stateChecking',
       tone: 'neutral',
       detail: '',
-      playerCount: null
+      playerCount: null,
+      playerCountKey: 'sources.playerCount'
     };
   }
   if (phase === 'failed' || !report) {
@@ -112,7 +119,8 @@ export function deriveSourceChip(
       stateKey: 'sources.stateUnknown',
       tone: 'neutral',
       detail: '',
-      playerCount: null
+      playerCount: null,
+      playerCountKey: 'sources.playerCount'
     };
   }
 
@@ -127,7 +135,8 @@ export function deriveSourceChip(
       stateKey: mapped.key,
       tone: mapped.tone,
       detail: report.spotify.detail ?? '',
-      playerCount: null
+      playerCount: null,
+      playerCountKey: 'sources.playerCount'
     };
   }
 
@@ -141,21 +150,29 @@ export function deriveSourceChip(
         stateKey: 'sources.stateUnsupported',
         tone: 'neutral',
         detail: system.detail ?? '',
-        playerCount: null
+        playerCount: null,
+        playerCountKey: 'sources.playerCount'
       };
     }
     const mapped = fromState(system.state);
+    // "No session" with players registered means no session can answer
+    // (stopped/unreadable), not that no player is registered. Use distinct
+    // state copy and count wording so the two never contradict each other.
+    const hasInactive = mapped.state === 'noSession' && playerCount !== null && playerCount > 0;
     return {
       state: mapped.state,
       labelKey: systemLabelKey(report),
-      stateKey: mapped.key,
+      stateKey: hasInactive ? 'sources.stateNoActiveSession' : mapped.key,
       tone: mapped.tone,
       detail: system.detail ?? '',
-      playerCount
+      playerCount,
+      playerCountKey: hasInactive ? 'sources.playerCountInactive' : 'sources.playerCount'
     };
   }
 
-  // `auto`: the OS source is consulted first, Spotify is the fallback.
+  // `auto`: the OS source is consulted first, Spotify is the fallback. A ready
+  // OS session answers; otherwise Spotify's state is shown with the system
+  // detail kept alongside it so why the fallback happened stays visible.
   if (report.system_source_supported && system.state === 'ready') {
     return {
       state: 'ready',
@@ -163,17 +180,22 @@ export function deriveSourceChip(
       stateKey: 'sources.stateReady',
       tone: 'success',
       detail: system.detail ?? '',
-      playerCount
+      playerCount,
+      playerCountKey: 'sources.playerCount'
     };
   }
   const mapped = fromState(report.spotify.state);
+  const detail = [system.detail ?? '', report.spotify.detail ?? '']
+    .filter((part) => part.trim() !== '')
+    .join(' · ');
   return {
     state: mapped.state,
     labelKey: 'sources.spotify',
     stateKey: mapped.key,
     tone: mapped.tone,
-    detail: report.spotify.detail ?? '',
-    playerCount: null
+    detail,
+    playerCount: null,
+    playerCountKey: 'sources.playerCount'
   };
 }
 

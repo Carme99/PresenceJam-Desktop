@@ -465,8 +465,10 @@ applies, in order:
    unknown one, then the larger value wins. Linux takes the MPRIS signal relay's
    timestamp for the player (resolved through `GetNameOwner`, since the relay
    sees the bus's unique name) and falls back to this source's own "last poll
-   that saw the player `Playing`" clock when no signal exists. Windows uses the
-   session's `LastUpdatedTime`.
+   that saw the player `Playing`" clock when no signal exists; both are
+   milliseconds on one process-wide monotonic epoch, so a source rebuild cannot
+   reset one clock against the other. Windows uses the session's
+   `LastUpdatedTime`.
 3. **Stickiness** — the session that answered the previous poll keeps the slot
    on a full tie, so a paused Spotify does not hand over to a paused browser tab
    that registered a moment later.
@@ -492,11 +494,14 @@ loop:
   the cadence. The interval, the track-end clock and the smart sleep are
   untouched.
 - **It degrades quietly.** No session bus (headless host, sandbox without
-  `DBUS_SESSION_BUS_ADDRESS`, daemon not started yet): 6 attempts with bounded
-  exponential backoff (250 ms → 4 s, ≈7.7 s in total), then it stops for the
-  process lifetime and `status().is_live()` is false. Bus death mid-stream ends
-  the iterator and retries under the same schedule. Nothing panics, nothing
-  busy-loops, and the source keeps polling with its own observation clock.
+  `DBUS_SESSION_BUS_ADDRESS`, daemon not started yet): 6 consecutive failed
+  attempts with bounded exponential backoff (250 ms → 4 s, ≈7.7 s in total),
+  then it stops for the process lifetime and `status().is_live()` is false. Bus
+  death mid-stream ends the iterator and re-subscribes; establishing a `Live`
+  subscription resets the failure budget, so repeated bus restarts each get a
+  full bounded schedule instead of exhausting a lifetime cap. Nothing panics,
+  nothing busy-loops, and the source keeps polling with its own observation
+  clock on the same process-wide epoch as the relay.
 - **Its storage is bounded** to 64 senders; past that the map restarts, because
   a fresh map is always correct and merely less informative.
 
@@ -507,15 +512,22 @@ manager is a process-wide singleton while the `PlaybackSource` is rebuilt on a
 would need an `IInspectable`/`TypedEventHandler` kept alive per rebuild. With no
 wake channel to feed, a callback could only set a flag the next poll reads
 anyway. An AppHandle-level subscription that signals the loop is a documented
-follow-up, not something faked here.
+follow-up, not something faked here. SMTC sessions are keyed by
+`SourceAppUserModelId`; a session that cannot report a non-empty app id is
+skipped rather than keyed by its enumeration index, which is not stable across
+polls and would break the stable-key order and cross-poll stickiness.
 
 **What the UI shows.** The Now page's source chip is derived from
 `get_source_health` alone (`src/lib/utils/sourceChip.ts`, unit-tested, then
 browser-tested at 600/760/1200): the concrete source (`Spotify` /
 `This computer · Windows media session` / `This computer · MPRIS`), the health
-state (checking / unknown / ready / no session / not available / not configured
-/ unavailable), and the backend detail plus session count in the tooltip and
-`aria-label`. In `auto` mode a ready OS session is shown as the answering
-source; a `NoSession` probe falls through to Spotify's *local* state, which is
-why the chip can say "not configured" but never "offline" — no network call is
-made to produce it.
+state (checking / unknown / ready / no session / no active media session / not
+available / not configured / unavailable), and the backend detail plus session
+count in the tooltip and `aria-label`. A platform with no registered players
+says "No media session"; a platform with registered players but none answerable
+says "No active media session" and tails the count as registered-but-inactive,
+so the copy never contradicts itself. In `auto` mode a ready OS session is
+shown as the answering source; a `NoSession` probe falls through to Spotify's
+*local* state with the system detail kept in the tooltip so the fallback is
+visible, which is why the chip can say "not configured" but never "offline" —
+no network call is made to produce it.

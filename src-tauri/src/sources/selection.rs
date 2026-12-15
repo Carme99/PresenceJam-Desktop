@@ -26,7 +26,8 @@
 //!    activity" is whatever the platform can honestly supply: on Linux the
 //!    MPRIS event relay's last `PropertiesChanged`/`Seeked` signal for that
 //!    player, falling back to the last poll in which the source observed the
-//!    player `Playing`; on Windows the session's `LastUpdatedTime`.
+//!    player `Playing` (both on one process-wide monotonic epoch); on Windows
+//!    the session's `LastUpdatedTime`.
 //! 3. **Stickiness.** At equal rank and equal recency, the session that
 //!    answered the previous poll wins, so a paused Spotify does not hand over
 //!    to a paused browser tab that registers later.
@@ -108,8 +109,10 @@ pub struct SessionCandidate {
     pub playback: SessionPlayback,
     /// Platform-supplied recency of the last relevant activity, in whatever
     /// monotonic unit the platform uses (microseconds of `LastUpdatedTime`
-    /// ticks, milliseconds since the relay started). Only compared between
-    /// candidates from the same poll, so the unit never has to be converted.
+    /// ticks on Windows; milliseconds on the process-wide monotonic epoch
+    /// shared by the MPRIS relay and source observation clock). Only compared
+    /// between candidates from the same poll, so the unit never has to be
+    /// converted.
     pub last_activity: Option<i64>,
 }
 

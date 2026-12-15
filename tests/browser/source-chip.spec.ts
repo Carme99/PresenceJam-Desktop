@@ -188,6 +188,20 @@ const STATES: Array<{ name: string; payload: Health; state: string; copy: string
     copy: 'No media session'
   },
   {
+    name: 'no active session (players registered)',
+    payload: health({
+      configured_source: 'system',
+      system: {
+        state: 'no_session',
+        detail: 'no active media session',
+        player_count: 2,
+        selected: null
+      }
+    }),
+    state: 'noSession',
+    copy: 'No active media session'
+  },
+  {
     name: 'unsupported (macOS)',
     payload: health({
       platform: 'macos',

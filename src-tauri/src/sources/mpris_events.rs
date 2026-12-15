@@ -33,13 +33,20 @@
 //!
 //! - **No session bus** (headless host, sandbox without `DBUS_SESSION_BUS_ADDRESS`,
 //!   dbus-daemon not started yet): the worker retries on a bounded,
-//!   exponentially-backed-off schedule (6 attempts, 250 ms → 4 s, ≈ 7.7 s in
-//!   total) and then gives up for the lifetime of the process. `running()`
-//!   reports `false` and callers fall back to their own observation clock.
-//!   Nothing panics, nothing busy-loops, and the source keeps polling.
-//! - **Bus dies mid-stream**: the iterator ends, the worker retries under the
-//!   same bounded schedule, and the recorded recency survives (it is only ever
-//!   read as a comparison key).
+//!   exponentially-backed-off schedule (6 consecutive failed attempts,
+//!   250 ms → 4 s, ≈ 7.7 s in total) and then gives up for the lifetime of the
+//!   process. `is_live()` reports `false` and callers fall back to their own
+//!   observation clock. Nothing panics, nothing busy-loops, and the source
+//!   keeps polling.
+//! - **Bus dies mid-stream**: the iterator ends, the worker re-subscribes, and
+//!   the recorded recency survives (it is only ever read as a comparison key).
+//!   Establishing a `Live` subscription resets the failure budget, so repeated
+//!   bus restarts each get the full bounded retry schedule instead of
+//!   exhausting a process-lifetime cap.
+//! - **One shared clock**: every signal timestamp is milliseconds on the same
+//!   process-wide monotonic epoch as `MprisSource`'s observation clock
+//!   ([`now_ms`]), so rebuilding a source cannot reset one clock against the
+//!   other.
 //! - **Storage is bounded**: at most [`MAX_TRACKED_SENDERS`] senders are kept.
 //!   Past that the map is cleared on the next event — a fresh map is always
 //!   correct, just less informative, and it cannot grow without bound on a
@@ -51,14 +58,16 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicU8, Ordering};
-use std::sync::{Mutex, Once};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Senders remembered at once. A desktop has a handful of players; the cap
 /// only exists so a pathological bus cannot grow this map indefinitely.
 pub(super) const MAX_TRACKED_SENDERS: usize = 64;
 
-/// Attempts before the worker gives up for the process lifetime.
+/// Consecutive failed attempts before the worker gives up. A `Live`
+/// subscription resets the budget, so this caps one outage rather than the
+/// whole process lifetime.
 pub(super) const MAX_ATTEMPTS: u32 = 6;
 
 /// Largest backoff between attempts.
@@ -132,10 +141,19 @@ impl RelayStatus {
     }
 }
 
-/// The relay's mutable state. `Instant::now()` is captured once so every
-/// recorded timestamp is on the same monotonic clock.
+/// Process-wide monotonic epoch shared by this relay and `MprisSource`'s
+/// observation clock. Both stamp and compare on this one clock, so rebuilding
+/// a source cannot reset one clock against the other.
+static EPOCH: OnceLock<Instant> = OnceLock::new();
+
+/// Milliseconds on the process-wide monotonic epoch shared with the relay.
+pub(super) fn now_ms() -> i64 {
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as i64
+}
+
+/// The relay's mutable state. Every recorded timestamp is on the shared
+/// process-wide epoch ([`now_ms`]).
 pub(super) struct RelayState {
-    started: Instant,
     phase: AtomicU8,
     events: AtomicU64,
     last_event_ms: AtomicI64,
@@ -145,7 +163,6 @@ pub(super) struct RelayState {
 impl RelayState {
     fn new() -> Self {
         Self {
-            started: Instant::now(),
             phase: AtomicU8::new(RelayPhase::Idle.as_u8()),
             events: AtomicU64::new(0),
             last_event_ms: AtomicI64::new(-1),
@@ -154,7 +171,7 @@ impl RelayState {
     }
 
     fn now_ms(&self) -> i64 {
-        self.started.elapsed().as_millis() as i64
+        now_ms()
     }
 
     fn set_phase(&self, phase: RelayPhase) {
@@ -217,8 +234,9 @@ pub(super) fn ensure_started() {
     });
 }
 
-/// Recency of the last relevant signal from `sender` (a unique bus name),
-/// or `None` when the relay is not live or has not seen that sender.
+/// Recency of the last relevant signal from `sender` (a unique bus name) on
+/// the process-wide epoch, or `None` when no signal was recorded for that
+/// sender.
 pub(super) fn recency_of(sender: &str) -> Option<i64> {
     state().recency_of(sender)
 }
@@ -247,32 +265,39 @@ fn worker() {
 }
 
 /// The retry policy, factored out so the fallback path is provable without a
-/// bus: `connect` is the attempt, `wait` is the delay between attempts. Runs at
-/// most [`MAX_ATTEMPTS`] attempts. Returns the number of attempts made. Pure:
-/// it touches no global state, so a test can drive it with an always-failing
-/// `connect` and inspect the schedule.
+/// bus: `connect` is the attempt, `wait` is the delay between attempts. Up to
+/// [`MAX_ATTEMPTS`] consecutive failures are retried before giving up; a
+/// successful subscription (`Ok`, meaning the stream was `Live` and then
+/// ended) resets the failure budget so repeated bus restarts do not exhaust a
+/// lifetime cap. Returns the total number of attempts made. Pure: it touches
+/// no global state, so tests can drive it with scripted outcomes and inspect
+/// the schedule.
 fn run_attempts<C, W>(mut connect: C, mut wait: W) -> u32
 where
     C: FnMut() -> Result<(), String>,
     W: FnMut(u32),
 {
-    let mut attempt = 0;
-    while attempt < MAX_ATTEMPTS {
+    let mut attempt = 0u32;
+    let mut made = 0u32;
+    loop {
+        made += 1;
         match connect() {
             Ok(()) => {
+                // A `Live` subscription was established and then ended.
                 log::debug!("[SOURCES] MPRIS event relay: subscription ended, retrying");
+                attempt = 0;
             }
             Err(err) => {
+                attempt += 1;
                 log::debug!("[SOURCES] MPRIS event relay: subscribe failed: {err}");
+                if attempt >= MAX_ATTEMPTS {
+                    break;
+                }
             }
         }
-        attempt += 1;
-        if attempt == MAX_ATTEMPTS {
-            break;
-        }
-        wait(attempt - 1);
+        wait(attempt.saturating_sub(1));
     }
-    attempt
+    made
 }
 
 /// Subscribe to the signal family and record every event until the stream
@@ -430,20 +455,38 @@ mod tests {
         assert_eq!(waits.len() as u32, MAX_ATTEMPTS - 1);
     }
 
-    /// A subscription that ends cleanly (bus restarted, daemon went away) is
-    /// retried under the same budget instead of being treated as fatal.
+    /// A live subscription that ends resets the failure budget: two failures
+    /// before it, then a full `MAX_ATTEMPTS` schedule after it, instead of the
+    /// pre-live failures eating into a process-lifetime cap.
     #[test]
-    fn a_stream_that_ends_is_retried_then_given_up() {
-        let mut calls = 0;
+    fn a_live_subscription_resets_the_retry_budget() {
+        let mut outcomes = vec![
+            Err("bus down".to_string()),
+            Err("bus down".to_string()),
+            Ok(()),
+        ];
+        outcomes.extend((0..MAX_ATTEMPTS).map(|_| Err("bus died again".to_string())));
+        let mut idx = 0usize;
+        let mut waits: Vec<u64> = Vec::new();
         let made = run_attempts(
             || {
-                calls += 1;
-                Ok(())
+                let outcome = outcomes[idx].clone();
+                idx += 1;
+                outcome
             },
-            |_| {},
+            |attempt| waits.push(backoff_ms(attempt)),
         );
-        assert_eq!(calls, MAX_ATTEMPTS);
-        assert_eq!(made, MAX_ATTEMPTS);
+        assert_eq!(idx as u32, made);
+        assert_eq!(
+            made,
+            2 + 1 + MAX_ATTEMPTS,
+            "the post-live failure budget must be the full MAX_ATTEMPTS"
+        );
+        assert_eq!(
+            waits,
+            vec![250, 500, 250, 250, 500, 1_000, 2_000, 4_000],
+            "pre-live backoff, 250 ms after the stream ends, then a full post-reset schedule"
+        );
     }
 
     /// Without a session bus the worker must give up quietly and report

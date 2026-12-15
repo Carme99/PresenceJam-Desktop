@@ -1361,10 +1361,11 @@ mod tests {
         assert_eq!(after.state, SystemProbeState::Ready);
 
         // A panicking builder also releases the flag (its panic is caught).
-        let builder_panic = sources::probe_system_source_with(
-            || -> Option<Box<dyn PlaybackSource>> { panic!("builder exploded") },
-            Duration::from_millis(50),
-        );
+        // Wrapped in `probe_when_free` like every other sub-case so a parallel
+        // test holding the in-flight flag cannot turn this into "already in
+        // progress".
+        let builder_panic =
+            probe_when_free(|| -> Option<Box<dyn PlaybackSource>> { panic!("builder exploded") });
         assert_eq!(builder_panic.state, SystemProbeState::Error);
         assert_eq!(
             builder_panic.detail.as_deref(),

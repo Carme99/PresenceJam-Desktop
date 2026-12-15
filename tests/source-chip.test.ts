@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 import { invoke } from '@tauri-apps/api/core';
 import SourceChip from '#lib/components/SourceChip.svelte';
-import { i18n, t } from '#lib/i18n';
+import { i18n, t, tCount } from '#lib/i18n';
 import {
   chipTooltip,
   deriveSourceChip,
@@ -145,8 +145,62 @@ describe('source chip states', () => {
     const el = chip(container) as HTMLElement;
     expect(el.textContent).toContain(t('sources.systemMpris'));
     expect(el.textContent).toContain(t('sources.stateNoSession'));
+    expect(el.textContent).not.toContain(t('sources.stateNoActiveSession'));
     expect(el.getAttribute('aria-label')).toContain('0 media sessions');
     expect(el.getAttribute('aria-label')).not.toContain(t('sources.stateReady'));
+  });
+
+  it('distinguishes registered players with no answerable session from no players', async () => {
+    const { container } = await renderWith(
+      report({
+        system_state: 'no_session',
+        player_count: 2,
+        configured_source: 'system',
+        system_detail: 'no active media session'
+      })
+    );
+    await waitFor(() => expect(chip(container)?.dataset.sourceState).toBe('noSession'));
+    const el = chip(container) as HTMLElement;
+    expect(el.textContent).toContain(t('sources.systemMpris'));
+    expect(el.textContent).toContain(t('sources.stateNoActiveSession'));
+    expect(el.textContent).not.toContain(t('sources.stateNoSession'));
+    // The count copy must not contradict the "no active session" label.
+    expect(el.getAttribute('title')).toContain('2 registered sessions, none active');
+    expect(el.getAttribute('title')).not.toContain('2 media sessions');
+    expect(el.getAttribute('aria-label')).toContain('2 registered sessions, none active');
+  });
+
+  it('uses singular registered-session copy for one inactive player', () => {
+    const view = deriveSourceChip(
+      report({ system_state: 'no_session', player_count: 1, configured_source: 'system' }),
+      'ok'
+    );
+    expect(view.state).toBe('noSession');
+    expect(view.stateKey).toBe('sources.stateNoActiveSession');
+    expect(view.playerCountKey).toBe('sources.playerCountInactive');
+    expect(tCount(view.playerCountKey, 1)).toBe('1 registered session, none active');
+  });
+
+  it('covers the no-active-session copy and count in all eight locales', () => {
+    const locales = ['en', 'de', 'fr', 'es', 'it', 'pl', 'pt', 'nl'] as const;
+    try {
+      for (const locale of locales) {
+        void i18n.set(locale);
+        const view = deriveSourceChip(
+          report({ system_state: 'no_session', player_count: 2, configured_source: 'system' }),
+          'ok'
+        );
+        expect(view.stateKey).toBe('sources.stateNoActiveSession');
+        expect(view.playerCountKey).toBe('sources.playerCountInactive');
+        const stateText = t(view.stateKey);
+        const countText = tCount(view.playerCountKey, 2);
+        expect(stateText).not.toBe('sources.stateNoActiveSession');
+        expect(countText).not.toContain('sources.');
+        expect(countText).toContain('2');
+      }
+    } finally {
+      void i18n.set('en');
+    }
   });
 
   it('reports the OS source as unsupported on macOS without a fake platform suffix', async () => {
@@ -190,8 +244,11 @@ describe('source chip states', () => {
     // The fallback is the answering source, and it is named as such.
     expect(el.textContent).toContain(t('sources.spotify'));
     expect(el.textContent).not.toContain(t('sources.systemMpris'));
-    // No player count on a Spotify answer: the probe did not enumerate for it.
-    expect(el.getAttribute('aria-label')).not.toContain('media session');
+    // No player count on a Spotify answer: the probe did not enumerate for it,
+    // but the system detail that caused the fallback is kept visible.
+    expect(el.getAttribute('aria-label')).not.toContain('0 media sessions');
+    expect(el.getAttribute('title')).toContain('no active media session');
+    expect(el.getAttribute('aria-label')).toContain('no active media session');
   });
 
   it('surfaces a probe error with the danger tone', async () => {
@@ -261,7 +318,8 @@ describe('source chip derivation is pure and total', () => {
       stateKey: 'sources.stateReady',
       tone: 'success',
       detail: '',
-      playerCount: null
+      playerCount: null,
+      playerCountKey: 'sources.playerCount'
     };
     expect(chipTooltip(view, { state: 'Ready', players: null })).toBe('Ready');
     expect(chipTooltip(view, { state: 'Ready', players: '2 media sessions' })).toBe(

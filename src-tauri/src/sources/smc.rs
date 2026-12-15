@@ -20,7 +20,9 @@
 //!   [`super::selection`] policy — the same rule Linux uses. `Playing` beats
 //!   `Paused`; then the session whose `LastUpdatedTime` is newest wins; then
 //!   the session that answered the previous poll; then the lexicographically
-//!   smallest app id. `Stopped`/unreadable sessions never answer. Before
+//!   smallest app id. `Stopped`/unreadable sessions never answer, and a
+//!   session without a stable `SourceAppUserModelId` is skipped rather than
+//!   keyed by enumeration index (which is not stable across polls). Before
 //!   V6-15 the pick was "first `Playing` session in enumeration order", and a
 //!   paused-only desktop produced "no track" even though a paused session has
 //!   a current item.
@@ -246,10 +248,12 @@ fn playback_from_smtc(
 /// Enumerate every registered session into policy candidates.
 ///
 /// The stable key is the session's `SourceAppUserModelId` (the app's identity,
-/// e.g. `Spotify.exe`); a session that cannot report one falls back to its
-/// enumeration index so the key is still stable within a poll. A session whose
-/// playback info or timeline cannot be read still becomes a candidate — with
-/// `Unknown` status or no recency — so one broken app cannot hide the others.
+/// e.g. `Spotify.exe`). A session that cannot report a non-empty app id is
+/// skipped: an enumeration index is not stable across polls, so using it as a
+/// key would break the policy's stable-key contract (and cross-poll
+/// stickiness). A session whose playback info or timeline cannot be read still
+/// becomes a candidate — with `Unknown` status or no recency — so one broken
+/// app cannot hide the others.
 fn enumerate_sessions(
     sessions: &windows_collections::IVectorView<GlobalSystemMediaTransportControlsSession>,
 ) -> Vec<LiveSession> {
@@ -259,17 +263,23 @@ fn enumerate_sessions(
         let Ok(session) = sessions.GetAt(i as u32) else {
             continue;
         };
+        let Some(app_id) = session
+            .SourceAppUserModelId()
+            .ok()
+            .map(|id| id.to_string())
+            .filter(|id| !id.is_empty())
+        else {
+            log::debug!(
+                "[SOURCES] SmcSource: skipping session without SourceAppUserModelId (index {i})"
+            );
+            continue;
+        };
         let status = session
             .GetPlaybackInfo()
             .ok()
             .and_then(|p| p.PlaybackStatus().ok());
         let playback = playback_from_smtc(status);
-        let app_id = session
-            .SourceAppUserModelId()
-            .ok()
-            .map(|id| id.to_string())
-            .filter(|id| !id.is_empty());
-        let key = app_id.unwrap_or_else(|| format!("session-{i}"));
+        let key = app_id;
         // `LastUpdatedTime` lives on the timeline object in 0.62 (it was a
         // session method in 0.61). The returned `DateTime` is a plain struct
         // in 0.62 whose `UniversalTime` field is the i64 ticks — no method

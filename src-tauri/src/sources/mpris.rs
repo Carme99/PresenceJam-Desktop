@@ -28,8 +28,10 @@
 //!   records when each player last spoke. Its per-player recency is the
 //!   policy's documented second tie-break, layered over this source's own
 //!   "last seen playing" observation clock so selection stays useful when no
-//!   bus or no signals are available. The relay never wakes or restructures
-//!   the poll loop — see the module docs in `mpris_events.rs`.
+//!   bus or no signals are available. Both timestamps are milliseconds on one
+//!   process-wide monotonic epoch ([`events::now_ms`]), so rebuilding the
+//!   source does not reset one clock against the other. The relay never wakes
+//!   or restructures the poll loop — see the module docs in `mpris_events.rs`.
 //!
 //! Implementation notes:
 //!
@@ -52,7 +54,6 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::time::Instant;
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::names::OwnedBusName;
@@ -71,14 +72,14 @@ pub struct MprisSource {
     /// Key of the session that answered the previous poll. The selection
     /// policy's step-3 stickiness tie-break (see [`super::selection`]).
     last_active: Option<String>,
-    /// Per-bus-name monotonic timestamp (ms since this source was built) of
-    /// the last poll in which the player was observed `Playing`. This is the
-    /// fallback recency clock for when no event relay is available: it is
-    /// less precise than a signal but honest, and it keeps selection from
-    /// depending on enumeration order on a bus without signals.
+    /// Per-bus-name monotonic timestamp (ms on the process-wide epoch shared
+    /// with the relay) of the last poll in which the player was observed
+    /// `Playing`. This is the fallback recency clock for when no event relay
+    /// signal is available: it is less precise than a signal but honest, and
+    /// it keeps selection from depending on enumeration order on a bus without
+    /// signals. It shares its epoch with the relay so the two remain directly
+    /// comparable across a source rebuild.
     observed_playing: HashMap<String, i64>,
-    /// Start of the observation clock above.
-    started: Instant,
     /// Enumerated-session facts from the most recent poll, for the read-only
     /// health probe. Never contains metadata, only the count and the chosen
     /// bus name.
@@ -90,14 +91,13 @@ impl MprisSource {
         Self {
             last_active: None,
             observed_playing: HashMap::new(),
-            started: Instant::now(),
             probe: None,
         }
     }
 
-    /// Milliseconds on this source's monotonic observation clock.
+    /// Milliseconds on the process-wide monotonic epoch shared with the relay.
     fn now_ms(&self) -> i64 {
-        self.started.elapsed().as_millis() as i64
+        events::now_ms()
     }
 }
 
@@ -272,11 +272,14 @@ fn list_mpris_bus_names(conn: &Connection) -> Result<Vec<OwnedBusName>, SourceEr
 /// `now_ms`.
 ///
 /// Recency is the relay's when the relay has seen that player speak, and this
-/// source's coarse observation otherwise. The two are deliberately **not**
-/// merged by `max`: the observation clock ticks at the polling interval, so
-/// every player observed playing in the same poll would tie at `now_ms` and
-/// drown out the precise signal. The signal is the better measurement whenever
-/// it exists; the observation is the honest fallback when it does not.
+/// source's coarse observation otherwise. Both are milliseconds on the same
+/// process-wide monotonic epoch ([`events::now_ms`]), so they are directly
+/// comparable even after the source is rebuilt; the observation is stamped in
+/// place and the relay timestamp is never merged with `max` because the
+/// observation ticks at the polling interval, so every player observed playing
+/// in the same poll would tie at `now_ms` and drown out the precise signal.
+/// The signal is the better measurement whenever it exists; the observation is
+/// the honest fallback when it does not.
 ///
 /// Pure apart from the `observed` map it owns — no D-Bus, so the whole
 /// multi-player decision is testable with fixture data.
@@ -676,6 +679,45 @@ mod tests {
         assert_eq!(candidates[0].playback, SessionPlayback::Unknown);
         assert_eq!(candidates[1].playback, SessionPlayback::Stopped);
         assert_eq!(selection::select_session(&candidates, None), None);
+    }
+
+    /// A source rebuild must not reset the observation clock against the
+    /// process-wide relay clock: two `MprisSource`s built at different times
+    /// read the same monotonic epoch.
+    #[test]
+    fn source_rebuild_keeps_the_shared_process_epoch() {
+        let first = MprisSource::new();
+        let t0 = first.now_ms();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        let rebuilt = MprisSource::new();
+        let t1 = rebuilt.now_ms();
+        assert!(
+            t1 > t0,
+            "a rebuilt source must stay on the shared epoch (t0={t0}, t1={t1})"
+        );
+    }
+
+    /// After a source rebuild, a fresh observation on the shared epoch must
+    /// beat a stale relay timestamp left over from before the rebuild. The
+    /// pre-rebuild observation (100) and stale relay stamp (90_000) are older
+    /// than the new observation tick (90_500); before the clocks were unified
+    /// the stale relay value outranked the fresh observation near zero.
+    #[test]
+    fn fresh_observation_beats_stale_relay_after_source_clock_reset() {
+        let mut observed = HashMap::new();
+        observed.insert("org.mpris.MediaPlayer2.fresh".to_string(), 100);
+        let sessions = vec![
+            session("org.mpris.MediaPlayer2.stale", "Playing", Some(90_000)),
+            session("org.mpris.MediaPlayer2.fresh", "Playing", None),
+        ];
+        let candidates = build_candidates(&sessions, &mut observed, 90_500);
+        let picked = selection::selected_session(&candidates, None).expect("a session answers");
+        assert_eq!(picked.key, "org.mpris.MediaPlayer2.fresh");
+        let fresh = candidates
+            .iter()
+            .find(|c| c.key.ends_with(".fresh"))
+            .expect("fresh candidate");
+        assert_eq!(fresh.last_activity, Some(90_500));
     }
 
     /// An empty enumeration produces no candidates and no answer.
