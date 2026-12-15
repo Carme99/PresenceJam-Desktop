@@ -7,6 +7,8 @@
   import type { DiagnosticsSnapshot } from '#lib/types';
   import { devLog } from '#lib/utils/dev';
 
+  let { inShell = false }: { inShell?: boolean } = $props();
+
   /**
    * Telemetry-free local diagnostics page (scope-3.3 candidate C5).
    *
@@ -180,7 +182,7 @@
 </script>
 
 <div class="diagnostics">
-  <PageHeader title={t('diagnostics.title')} onBack={goBack} showLogo={false} showThemeToggle={false} />
+  <PageHeader title={t('diagnostics.title')} onBack={goBack} hideBack={inShell} showLogo={false} showThemeToggle={false} />
 
   <div class="toolbar">
     <span class="hint">{t('diagnostics.localOnlyHint')}</span>
@@ -327,7 +329,9 @@
   .diagnostics {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
     padding: var(--sp-5);
     max-width: 980px;
     margin: 0 auto;

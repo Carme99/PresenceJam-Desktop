@@ -92,4 +92,6 @@ export interface LogPayload {
 }
 
 export type { PresenceProfile } from './types-generated/PresenceProfile';
+export type { PresenceHistoryEntry } from './types-generated/PresenceHistoryEntry';
+export type { TrackFingerprint } from './types-generated/TrackFingerprint';
 

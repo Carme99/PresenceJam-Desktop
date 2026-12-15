@@ -244,4 +244,25 @@ describe('navigate with a dirty Settings draft (#817)', () => {
     expect(get(currentView)).toBe('settings');
     expect(get(pendingMenuNav)).toBeNull();
   });
+
+  it('navigates to History through the guard when the draft is clean', async () => {
+    await mountPage(true);
+    currentView.set('settings');
+
+    fireNavigate('history');
+
+    expect(get(currentView)).toBe('history');
+    expect(get(pendingMenuNav)).toBeNull();
+  });
+
+  it('parks a History target while Settings has unsaved edits', async () => {
+    await mountPage(true);
+    currentView.set('settings');
+    settingsDirty.set(true);
+
+    fireNavigate('history');
+
+    expect(get(currentView)).toBe('settings');
+    expect(get(pendingMenuNav)).toBe('history');
+  });
 });

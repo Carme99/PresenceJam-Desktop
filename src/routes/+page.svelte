@@ -12,6 +12,8 @@
   import { devLog } from '#lib/utils/dev';
   import { useListenerTeardown } from '#lib/utils/useAuthListeners';
   import About from '#lib/components/About.svelte';
+  import AppShell from '#lib/components/AppShell.svelte';
+  import History from '#lib/components/History.svelte';
   import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
   import Reconnect from '#lib/components/Reconnect.svelte';
   import { bootView } from '#lib/utils/boot';
@@ -261,6 +263,7 @@
     // The Dashboard is the app itself — the product name needs no translation,
     // and i18n's only literal exception is exactly this.
     dashboard: null,
+    history: 'history.title',
     settings: 'settings.title',
     logs: 'logs.title',
     diagnostics: 'diagnostics.title',
@@ -303,14 +306,16 @@
       <Onboarding />
     {:else if $currentView === 'dashboard'}
       <Dashboard />
+    {:else if $currentView === 'history'}
+      <AppShell view={$currentView} onnavigate={navigateTo}><History onnavigate={navigateTo} /></AppShell>
     {:else if $currentView === 'settings'}
-      <Settings />
+      <AppShell view={$currentView} onnavigate={navigateTo}><Settings inShell /></AppShell>
     {:else if $currentView === 'logs'}
-      <LogViewer />
+      <AppShell view={$currentView} onnavigate={navigateTo}><LogViewer inShell /></AppShell>
     {:else if $currentView === 'diagnostics'}
-      <Diagnostics />
+      <AppShell view={$currentView} onnavigate={navigateTo}><Diagnostics inShell /></AppShell>
     {:else if $currentView === 'about'}
-      <About />
+      <AppShell view={$currentView} onnavigate={navigateTo}><About inShell /></AppShell>
     {:else if $currentView === 'reconnect'}
       <Reconnect />
     {/if}

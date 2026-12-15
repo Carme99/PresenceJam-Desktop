@@ -4,6 +4,7 @@
   import { t } from '#lib/i18n';
 
   const BUILD = import.meta.env.VITE_APP_BUILD ?? 'dev build';
+  let { inShell = false }: { inShell?: boolean } = $props();
 
   function goBack() {
     currentView.set('dashboard');
@@ -52,20 +53,23 @@
         {t('about.reportIssue')}
       </a>
     </div>
-    <button class="btn-secondary" onclick={goBack}>{t('common.backToDashboard')}</button>
+    {#if !inShell}
+      <button class="btn-secondary" onclick={goBack}>{t('common.backToDashboard')}</button>
+    {/if}
   </div>
 </div>
 
 <style>
   .about {
-    min-height: 100vh;
+    height: 100%;
+    min-height: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
     background: var(--bg-base);
     padding: var(--sp-7);
+    overflow-y: auto;
   }
   .about-card {
+    margin: auto;
     width: 100%;
     max-width: 420px;
     padding: var(--sp-8);

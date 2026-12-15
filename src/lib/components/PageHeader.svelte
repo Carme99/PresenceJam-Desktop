@@ -19,6 +19,8 @@
     title: string;
     onBack: () => void;
     backLabel?: string;
+    /** True when the app shell's rail owns navigation (no duplicate Back). */
+    hideBack?: boolean;
     showThemeToggle?: boolean;
     showLogo?: boolean;
     actionLabel?: string;
@@ -29,6 +31,7 @@
     title,
     onBack,
     backLabel,
+    hideBack = false,
     showThemeToggle = true,
     showLogo = true,
     actionLabel = '⧉',
@@ -38,10 +41,12 @@
 </script>
 
 <header class="page-header">
-  <button type="button" class="back-btn btn-secondary" onclick={onBack}>
-    <span aria-hidden="true">←</span>
-    <span>{backLabel ?? t('common.back')}</span>
-  </button>
+  {#if !hideBack}
+    <button type="button" class="back-btn btn-secondary" onclick={onBack}>
+      <span aria-hidden="true">←</span>
+      <span>{backLabel ?? t('common.back')}</span>
+    </button>
+  {/if}
   <div class="title-block">
     {#if showLogo}
       <Logo size={28} title={null} />

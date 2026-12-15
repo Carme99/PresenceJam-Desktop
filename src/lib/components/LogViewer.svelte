@@ -23,7 +23,7 @@
   // When rendered in the detached `logs-detached` window, "Back" pops the
   // pane back into the main window (closes this one) instead of navigating
   // currentView; the in-main-window-only "Pop out" control is hidden.
-  let { detached = false }: { detached?: boolean } = $props();
+  let { detached = false, inShell = false }: { detached?: boolean; inShell?: boolean } = $props();
 
   interface LogEntry {
     seq: number;
@@ -481,7 +481,7 @@
 </script>
 
 <div class="log-viewer">
-  <PageHeader title={t('logs.title')} onBack={goBack} showLogo={false} showThemeToggle={false}
+  <PageHeader title={t('logs.title')} onBack={goBack} hideBack={inShell} showLogo={false} showThemeToggle={false}
     backLabel={detached ? t('settings.popBackIn') : t('common.back')} />
 
   <div class="toolbar">
@@ -558,7 +558,9 @@
   .log-viewer {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
     padding: var(--sp-5);
     max-width: 980px;
     margin: 0 auto;
