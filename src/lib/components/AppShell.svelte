@@ -28,6 +28,8 @@
   let primaryItems = $derived<ShellNavItem[]>([
     { id: 'dashboard', label: t('shell.now'), icon: 'now' },
     { id: 'history', label: t('shell.history'), icon: 'history' },
+    // V6-12: Stats is its own destination; the Wrapped recap lives inside it.
+    { id: 'stats', label: t('shell.stats'), icon: 'stats' },
     { id: 'settings', label: t('shell.settings'), icon: 'settings' }
   ]);
 

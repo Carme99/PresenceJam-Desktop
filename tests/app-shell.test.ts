@@ -39,6 +39,9 @@ describe('V6 Studio app shell', () => {
     expect(buttons).toEqual([
       t('shell.now'),
       t('shell.history'),
+      // V6-12 adds Stats as its own primary destination, between History and
+      // Settings.
+      t('shell.stats'),
       t('shell.settings'),
       t('shell.logs'),
       t('shell.diagnostics'),
