@@ -31,7 +31,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
   }
 }));
 
-import { DETACHED_LABEL, detachedPanes, popIn, reconcileDetachedPanes } from '$lib/stores/detach';
+import { DETACHED_LABEL, detachedPanes, popIn, reconcileDetachedPanes } from '#lib/stores/detach';
 
 // vitest runs with the project root as cwd (its own "RUN <root>" banner).
 const capability = JSON.parse(

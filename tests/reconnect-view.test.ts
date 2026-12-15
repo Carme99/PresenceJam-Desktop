@@ -26,11 +26,11 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 // Static imports: the vi.mock calls above hoist, so the Tauri mocks are in
 // place before the component and its stores load.
-import Reconnect from '$lib/components/Reconnect.svelte';
-import { defaultConfig } from '$lib/stores/config';
-import { resetAuthFlow, setSpotifyPhase, setTeamsPhase } from '$lib/stores/authFlow.svelte';
-import { currentView } from '$lib/stores/app';
-import { t } from '$lib/i18n';
+import Reconnect from '#lib/components/Reconnect.svelte';
+import { defaultConfig } from '#lib/stores/config';
+import { resetAuthFlow, setSpotifyPhase, setTeamsPhase } from '#lib/stores/authFlow.svelte';
+import { currentView } from '#lib/stores/app';
+import { t } from '#lib/i18n';
 
 const CLIENT_ID = 'a'.repeat(32);
 const SYNC_CONNECTED = {

@@ -41,7 +41,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   requestPermission: vi.fn(async () => 'granted'),
   sendNotification: vi.fn(async () => {})
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn(async () => {}),
   popIn: vi.fn(async () => {}),
   focusDetached: vi.fn(async () => {})
@@ -56,9 +56,9 @@ vi.mock('$app/state', () => ({
   }
 }));
 
-import About from '$lib/components/About.svelte';
-import { defaultConfig } from '$lib/stores/config';
-import { t } from '$lib/i18n';
+import About from '#lib/components/About.svelte';
+import { defaultConfig } from '#lib/stores/config';
+import { t } from '#lib/i18n';
 
 const invokeMock = invoke as unknown as Mock;
 const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as {

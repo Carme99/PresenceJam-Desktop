@@ -60,7 +60,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 // The detach store reaches for WebviewWindow at import time; Dashboard and the
 // layout only read the pane flags. `svelte/store` is imported inside the
 // factory because a hoisted `vi.mock` factory cannot use static imports.
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   const { writable } = await import('svelte/store');
   return {
     detachedPanes: writable({ logs: false, settings: false }),
@@ -74,19 +74,19 @@ vi.mock('$lib/stores/detach', async () => {
 
 import { invoke } from '@tauri-apps/api/core';
 import { sendNotification } from '@tauri-apps/plugin-notification';
-import Dashboard from '$lib/components/Dashboard.svelte';
+import Dashboard from '#lib/components/Dashboard.svelte';
 import Layout from '../src/routes/+layout.svelte';
-import { presence } from '$lib/stores/presence';
-import { currentView, settingsDirty, pendingMenuNav } from '$lib/stores/app';
-import { notificationPreferences, setNotificationPreference } from '$lib/stores/notifications';
-import { configStore, defaultConfig } from '$lib/stores/config';
+import { presence } from '#lib/stores/presence';
+import { currentView, settingsDirty, pendingMenuNav } from '#lib/stores/app';
+import { notificationPreferences, setNotificationPreference } from '#lib/stores/notifications';
+import { configStore, defaultConfig } from '#lib/stores/config';
 import {
   HYDRATION_TTL_MS,
   ensureDashboardHydration,
   resetDashboardHydration
-} from '$lib/stores/dashboardHydration';
-import { i18n, t, tCount } from '$lib/i18n';
-import { theme } from '$lib/stores/theme';
+} from '#lib/stores/dashboardHydration';
+import { i18n, t, tCount } from '#lib/i18n';
+import { theme } from '#lib/stores/theme';
 
 const invokeMock = invoke as unknown as Mock;
 const sendNotificationMock = sendNotification as unknown as Mock;

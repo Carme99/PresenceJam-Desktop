@@ -29,7 +29,7 @@ import {
   setTeamsDeviceCode,
   teamsPollMutex,
   tryAcquireTeamsPoll
-} from '$lib/stores/authFlow.svelte';
+} from '#lib/stores/authFlow.svelte';
 
 describe('isSafeHttpUrl (#410)', () => {
   it('accepts an https URL and nothing else', () => {

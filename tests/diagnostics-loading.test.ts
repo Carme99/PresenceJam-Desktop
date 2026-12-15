@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-import Diagnostics from '$lib/components/Diagnostics.svelte';
+import Diagnostics from '#lib/components/Diagnostics.svelte';
 
 beforeEach(() => {
   invoke.mockReset();

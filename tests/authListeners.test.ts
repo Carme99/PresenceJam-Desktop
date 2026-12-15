@@ -46,7 +46,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   }
 }));
 
-import { useAuthListeners, useListenerTeardown } from '$lib/utils/useAuthListeners';
+import { useAuthListeners, useListenerTeardown } from '#lib/utils/useAuthListeners';
 
 const AUTH_EVENTS = [
   'spotify-auth-complete',

@@ -30,8 +30,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
-import type { AppConfig, TrackInfo } from '$lib/types';
-import { configHydrated, configStore, defaultConfig, loadConfig } from '$lib/stores/config';
+import type { AppConfig, TrackInfo } from '#lib/types';
+import { configHydrated, configStore, defaultConfig, loadConfig } from '#lib/stores/config';
 import {
   NOTIFICATION_CLASSES,
   NOTIFICATION_PREFS_MIRROR_KEY,
@@ -45,9 +45,9 @@ import {
   notifyUpdateStaged,
   setNotificationPreference,
   type NotificationPreferences
-} from '$lib/stores/notifications';
-import { t } from '$lib/i18n';
-import Dashboard from '$lib/components/Dashboard.svelte';
+} from '#lib/stores/notifications';
+import { t } from '#lib/i18n';
+import Dashboard from '#lib/components/Dashboard.svelte';
 import Layout from '../src/routes/+layout.svelte';
 
 const TRACK_ACTIONS: NonNullable<TrackInfo['actions']> = {
@@ -140,7 +140,7 @@ vi.mock('@tauri-apps/api/app', () => ({ getVersion: vi.fn(async () => '4.7.0') }
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn(async () => null) }));
 // The detach store reaches for WebviewWindow at import time; the layout only
 // reads the pane flags and adopts the window set.
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   const { writable } = await import('svelte/store');
 
   return {

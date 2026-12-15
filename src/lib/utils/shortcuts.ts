@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
-import { t } from '$lib/i18n';
-import { shortcutBindingsOf, type ShortcutSlot } from '$lib/stores/config';
-import type { AppConfig, ShortcutReason } from '$lib/types';
+import { t } from '#lib/i18n';
+import { shortcutBindingsOf, type ShortcutSlot } from '#lib/stores/config';
+import type { AppConfig, ShortcutReason } from '#lib/types';
 
 /**
  * Issue #968: a `ShortcutReason` from the IPC boundary, defensive against a

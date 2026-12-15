@@ -26,12 +26,12 @@ vi.mock('@tauri-apps/api/event', () => ({
   })
 }));
 
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn().mockResolvedValue(undefined),
   popIn: vi.fn().mockResolvedValue(undefined)
 }));
 
-import LogViewer from '$lib/components/LogViewer.svelte';
+import LogViewer from '#lib/components/LogViewer.svelte';
 
 function emit(level: number, message: string) {
   for (const fn of listeners) fn({ payload: { level, message } });

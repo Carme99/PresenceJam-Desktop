@@ -32,23 +32,23 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => 'granted')
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn(async () => {}),
   popIn: vi.fn(async () => {}),
   focusDetached: vi.fn(async () => {})
 }));
 
-import Reconnect from '$lib/components/Reconnect.svelte';
-import Settings from '$lib/components/Settings.svelte';
+import Reconnect from '#lib/components/Reconnect.svelte';
+import Settings from '#lib/components/Settings.svelte';
 import {
   clientSecretStateOf,
   configStore,
   defaultConfig,
   mergeWizardConfig
-} from '$lib/stores/config';
-import { resetAuthFlow } from '$lib/stores/authFlow.svelte';
-import { currentView } from '$lib/stores/app';
-import type { AppConfig } from '$lib/types';
+} from '#lib/stores/config';
+import { resetAuthFlow } from '#lib/stores/authFlow.svelte';
+import { currentView } from '#lib/stores/app';
+import type { AppConfig } from '#lib/types';
 
 const CLIENT_ID = 'a'.repeat(32);
 const SYNC_CONNECTED = {

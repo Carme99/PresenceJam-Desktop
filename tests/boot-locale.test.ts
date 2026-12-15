@@ -43,7 +43,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 }));
 // The detach store reaches for WebviewWindow at import time; the shell only
 // reads the pane flags.
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   const { writable: store } = await import('svelte/store');
   return {
     detachedPanes: store({ logs: false, settings: false }),
@@ -55,9 +55,9 @@ vi.mock('$lib/stores/detach', async () => {
 
 import { invoke } from '@tauri-apps/api/core';
 import Page from '../src/routes/+page.svelte';
-import { configStore, defaultConfig } from '$lib/stores/config';
-import { i18n } from '$lib/i18n';
-import { currentView } from '$lib/stores/app';
+import { configStore, defaultConfig } from '#lib/stores/config';
+import { i18n } from '#lib/i18n';
+import { currentView } from '#lib/stores/app';
 
 const invokeMock = invoke as unknown as Mock;
 

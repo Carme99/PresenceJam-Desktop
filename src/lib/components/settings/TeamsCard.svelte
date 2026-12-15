@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t } from '$lib/i18n';
-  import { authFlow, teamsPollMutex } from '$lib/stores/authFlow.svelte';
-  import { presence, clearAuthPersistWarning } from '$lib/stores/presence';
-  import { pickReconnectProvider } from '$lib/utils/routeReconnect';
+  import { t } from '#lib/i18n';
+  import { authFlow, teamsPollMutex } from '#lib/stores/authFlow.svelte';
+  import { presence, clearAuthPersistWarning } from '#lib/stores/presence';
+  import { pickReconnectProvider } from '#lib/utils/routeReconnect';
   import DeviceCodeBox from '../DeviceCodeBox.svelte';
   import SettingsCard from './SettingsCard.svelte';
 

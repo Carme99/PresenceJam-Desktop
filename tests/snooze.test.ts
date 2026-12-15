@@ -49,7 +49,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   requestPermission: vi.fn(async () => 'denied'),
   sendNotification: vi.fn()
 }));
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   // A hoisted `vi.mock` factory cannot use a static import (the module under
   // test imports this store at collection time), so `svelte/store` is loaded
   // dynamically here — the same exception `tests/dashboard.test.ts` documents.
@@ -64,11 +64,11 @@ vi.mock('$lib/stores/detach', async () => {
 });
 
 import { invoke } from '@tauri-apps/api/core';
-import Dashboard from '$lib/components/Dashboard.svelte';
-import { configStore, defaultConfig } from '$lib/stores/config';
-import { resetDashboardHydration } from '$lib/stores/dashboardHydration';
-import type { AppConfig } from '$lib/types';
-import { i18n } from '$lib/i18n';
+import Dashboard from '#lib/components/Dashboard.svelte';
+import { configStore, defaultConfig } from '#lib/stores/config';
+import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
+import type { AppConfig } from '#lib/types';
+import { i18n } from '#lib/i18n';
 
 const invokeMock = invoke as unknown as Mock;
 

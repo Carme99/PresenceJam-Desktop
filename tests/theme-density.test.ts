@@ -18,8 +18,8 @@ import { render, cleanup } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
 import { readFileSync } from 'node:fs';
-import PageHeader from '$lib/components/PageHeader.svelte';
-import { theme as themeStore, toggleTheme } from '$lib/stores/theme';
+import PageHeader from '#lib/components/PageHeader.svelte';
+import { theme as themeStore, toggleTheme } from '#lib/stores/theme';
 
 // The header-toggle tests must drive the *same* theme instance the component
 // subscribes to, so both are statically imported (`vi.resetModules` would give
@@ -91,7 +91,7 @@ function installMatchMedia(initialLight: boolean) {
  */
 async function loadThemeModule() {
   vi.resetModules();
-  return await import('$lib/stores/theme');
+  return await import('#lib/stores/theme');
 }
 
 const paintedTheme = () => document.documentElement.getAttribute('data-theme');

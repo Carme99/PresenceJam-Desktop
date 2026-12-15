@@ -12,7 +12,7 @@
     title?: string | null;
   }
   let { size = 28, withWordmark = false, title = 'PresenceJam' }: Props = $props();
-  import { t } from '$lib/i18n';
+  import { t } from '#lib/i18n';
 </script>
 
 {#if withWordmark}

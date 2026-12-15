@@ -1,4 +1,4 @@
-import type { View } from '$lib/stores/app';
+import type { View } from '#lib/stores/app';
 
 /**
  * Which view the boot gate lands the user on (issue #530).

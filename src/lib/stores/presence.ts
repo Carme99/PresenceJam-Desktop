@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
-import { devLog } from '$lib/utils/dev';
-import type { SyncStatus } from '$lib/types';
+import { devLog } from '#lib/utils/dev';
+import type { SyncStatus } from '#lib/types';
 
 /**
  * Presence state shared by every Dashboard mount (#547 finding UiCore#1;

@@ -26,10 +26,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {})
 }));
 
-import Reconnect from '$lib/components/Reconnect.svelte';
-import { defaultConfig } from '$lib/stores/config';
-import { authFlow, resetAuthFlow, setSpotifyPhase } from '$lib/stores/authFlow.svelte';
-import { currentView } from '$lib/stores/app';
+import Reconnect from '#lib/components/Reconnect.svelte';
+import { defaultConfig } from '#lib/stores/config';
+import { authFlow, resetAuthFlow, setSpotifyPhase } from '#lib/stores/authFlow.svelte';
+import { currentView } from '#lib/stores/app';
 
 const CLIENT_ID = 'a'.repeat(32);
 

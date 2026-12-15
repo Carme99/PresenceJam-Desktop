@@ -25,10 +25,10 @@
  */
 import { get, writable } from 'svelte/store';
 import { invoke } from '@tauri-apps/api/core';
-import { devLog } from '$lib/utils/dev';
+import { devLog } from '#lib/utils/dev';
 import { loadConfig } from './config';
 import { hydrate, presence } from './presence';
-import type { SyncStatus } from '$lib/types';
+import type { SyncStatus } from '#lib/types';
 
 /**
  * How long a hydrated snapshot is served from memory. Long enough that the

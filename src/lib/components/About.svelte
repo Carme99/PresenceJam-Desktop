@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { currentView } from '$lib/stores/app';
+  import { currentView } from '#lib/stores/app';
   import Logo from './Logo.svelte';
-  import { t } from '$lib/i18n';
+  import { t } from '#lib/i18n';
 
   const BUILD = import.meta.env.VITE_APP_BUILD ?? 'dev build';
 

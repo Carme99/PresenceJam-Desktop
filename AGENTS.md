@@ -44,11 +44,11 @@ see [`docs/RELEASING.md`](./docs/RELEASING.md).
 | --- | --- | --- |
 | Shell | Tauri 2 | `tauri = "2"` family |
 | Backend language | Rust (edition 2021) | MSRV `1.96` (`src-tauri/Cargo.toml` + `rust-toolchain.toml`) |
-| Frontend framework | SvelteKit with `@sveltejs/adapter-static` | Svelte `5.57`, SvelteKit `2.70` |
-| Frontend language | TypeScript | `5.9` |
-| Build / bundler | Vite | `6.4` |
+| Frontend framework | SvelteKit with `@sveltejs/adapter-static` | Svelte `5.57`, SvelteKit `3.5`, adapter-static `4.0` |
+| Frontend language | TypeScript | `6.0` |
+| Build / bundler | Vite | `8.4` |
 | Test runners | Vitest (`@vitest/coverage-v8`) + Playwright (Chromium and WebKit) | `4.1` / `1.64` |
-| Type checker | `svelte-check` | `4.7` |
+| Type checker | `svelte-check` | `4.8` |
 | Node | npm | `engines.node >= 22`; CI installs Node 24 |
 
 The Rust toolchain pin is **enforced** by `dtolnay/rust-toolchain@1.96` in

@@ -1,13 +1,20 @@
 import pkg from './package.json' with { type: 'json' };
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
+import adapter from "@sveltejs/adapter-static";
 
 // @ts-ignore process may lack node types on fresh installs (CI), or have them (local) — either way this line is fine
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [sveltekit()],
+  plugins: [
+    sveltekit({
+      adapter: adapter({
+        fallback: "index.html",
+      }),
+    }),
+  ],
 
   define: {
     // Injected at build time — version from package.json + ISO build date.

@@ -23,9 +23,9 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
-import Diagnostics from '$lib/components/Diagnostics.svelte';
-import { currentView } from '$lib/stores/app';
-import type { DiagnosticsSnapshot } from '$lib/types';
+import Diagnostics from '#lib/components/Diagnostics.svelte';
+import { currentView } from '#lib/stores/app';
+import type { DiagnosticsSnapshot } from '#lib/types';
 
 /** A snapshot carrying the #244 failed-update-install record. */
 function snapshotWithFailedInstall(): DiagnosticsSnapshot {

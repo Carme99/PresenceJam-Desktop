@@ -20,7 +20,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Static: the i18n barrel is a pure TS module (only .svelte.ts leaf
 // imports need the svelte plugin, configured in vitest.config.js).
-import { t, tCount, i18n, WEEKDAY_KEYS } from '$lib/i18n';
+import { t, tCount, i18n, WEEKDAY_KEYS } from '#lib/i18n';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -635,7 +635,7 @@ describe('<html lang> and cross-webview convergence (#620)', () => {
     document.documentElement.lang = 'en';
     vi.resetModules();
 
-    const reloaded = await import('$lib/i18n/store.svelte');
+    const reloaded = await import('#lib/i18n/store.svelte');
     // A returning user keeps the language the bare key carried…
     expect(document.documentElement.lang).toBe('de');
     expect(localStorage.getItem('presencejam:locale')).toBe('de');
@@ -661,7 +661,7 @@ describe('first-run language detection (#984)', () => {
     document.documentElement.lang = 'en';
     vi.resetModules();
     vi.stubGlobal('navigator', { language: languages[0] ?? 'en', languages: [...languages] });
-    const reloaded = await import('$lib/i18n/store.svelte');
+    const reloaded = await import('#lib/i18n/store.svelte');
     const seen = reloaded.i18n.locale;
     vi.unstubAllGlobals();
     await reloaded.i18n.set('en');
@@ -698,7 +698,7 @@ describe('first-run language detection (#984)', () => {
     document.documentElement.lang = 'en';
     vi.resetModules();
     vi.stubGlobal('navigator', { language: 'es-ES', languages: ['es-ES'] });
-    const reloaded = await import('$lib/i18n/store.svelte');
+    const reloaded = await import('#lib/i18n/store.svelte');
     // The stored mirror is skipped: the OS language wins.
     expect(reloaded.i18n.locale).toBe('es');
     vi.unstubAllGlobals();

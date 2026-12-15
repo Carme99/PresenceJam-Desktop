@@ -3,17 +3,17 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { onMount, onDestroy, tick } from 'svelte';
-  import { currentView } from '$lib/stores/app';
-  import { detachedPanes, focusDetached } from '$lib/stores/detach';
-  import { configStore, loadConfig, saveConfig, clientSecretStateOf } from '$lib/stores/config';
-  import type { ErrorEventPayload, TrackInfo } from '$lib/types';
-  import { devLog } from '$lib/utils/dev';
-  import { appliedTheme, toggleTheme } from '$lib/stores/theme';
-  import { presence, setSyncing, clearSyncFatal } from '$lib/stores/presence';
-  import { notifyTrackChange } from '$lib/stores/notifications';
+  import { currentView } from '#lib/stores/app';
+  import { detachedPanes, focusDetached } from '#lib/stores/detach';
+  import { configStore, loadConfig, saveConfig, clientSecretStateOf } from '#lib/stores/config';
+  import type { ErrorEventPayload, TrackInfo } from '#lib/types';
+  import { devLog } from '#lib/utils/dev';
+  import { appliedTheme, toggleTheme } from '#lib/stores/theme';
+  import { presence, setSyncing, clearSyncFatal } from '#lib/stores/presence';
+  import { notifyTrackChange } from '#lib/stores/notifications';
   import Logo from './Logo.svelte';
-  import { t, tCount, i18n } from '$lib/i18n';
-  import { useListenerTeardown } from '$lib/utils/useAuthListeners';
+  import { t, tCount, i18n } from '#lib/i18n';
+  import { useListenerTeardown } from '#lib/utils/useAuthListeners';
   // #888: the mount-time config read + status snapshot live in a store, so a
   // remount inside the TTL hydrates from memory instead of paying a keychain
   // probe and a lock-taking status snapshot again. The connection badges read
@@ -23,7 +23,7 @@
     ensureDashboardHydration,
     refreshDashboardHydration,
     syncStatusSnapshot
-  } from '$lib/stores/dashboardHydration';
+  } from '#lib/stores/dashboardHydration';
 
 
   /**
@@ -75,7 +75,7 @@
   let teamsConnected = $derived($syncStatusSnapshot?.teams_connected ?? false);
   let currentTrack = $state<TrackInfo | null>(null);
   // #547/#670: statusPreview / presenceGated live in the module-level presence
-  // store (see $lib/stores/presence.ts), written by the always-mounted layout
+  // store (see #lib/stores/presence.ts), written by the always-mounted layout
   // listeners, so a remount shows what the poll loop last reported instead of
   // resetting to "Not configured".
   let availabilityAnnouncement = $state<'listening' | 'cleared' | null>(null);
@@ -357,7 +357,7 @@
   // Issue #762: `ManualStatusUpdated` is ts-rs-generated from
   // `src-tauri/src/events.rs` — a Rust-side field rename fails
   // `npm run check` instead of arriving here as `undefined`.
-  import type { ManualStatus, ManualStatusUpdated } from '$lib/types';
+  import type { ManualStatus, ManualStatusUpdated } from '#lib/types';
   let manualStatus = $state<ManualStatus | null>(null);
   let recentManualStatuses = $state<{ message: string; used_at: string }[]>([]);
   let composerDraft = $state('');

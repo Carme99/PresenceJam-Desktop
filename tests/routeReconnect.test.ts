@@ -14,7 +14,7 @@
  *     crash the banner.
  */
 import { describe, it, expect } from 'vitest';
-import { pickReconnectProvider } from '$lib/utils/routeReconnect';
+import { pickReconnectProvider } from '#lib/utils/routeReconnect';
 
 describe('pickReconnectProvider (#932)', () => {
   it('routes the Teams provider to the Teams reconnect', () => {

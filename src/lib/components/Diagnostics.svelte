@@ -2,10 +2,10 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import PageHeader from './PageHeader.svelte';
-  import { currentView } from '$lib/stores/app';
-  import { t } from '$lib/i18n';
-  import type { DiagnosticsSnapshot } from '$lib/types';
-  import { devLog } from '$lib/utils/dev';
+  import { currentView } from '#lib/stores/app';
+  import { t } from '#lib/i18n';
+  import type { DiagnosticsSnapshot } from '#lib/types';
+  import { devLog } from '#lib/utils/dev';
 
   /**
    * Telemetry-free local diagnostics page (scope-3.3 candidate C5).

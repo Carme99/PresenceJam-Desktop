@@ -24,14 +24,14 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => 'granted')
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn(async () => {}),
   popIn: vi.fn(async () => {}),
   focusDetached: vi.fn(async () => {})
 }));
 
 import { invoke } from '@tauri-apps/api/core';
-import Settings from '$lib/components/Settings.svelte';
+import Settings from '#lib/components/Settings.svelte';
 import {
   configStore,
   defaultConfig,
@@ -39,13 +39,13 @@ import {
   setShortcutBindings,
   shortcutBindingsOf,
   type ShortcutBindings
-} from '$lib/stores/config';
-import { currentView } from '$lib/stores/app';
-import { resetSpotifyAuthFlow, resetTeamsAuthFlow } from '$lib/stores/authFlow.svelte';
-import { presence, INITIAL_PRESENCE } from '$lib/stores/presence';
-import { theme } from '$lib/stores/theme';
-import { i18n, t } from '$lib/i18n';
-import type { ShortcutReason } from '$lib/types';
+} from '#lib/stores/config';
+import { currentView } from '#lib/stores/app';
+import { resetSpotifyAuthFlow, resetTeamsAuthFlow } from '#lib/stores/authFlow.svelte';
+import { presence, INITIAL_PRESENCE } from '#lib/stores/presence';
+import { theme } from '#lib/stores/theme';
+import { i18n, t } from '#lib/i18n';
+import type { ShortcutReason } from '#lib/types';
 
 const invokeMock = invoke as unknown as Mock;
 

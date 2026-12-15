@@ -1,15 +1,15 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
-  import { loadConfig, mergeWizardConfig, saveConfig } from '$lib/stores/config';
-  import type { AppConfig, DeviceCodeResponse } from '$lib/types';
-  import { currentView } from '$lib/stores/app';
-  import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '$lib/stores/authFlow.svelte';
-  import { useAuthListeners } from '$lib/utils/useAuthListeners';
-  import { devLog } from '$lib/utils/dev';
+  import { loadConfig, mergeWizardConfig, saveConfig } from '#lib/stores/config';
+  import type { AppConfig, DeviceCodeResponse } from '#lib/types';
+  import { currentView } from '#lib/stores/app';
+  import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
+  import { useAuthListeners } from '#lib/utils/useAuthListeners';
+  import { devLog } from '#lib/utils/dev';
   import Logo from './Logo.svelte';
   import DeviceCodeBox from './DeviceCodeBox.svelte';
-  import { t } from '$lib/i18n';
+  import { t } from '#lib/i18n';
 
   let step = $state(1);
   let spotifyClientId = $state('');

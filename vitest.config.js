@@ -27,9 +27,9 @@ import appConfig from './vite.config.js';
 //    resolves the app config first (with the same ConfigEnv vitest passes us,
 //    so a future env-dependent app config behaves as it does under
 //    `vite build`), then merges the test-only block over the result.
-//  - the hand-written `$lib` alias is gone on purpose: SvelteKit's plugin
-//    resolves `$lib` from `svelte.config.js` (`files.lib`, the same src/lib),
-//    and it was the hand-written copy that could drift from that mapping.
+//  - the hand-written `$lib` alias is gone on purpose: SvelteKit 3 resolves
+//    `#lib/*` from the `imports` map in package.json (the same src/lib), and
+//    it was the hand-written copy that could drift from that mapping.
 //
 // TWO npm scripts: `npm test` -> `vitest run` (the fast inner loop) and
 // `npm run test:coverage` -> the same run plus the v8 coverage gate. CI's

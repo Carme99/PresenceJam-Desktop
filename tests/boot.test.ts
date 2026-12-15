@@ -8,7 +8,7 @@
  * the one this slice adds.
  */
 import { describe, it, expect } from 'vitest';
-import { bootView } from '$lib/utils/boot';
+import { bootView } from '#lib/utils/boot';
 
 describe('bootView', () => {
   it('lands a complete install on the dashboard', () => {

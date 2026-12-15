@@ -1,4 +1,4 @@
-import type { AuthPhase } from '$lib/stores/authFlow.svelte';
+import type { AuthPhase } from '#lib/stores/authFlow.svelte';
 
 /**
  * Should the Reconnect view start a Spotify OAuth flow on mount?

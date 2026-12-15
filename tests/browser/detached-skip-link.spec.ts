@@ -32,17 +32,68 @@ async function openDetachedPane(page: Page, pane: 'logs' | 'settings'): Promise<
         if (command === 'plugin:event|unlisten') return null;
         if (command === 'load_config') {
           return {
-            polling_interval_secs: 30,
-            teams_poll_interval_secs: 60,
-            track_rule_action: 'append',
-            presence_profiles: {},
-            notifications: { track_change: false, sync_error: true },
-            theme: 'system',
-            density: 'comfortable',
-            client_id: '',
-            client_secret: '',
-            profanity_words: [],
-            profanity_placeholder: '****'
+            spotify: {
+              client_id: '',
+              client_secret_set: false,
+              client_secret_state: 'absent',
+              redirect_uri: 'presencejam://callback'
+            },
+            teams: {
+              status_format: '🎵 {artist} - {track} 🎧',
+              clear_on_pause: true,
+              profanity_filter: true,
+              profanity_placeholder: '****',
+              start_minimized: false,
+              availability_sync: false,
+              presence_gate: true,
+              profanity_extra_words: [],
+              respect_manual_status: true,
+              gate_when_out_of_office: false,
+              gate_when_presenting: false,
+              idle_away_after_seconds: 0,
+              paused_status_format: 'Paused',
+              stopped_status_format: 'Nothing playing on Spotify',
+              preferred_presence: {
+                enabled: false,
+                availability: '',
+                activity: '',
+                expiry_minutes: 60
+              },
+              pre_meeting_suppress_minutes: 0
+            },
+            polling: {
+              default_interval_seconds: 30,
+              minimum_interval_seconds: 10,
+              max_interval_seconds: 60,
+              expiry_buffer_seconds: 10,
+              pause_backoff_max_seconds: 300
+            },
+            logging: {
+              enabled: true,
+              log_level: 'Info',
+              max_file_size_mb: 10,
+              keep_files: 3,
+              presence_history: false
+            },
+            updates: { channel: 'stable' },
+            autostart: false,
+            notifications: {
+              track_change: false,
+              sync_stopped: true,
+              auth_required: true,
+              update_staged: true
+            },
+            locale: 'en',
+            snooze_until: null,
+            status_rules: { quiet_hours: [], track_rules: [] },
+            presence_profiles: [],
+            active_profile: null,
+            playback: { source: 'auto' },
+            shortcuts: {
+              toggle_playback: 'CmdOrCtrl+Alt+P',
+              toggle_sync: 'CmdOrCtrl+Alt+S'
+            },
+            schema_version: 3
           };
         }
         if (command === 'get_sync_status') {

@@ -6,7 +6,7 @@
  * of stored credentials.
  */
 import { describe, it, expect } from 'vitest';
-import { shouldAutoStartSpotifyReconnect } from '$lib/utils/reconnect';
+import { shouldAutoStartSpotifyReconnect } from '#lib/utils/reconnect';
 
 describe('shouldAutoStartSpotifyReconnect', () => {
   it('starts the flow when Spotify is the dead provider', () => {
