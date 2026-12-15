@@ -79,6 +79,7 @@ frontend type-check reads stale generated types.
 ├── CLAUDE.md                # DEPRECATED → AGENTS.md
 ├── CODEOWNERS               # reviewers by path
 ├── CONTRIBUTING.md          # dev setup + standards (mirrors this file)
+├── DESIGN.md                # V6 Studio design contract (tokens, components, IA)
 ├── LICENSE                  # MIT
 ├── README.md                # what the app does + downloads
 ├── SECURITY.md              # security policy + token storage disclosure
@@ -105,6 +106,11 @@ frontend type-check reads stale generated types.
 │   │   ├── stores/          # app, authFlow, config, detach, notifications, presence, theme
 │   │   ├── types-generated/ # gitignored; ts-rs output (Rust → TS)
 │   │   ├── types.ts
+│   │   ├── ui/              # Studio design-system kit: Icon, Button, IconButton,
+│   │   │                    #   Switch, SegmentedControl, Field, Select, Card, Badge,
+│   │   │                    #   Banner, EmptyState, Sheet, Stepper, NavRail,
+│   │   │                    #   SettingRow, RuleCard, Timeline, Stat, Toast, Tooltip,
+│   │   │                    #   StatusPreview (see DESIGN.md)
 │   │   └── utils/
 │   └── routes/
 ├── src-tauri/
@@ -298,12 +304,14 @@ Never write a credential-shaped string into the snapshot directly.
 
 ### Design tokens
 
-`src/app.css` is the design-token source of truth. **No raw hex literals in
-component CSS** outside `app.css` — the v5 polish epic (#725) tracks the
-remaining cleanup; theme preview swatches (#904) and the appearance card
-reset (#970) are already in. Tokens that exist and have no consumer are
-tracked in issue #902 (`remove app.css dead tokens and wire the update banner`)
-and removed by that PR — do not reintroduce them.
+`src/app.css` is the design-token source of truth and [DESIGN.md](./DESIGN.md)
+is the V6 "Studio" design contract (palette roles, type, shape, focus and
+component rules). **No raw hex literals in component CSS** outside `app.css`;
+the Studio palette keeps the existing semantic token names and ladders. Shared
+primitives live in `src/lib/ui/` — consume them instead of adding one-off
+control styles. Theme preview swatches (#904) and the appearance card reset
+(#970) are already in; tokens with no consumer are tracked in issue #902 and
+removed by that PR — do not reintroduce them.
 
 ### Buttons
 

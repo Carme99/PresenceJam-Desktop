@@ -152,8 +152,8 @@ describe('#740 form-control boundaries clear the 3:1 non-text minimum', () => {
 
   it('leaves the decorative divider colour alone, and too weak to pass as a boundary', () => {
     const tokens = themeTokens();
-    expect(tokens.dark?.['--border'], 'dark --border').toBe('#2A2F5A');
-    expect(tokens.light?.['--border'], 'light --border').toBe('#DFE2F0');
+    expect(tokens.dark?.['--border'], 'dark --border').toBe('#252b28');
+    expect(tokens.light?.['--border'], 'light --border').toBe('#e4e1dc');
 
     // If a later "simplification" folds `--border-input` back into `--border`,
     // the assertion above stops measuring a *field* boundary and starts
