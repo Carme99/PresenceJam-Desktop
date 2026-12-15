@@ -125,6 +125,67 @@ describe('Reconnect corrupt-key reset (#766)', () => {
     );
   });
 
+  it('refreshes connection state after a corrupt-key reset so badges no longer read Connected', async () => {
+    let connected = true;
+    invoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'load_config':
+          return {
+            ...structuredClone(defaultConfig),
+            spotify: {
+              ...defaultConfig.spotify,
+              client_id: CLIENT_ID,
+              client_secret_set: true,
+              client_secret_state: 'present'
+            }
+          };
+        case 'get_sync_status':
+          return {
+            is_syncing: false,
+            current_track: null,
+            spotify_connected: connected,
+            teams_connected: connected
+          };
+        case 'reset_local_token_storage':
+          connected = false;
+          return undefined;
+        default:
+          return undefined;
+      }
+    });
+    const { container } = render(Reconnect);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_sync_status'));
+    await waitFor(() =>
+      expect(container.querySelectorAll('.ui-badge')[0]?.textContent).toContain('Connected')
+    );
+    setSpotifyPhase(
+      'error',
+      'The stored tokens encryption key is unusable, so tokens.json cannot be decrypted.'
+    );
+    await waitFor(() => expect(container.textContent).toContain('cannot be read'));
+
+    const armButton = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Reset local token storage'
+    ) as HTMLButtonElement;
+    await fireEvent.click(armButton);
+    await waitFor(() => expect(container.textContent).toContain('tokens.json'));
+    const confirm = [...container.querySelectorAll('.info-box button')].find(
+      (b) =>
+        b.textContent?.trim() === 'Reset local token storage' &&
+        !(b as HTMLButtonElement).disabled
+    );
+    await fireEvent.click(confirm!);
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('reset_local_token_storage'));
+    await waitFor(() =>
+      expect(container.querySelectorAll('.ui-badge')[0]?.textContent).toContain(
+        'Ready to reconnect'
+      )
+    );
+    expect(container.querySelectorAll('.ui-badge')[0]?.textContent).not.toContain('Connected');
+    expect(container.querySelectorAll('.ui-badge')[1]?.textContent).toContain('Ready to reconnect');
+  });
+
   it('offers no reset for an ordinary auth error', async () => {
     const { container } = render(Reconnect);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('get_sync_status'));

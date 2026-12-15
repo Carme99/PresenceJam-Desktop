@@ -494,7 +494,7 @@
   {#if openFolderFeedback}
     <p class="snapshot-feedback" role="status" aria-live="polite">{openFolderFeedback}</p>
   {/if}
-  {#if feedback || openFolderFeedback}
+  {#if feedback}
     <p class="hint copy-hint">{t('logs.copyVisibleHint')}</p>
   {/if}
   {#if seedError && logs.length > 0}

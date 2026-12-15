@@ -11,6 +11,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 type Listener = (event: { payload: unknown }) => void;
 const listeners: Array<{ event: string; fn: Listener }> = [];
@@ -49,11 +51,14 @@ import About from '#lib/components/About.svelte';
 import Reconnect from '#lib/components/Reconnect.svelte';
 import UpdatePrompt from '#lib/components/UpdatePrompt.svelte';
 import { defaultConfig, configHydrated, configStore } from '#lib/stores/config';
-import { resetAuthFlow } from '#lib/stores/authFlow.svelte';
+import { authFlow, resetAuthFlow, setSpotifyPhase } from '#lib/stores/authFlow.svelte';
 import { t, i18n } from '#lib/i18n';
 import type { DiagnosticsSnapshot } from '#lib/types';
 
 const invokeMock = invoke as unknown as Mock;
+const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as {
+  version: string;
+};
 
 function emit(level: number, message: string) {
   for (const listener of [...listeners]) {
@@ -185,6 +190,21 @@ describe('Logs Studio search, copy and refresh', () => {
     await waitFor(() => expect(container.textContent).toContain('second tail'));
     expect(container.textContent).not.toContain('first tail');
   });
+
+  it('does not show the copy hint under an open-folder error', async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_recent_logs') return [];
+      if (cmd === 'open_logs_folder') throw new Error('no file manager');
+      return undefined;
+    });
+    const { container, getByRole } = render(LogViewer);
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([c]) => c === 'get_recent_logs')).toBe(true)
+    );
+    await fireEvent.click(getByRole('button', { name: t('logs.openFolder') }));
+    await waitFor(() => expect(container.textContent).toContain('no file manager'));
+    expect(container.textContent).not.toContain(t('logs.copyVisibleHint'));
+  });
 });
 
 describe('Diagnostics Studio groups', () => {
@@ -238,9 +258,10 @@ describe('About Studio', () => {
   it('renders one version string and real project links', () => {
     const { container } = render(About);
     const version = container.querySelector('.version')?.textContent?.trim() ?? '';
-    expect(version).toContain('5.1.0');
+    expect(version).toContain(pkg.version);
     // One source, one rendering.
-    expect((container.textContent?.match(/5\.1\.0/g) ?? []).length).toBe(1);
+    const versionPattern = new RegExp(pkg.version.replace(/\./g, '\\.'), 'g');
+    expect((container.textContent?.match(versionPattern) ?? []).length).toBe(1);
     const hrefs = [...container.querySelectorAll('.links a')].map((a) => a.getAttribute('href'));
     expect(hrefs.every((href) => href?.startsWith('https://github.com/Carme99/PresenceJam-Desktop'))).toBe(true);
     expect(hrefs.some((href) => href?.endsWith('/blob/main/LICENSE'))).toBe(true);
@@ -297,6 +318,63 @@ describe('Reconnect Studio states and disconnect', () => {
     await waitFor(() =>
       expect(container.textContent).toContain(t('reconnect.disconnectDone'))
     );
+  });
+
+  it('shows ready to reconnect, not missing credentials, after confirmed disconnect', async () => {
+    let connected = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'load_config') {
+        return {
+          ...structuredClone(defaultConfig),
+          spotify: {
+            ...defaultConfig.spotify,
+            client_id: 'a'.repeat(32),
+            client_secret_set: true,
+            client_secret_state: 'present'
+          }
+        };
+      }
+      if (cmd === 'get_sync_status') {
+        return { is_syncing: false, current_track: null, spotify_connected: connected, teams_connected: connected };
+      }
+      if (cmd === 'reset_local_token_storage') {
+        connected = false;
+        return undefined;
+      }
+      return undefined;
+    });
+    const { container, getByRole, getAllByRole } = render(Reconnect);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('get_sync_status'));
+    await waitFor(() =>
+      expect(container.querySelectorAll('.ui-badge')[0]?.textContent).toContain(t('common.connected'))
+    );
+
+    await fireEvent.click(getByRole('button', { name: t('reconnect.disconnectAction') }));
+    const buttons = getAllByRole('button', { name: t('reconnect.disconnectAction') });
+    await fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() =>
+      expect(container.textContent).toContain(t('reconnect.disconnectDone'))
+    );
+    const badges = [...container.querySelectorAll('.ui-badge')];
+    expect(badges[0].textContent).toContain(t('reconnect.readyToReconnect'));
+    expect(badges[1].textContent).toContain(t('reconnect.readyToReconnect'));
+    expect(container.textContent).not.toContain(t('reconnect.missingCredentials'));
+    expect(container.textContent).not.toContain(t('reconnect.spotifyNotConfigured'));
+    expect(getByRole('button', { name: t('settings.reconnectSpotify') })).toBeTruthy();
+  });
+
+  it('starts a new Spotify flow from the connected card even after a prior success', async () => {
+    mockConnected();
+    setSpotifyPhase('done');
+    const { getByRole } = render(Reconnect);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('get_sync_status'));
+
+    await fireEvent.click(getByRole('button', { name: t('settings.reconnectSpotify') }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('start_spotify_reconnect', expect.anything())
+    );
+    expect(authFlow.spotify.phase).toBe('waiting');
   });
 });
 

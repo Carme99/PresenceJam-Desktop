@@ -19,10 +19,15 @@
   let spotifyConnected = $state(false);
   let teamsReconnectedThisSession = $state(false);
 
-  let tokenResetArmed = $state(false);
-  let tokenResetBusy = $state(false);
-  let tokenResetDone = $state('');
-  let tokenResetError = $state('');
+  // One reset flow for both entry points (corrupt-key banner and the
+  // disconnect card). Both call the same destructive command, so they share
+  // one armed/busy/feedback/error state and one confirm handler; only the
+  // intro/success copy differs by source.
+  let resetSource = $state<'corrupt' | 'disconnect'>('corrupt');
+  let resetArmed = $state(false);
+  let resetBusy = $state(false);
+  let resetFeedback = $state('');
+  let resetError = $state('');
 
   const CORRUPT_KEY_MARKERS = [
     'encryption key is unusable',
@@ -38,70 +43,65 @@
     errorLooksLikeCorruptKey(authFlow.spotify.error) || errorLooksLikeCorruptKey(authFlow.teams.error)
   );
 
-  // Shared destructive disconnect: the existing reset command wipes both
-  // providers' saved sign-in data. Per-provider disconnect needs a backend
-  // command that does not exist, so the view offers the one real action that
-  // does, clearly labelled as affecting both, behind a confirmation.
-  let disconnectArmed = $state(false);
-  let disconnectBusy = $state(false);
-  let disconnectFeedback = $state('');
-
-  function armDisconnect() {
-    disconnectArmed = true;
-    disconnectFeedback = '';
-  }
-
-  function cancelDisconnect() {
-    disconnectArmed = false;
-  }
-
-  async function confirmDisconnect() {
-    if (disconnectBusy) return;
-    disconnectBusy = true;
-    disconnectFeedback = '';
+  // Re-read the real backend state for both providers: config credentials
+  // decide "missing"/keychain, `get_sync_status` decides connected vs
+  // disconnected. Used on mount and after any token-storage reset so the
+  // badges never keep stale Connected state or claim missing credentials
+  // when only the tokens were removed.
+  async function refreshConnectionState() {
+    await loadConfig();
+    if (destroyed) return;
+    const hasClientId = !!$configStore.spotify.client_id
+      && $configStore.spotify.client_id.trim() !== '';
+    const secretState = clientSecretStateOf($configStore);
+    const hasClientSecret = secretState === 'present';
+    keychainUnavailable = secretState === 'unavailable';
+    needsSpotify = !hasClientId || (!hasClientSecret && !keychainUnavailable);
     try {
-      await invoke('reset_local_token_storage');
-      devLog('[RECONNECT] disconnect: token storage reset');
-      resetSpotifyAuthFlow();
-      resetTeamsAuthFlow();
-      needsSpotify = true;
+      const status = await invoke<SyncStatus>('get_sync_status');
+      if (destroyed) return;
+      needsTeams = !status.teams_connected;
+      spotifyConnected = status.spotify_connected;
+    } catch {
+      if (destroyed) return;
       needsTeams = true;
       spotifyConnected = false;
-      disconnectArmed = false;
-      disconnectFeedback = t('reconnect.disconnectDone');
-    } catch (e) {
-      console.warn('[RECONNECT] reset_local_token_storage failed:', e);
-      disconnectFeedback = t('reconnect.disconnectFailed', { error: String(e) });
-    } finally {
-      disconnectBusy = false;
     }
   }
 
-  function armTokenReset() {
-    tokenResetArmed = true;
-    tokenResetError = '';
+  function armReset(source: 'corrupt' | 'disconnect') {
+    resetSource = source;
+    resetArmed = true;
+    resetFeedback = '';
+    resetError = '';
   }
 
-  function cancelTokenReset() {
-    tokenResetArmed = false;
+  function cancelReset() {
+    resetArmed = false;
   }
 
-  async function confirmTokenReset() {
-    if (tokenResetBusy) return;
-    tokenResetBusy = true;
-    tokenResetError = '';
+  async function confirmReset() {
+    if (resetBusy) return;
+    resetBusy = true;
+    resetFeedback = '';
+    resetError = '';
     try {
       await invoke('reset_local_token_storage');
-      devLog('[RECONNECT] token storage reset');
+      devLog(`[RECONNECT] token storage reset (${resetSource})`);
       resetSpotifyAuthFlow();
       resetTeamsAuthFlow();
-      tokenResetDone = t('reconnect.resetTokenDone');
-      tokenResetArmed = false;
+      await refreshConnectionState();
+      resetArmed = false;
+      resetFeedback = resetSource === 'disconnect'
+        ? t('reconnect.disconnectDone')
+        : t('reconnect.resetTokenDone');
     } catch (e) {
       console.warn('[RECONNECT] reset_local_token_storage failed:', e);
-      tokenResetError = t('reconnect.resetTokenFailed', { error: String(e) });
+      resetError = resetSource === 'disconnect'
+        ? t('reconnect.disconnectFailed', { error: String(e) })
+        : t('reconnect.resetTokenFailed', { error: String(e) });
     } finally {
-      tokenResetBusy = false;
+      resetBusy = false;
     }
   }
 
@@ -127,27 +127,8 @@
   onMount(async () => {
     devLog('[RECONNECT] onMount: ENTRY');
     if (destroyed) return;
-    await loadConfig();
+    await refreshConnectionState();
     if (destroyed) return;
-
-    const hasClientId = !!$configStore.spotify.client_id
-      && $configStore.spotify.client_id.trim() !== '';
-    if (destroyed) return;
-    const secretState = clientSecretStateOf($configStore);
-    const hasClientSecret = secretState === 'present';
-    keychainUnavailable = secretState === 'unavailable';
-    if (destroyed) return;
-    needsSpotify = !hasClientId || (!hasClientSecret && !keychainUnavailable);
-    try {
-      const status = await invoke<SyncStatus>('get_sync_status');
-      if (destroyed) return;
-      needsTeams = !status.teams_connected;
-      spotifyConnected = status.spotify_connected;
-    } catch {
-      if (destroyed) return;
-      needsTeams = true;
-      spotifyConnected = false;
-    }
 
     devLog('[RECONNECT] needsSpotify=', needsSpotify, 'needsTeams=', needsTeams);
 
@@ -190,8 +171,12 @@
   let spotifyReconnecting = false;
   async function reconnectSpotify() {
     if (spotifyReconnecting) return;
-    if (authFlow.spotify.phase === 'waiting' || authFlow.spotify.phase === 'done' || needsSpotify) return;
+    if (needsSpotify) return;
+    if (authFlow.spotify.phase === 'waiting') return;
     spotifyReconnecting = true;
+    // Always clear a previous success/error phase before starting: the
+    // connected view's Reconnect button must start a real flow even when the
+    // last attempt ended in `done`.
     resetSpotifyAuthFlow();
     devLog('[RECONNECT] reconnectSpotify: ENTRY');
     try {
@@ -315,7 +300,7 @@
 
   // One state per provider — the badge and body read the same derived value,
   // so they can never disagree.
-  type ProviderState = 'connected' | 'waiting' | 'error' | 'missing' | 'keychain' | 'ready';
+  type ProviderState = 'connected' | 'waiting' | 'error' | 'missing' | 'keychain' | 'disconnected';
 
   let spotifyState = $derived<ProviderState>(
     authFlow.spotify.phase === 'waiting'
@@ -330,7 +315,7 @@
               ? 'error'
               : spotifyConnected
                 ? 'connected'
-                : 'ready'
+                : 'disconnected'
   );
 
   let teamsState = $derived<ProviderState>(
@@ -340,7 +325,7 @@
         ? 'error'
         : !needsTeams
           ? 'connected'
-          : 'ready'
+          : 'disconnected'
   );
 
   function stateLabel(state: ProviderState): string {
@@ -473,47 +458,50 @@
         <div class="info-text">
           <strong>{t('reconnect.resetTokenStorage')}</strong>
           <p class="hint">{t('reconnect.tokenStorageUnusable')}</p>
-          {#if tokenResetArmed}
+          {#if resetArmed && resetSource === 'corrupt'}
             <p class="hint">{t('reconnect.resetTokenConfirm')}</p>
           {/if}
-          {#if tokenResetDone}
-            <p class="hint">{tokenResetDone}</p>
+          {#if resetFeedback && resetSource === 'corrupt'}
+            <p class="hint">{resetFeedback}</p>
           {/if}
-          {#if tokenResetError}
-            <p class="error-message" role="alert">{tokenResetError}</p>
+          {#if resetError && resetSource === 'corrupt'}
+            <p class="error-message" role="alert">{resetError}</p>
           {/if}
         </div>
         <div class="actions-row">
-          {#if !tokenResetArmed}
-            <Button variant="destructive" size="sm" onclick={armTokenReset}>{t('reconnect.resetTokenStorage')}</Button>
+          {#if !(resetArmed && resetSource === 'corrupt')}
+            <Button variant="destructive" size="sm" onclick={() => armReset('corrupt')}>{t('reconnect.resetTokenStorage')}</Button>
           {:else}
-            <Button variant="destructive" size="sm" onclick={() => void confirmTokenReset()} disabled={tokenResetBusy} loading={tokenResetBusy}>{t('reconnect.resetTokenStorage')}</Button>
-            <Button variant="outline" size="sm" onclick={cancelTokenReset} disabled={tokenResetBusy}>{t('common.dismiss')}</Button>
+            <Button variant="destructive" size="sm" onclick={() => void confirmReset()} disabled={resetBusy} loading={resetBusy}>{t('reconnect.resetTokenStorage')}</Button>
+            <Button variant="outline" size="sm" onclick={cancelReset} disabled={resetBusy}>{t('common.dismiss')}</Button>
           {/if}
         </div>
       </div>
-    {:else if tokenResetDone}
+    {:else if resetFeedback && resetSource === 'corrupt'}
       <div class="info-box" role="status">
         <div class="info-icon" aria-hidden="true">✓</div>
-        <div class="info-text"><p class="hint">{tokenResetDone}</p></div>
+        <div class="info-text"><p class="hint">{resetFeedback}</p></div>
       </div>
     {/if}
 
     <Card title={t('reconnect.disconnectTitle')} description={t('reconnect.disconnectDescription')}>
-      {#if disconnectFeedback}
-        <p class="hint" role="status">{disconnectFeedback}</p>
+      {#if resetFeedback && resetSource === 'disconnect'}
+        <p class="hint" role="status">{resetFeedback}</p>
       {/if}
-      {#if disconnectArmed}
+      {#if resetError && resetSource === 'disconnect'}
+        <p class="error-message" role="alert">{resetError}</p>
+      {/if}
+      {#if resetArmed && resetSource === 'disconnect'}
         <p class="hint">{t('reconnect.disconnectConfirm')}</p>
         <div class="actions-row">
-          <Button variant="destructive" size="sm" onclick={() => void confirmDisconnect()} disabled={disconnectBusy} loading={disconnectBusy}>
+          <Button variant="destructive" size="sm" onclick={() => void confirmReset()} disabled={resetBusy} loading={resetBusy}>
             {t('reconnect.disconnectAction')}
           </Button>
-          <Button variant="outline" size="sm" onclick={cancelDisconnect} disabled={disconnectBusy}>{t('common.dismiss')}</Button>
+          <Button variant="outline" size="sm" onclick={cancelReset} disabled={resetBusy}>{t('common.dismiss')}</Button>
         </div>
       {:else}
         <div class="actions-row">
-          <Button variant="destructive" size="sm" onclick={armDisconnect}>{t('reconnect.disconnectAction')}</Button>
+          <Button variant="destructive" size="sm" onclick={() => armReset('disconnect')}>{t('reconnect.disconnectAction')}</Button>
         </div>
       {/if}
     </Card>

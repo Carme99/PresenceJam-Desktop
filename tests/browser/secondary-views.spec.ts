@@ -241,9 +241,9 @@ async function expectTargets(page: Page, root: string, label: string): Promise<v
 }
 
 for (const size of SIZES) {
-  test(`secondary views fit at ${size.label}`, async ({ browser }) => {
+  test(`secondary views fit at ${size.label}`, async ({ browser }, testInfo) => {
     const context = await browser.newContext({
-      baseURL: 'http://127.0.0.1:4173',
+      baseURL: testInfo.project.use.baseURL,
       viewport: { width: size.width, height: size.height }
     });
     const page = await context.newPage();
@@ -289,9 +289,9 @@ for (const size of SIZES) {
   });
 }
 
-test('secondary view headings receive focus without a painted outline', async ({ browser }) => {
+test('secondary view headings receive focus without a painted outline', async ({ browser }, testInfo) => {
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: testInfo.project.use.baseURL,
     viewport: { width: 760, height: 860 }
   });
   const page = await context.newPage();

@@ -119,7 +119,7 @@
       devLog('[DIAGNOSTICS] token storage reset');
       feedback = t('diagnostics.resetTokenDone');
       resetArmed = false;
-      await loadSnapshot();
+      await fetchSnapshot();
     } catch (e) {
       console.warn('[DIAGNOSTICS] reset_local_token_storage failed:', e);
       feedback = t('diagnostics.resetTokenFailed', { error: String(e) });
@@ -146,21 +146,18 @@
     }
   }
 
-  async function loadSnapshot() {
-    loadError = '';
-    snapshot = null;
-    try {
-      snapshot = await invoke<DiagnosticsSnapshot>('get_diagnostics_snapshot');
-    } catch (e) {
-      console.warn('[DIAGNOSTICS] get_diagnostics_snapshot failed:', e);
-      loadError = String(e);
-    }
-  }
-
-  async function refreshSnapshot() {
-    if (refreshBusy) return;
-    refreshBusy = true;
-    feedback = '';
+  /**
+   * One snapshot fetch for every caller. `clearFirst` is the initial/retry
+   * path (blank to the collecting state); the refresh path keeps the current
+   * snapshot on screen and reports busy, and the post-reset refresh reuses it
+   * so the view never blanks back to "collecting".
+   */
+  async function fetchSnapshot(options: { clearFirst?: boolean; clearFeedback?: boolean } = {}) {
+    const { clearFirst = false, clearFeedback = false } = options;
+    if (!clearFirst && refreshBusy) return;
+    if (!clearFirst) refreshBusy = true;
+    if (clearFeedback) feedback = '';
+    if (clearFirst) snapshot = null;
     loadError = '';
     try {
       snapshot = await invoke<DiagnosticsSnapshot>('get_diagnostics_snapshot');
@@ -168,8 +165,16 @@
       console.warn('[DIAGNOSTICS] get_diagnostics_snapshot failed:', e);
       loadError = String(e);
     } finally {
-      refreshBusy = false;
+      if (!clearFirst) refreshBusy = false;
     }
+  }
+
+  function loadSnapshot() {
+    return fetchSnapshot({ clearFirst: true });
+  }
+
+  function refreshSnapshot() {
+    return fetchSnapshot({ clearFeedback: true });
   }
 
   onMount(() => {
