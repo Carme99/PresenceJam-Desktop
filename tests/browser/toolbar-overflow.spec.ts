@@ -1,6 +1,6 @@
 /**
  * #948 — the LogViewer and Diagnostics toolbars must not lay their actions
- * out past the pane edge at the shipped default window (600x750).
+ * out past the pane edge at the shipped default window (760x860).
  *
  * This is a REAL-LAYOUT contract, so it lives here and not in jsdom: jsdom
  * has no box model, so `scrollWidth`, `clientWidth` and `getBoundingClientRect`
@@ -8,7 +8,7 @@
  * overflowing CSS. Chromium and WebKit measure the real thing.
  *
  * What is asserted:
- *   - `toolbar.scrollWidth <= toolbar.clientWidth` at 600px in en, de and fr
+ *   - `toolbar.scrollWidth <= toolbar.clientWidth` at the minimum and default widths in en, de and fr
  *     (the issue's own criterion — the row must not overflow its own box);
  *   - every toolbar action button's right edge sits inside the pane's visible
  *     area, so Clear / Open folder / Copy snapshot are actually clickable
@@ -25,23 +25,13 @@ const LOCALES = ['en', 'de', 'fr'] as const;
 type Locale = (typeof LOCALES)[number];
 
 // The shipped default window in src-tauri/tauri.conf.json, and its minimum.
-const DEFAULT_WIDTH = 600;
-const MIN_WIDTH = 400;
+const DEFAULT_WIDTH = 760;
+const MIN_WIDTH = 600;
 
-/**
- * The Dashboard's Diagnostics nav button label per locale — the
- * `dashboard.openDiagnosticsAria` i18n key. Used to navigate to the pane
- * through the real UI rather than through an internal store.
- */
-/** The overflow-menu item's visible label — a different key from the inline
- *  button's aria-label, so it needs its own table (see the nav block below). */
+/** The rail's Diagnostics button label per locale — the `dashboard.diagnostics`
+ *  i18n key. Used to navigate to the pane through the real UI rather than
+ *  through an internal store. */
 const DIAGNOSTICS_MENU_LABEL: Record<Locale, string> = { en: 'Diagnostics', de: 'Diagnose', fr: 'Diagnostics' };
-
-const DIAGNOSTICS_ARIA_LABEL: Record<Locale, string> = {
-  en: 'Open diagnostics',
-  de: 'Diagnose öffnen',
-  fr: 'Ouvrir les diagnostics'
-};
 
 /** One toolbar action's measured geometry, in viewport pixels. */
 interface ToolbarAction {
@@ -228,7 +218,7 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
     for (const locale of LOCALES) {
       const context = await browser.newContext({
         baseURL: 'http://127.0.0.1:4173',
-        viewport: { width, height: 750 }
+        viewport: { width, height: 860 }
       });
       const page = await context.newPage();
       try {
@@ -250,7 +240,7 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
     for (const locale of LOCALES) {
       const context = await browser.newContext({
         baseURL: 'http://127.0.0.1:4173',
-        viewport: { width, height: 750 }
+        viewport: { width, height: 860 }
       });
       const page = await context.newPage();
       void locale;

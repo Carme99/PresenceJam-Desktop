@@ -25,6 +25,12 @@ renamed to the released version and a fresh empty one is opened on top (see
   hidden until saved geometry is applied. Windows and Linux drop the native
   File/Edit/View/Help menu bar; the tray gains **Open Now** and the app menu is
   macOS-only.
+- **Studio Now page (V6-04).** The Now view is rebuilt inside the Studio shell: exact
+  Teams status hero with state, last-updated/expiry meta and a Why? trace; now-playing
+  card with album art, progress/seek and volume capability gates; quick actions (snooze
+  presets, manual-status sheet, profile switcher); a three-item today feed; and a
+  connection/health strip — with loading, paused, gated and error states and copy in all
+  8 locales.
 
 ### Documentation
 

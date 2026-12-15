@@ -5,15 +5,14 @@ import { expect, test, type Page } from '@playwright/test';
  *
  * The Now page lives inside the V6-03a AppShell: the left rail is the only
  * navigation, the content column is capped at 860px, and the page has no
- * horizontal scroll at the shipped 600x700, preview 760x860, wide 1200x860 or
- * the declared 400x500 minimum. The status hero wraps the exact Teams string
- * without truncating it; quick actions and the manual-status sheet are
+ * horizontal scroll at the shipped 760x860 default, the declared 600x700
+ * minimum or the wide 1200x860 layout. The status hero wraps the exact Teams
+ * string without truncating it; quick actions and the manual-status sheet are
  * reachable; the sheet traps focus and returns it on Escape.
  */
 const SIZES = [
-  { label: '400x500 (declared minimum)', width: 400, height: 500 },
-  { label: '600x700 (shipped compact)', width: 600, height: 700 },
-  { label: '760x860 (default)', width: 760, height: 860 },
+  { label: '600x700 (declared minimum)', width: 600, height: 700 },
+  { label: '760x860 (shipped default)', width: 760, height: 860 },
   { label: '1200x860 (wide)', width: 1200, height: 860 }
 ] as const;
 
