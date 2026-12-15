@@ -1211,6 +1211,9 @@ pub fn run() {
             commands::playback::seek,
             history::get_presence_history,
             commands::rules::explain_rules,
+            commands::listening_history::get_listening_history,
+            commands::listening_history::clear_listening_history,
+            commands::listening_history::export_listening_history,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

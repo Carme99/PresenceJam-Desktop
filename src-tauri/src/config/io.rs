@@ -1,6 +1,6 @@
 use super::clamp::{
-    clamp_locale, clamp_logging, clamp_polling, clamp_presence_profiles, clamp_rules,
-    clamp_shortcuts, clamp_teams,
+    clamp_history, clamp_locale, clamp_logging, clamp_polling, clamp_presence_profiles,
+    clamp_rules, clamp_shortcuts, clamp_teams,
 };
 use super::migrate::{
     default_schema_version, migrate_config, stamp_schema_version, SCHEMA_VERSION,
@@ -280,11 +280,12 @@ pub(crate) fn quarantine_corrupt_config(
 /// section can be replaced by its default without rejecting the rest.
 /// `typed_config_keys_match_the_serialized_schema` fails if this list and the
 /// struct ever disagree.
-pub(crate) const TYPED_CONFIG_KEYS: [&str; 16] = [
+pub(crate) const TYPED_CONFIG_KEYS: [&str; 17] = [
     "spotify",
     "teams",
     "polling",
     "logging",
+    "history",
     "updates",
     "playback",
     "autostart",
@@ -361,6 +362,7 @@ pub(crate) fn config_from_sections(root: serde_json::Map<String, serde_json::Val
         teams: field_or_fallback(&root, "teams", Default::default()),
         polling: field_or_fallback(&root, "polling", Default::default()),
         logging: field_or_fallback(&root, "logging", Default::default()),
+        history: field_or_fallback(&root, "history", Default::default()),
         updates: field_or_fallback(&root, "updates", Default::default()),
         playback: field_or_fallback(&root, "playback", Default::default()),
         autostart: field_or_fallback(&root, "autostart", Default::default()),
@@ -693,6 +695,10 @@ pub fn clamped_config(config: &AppConfig) -> AppConfig {
     clamp_teams(&mut cfg.teams);
     clamp_rules(&mut cfg.status_rules);
     clamp_logging(&mut cfg.logging);
+    // V6-11: bound the opt-in listening-history store settings on every save
+    // (and on load through `clamped_config`), so a hand-edited file cannot
+    // persist an unbounded store or a one-day retention window.
+    clamp_history(&mut cfg.history);
     // Issue #869: clamp the profile list + active id on every save
     // (mirrors `clamp_rules` and `clamp_teams`). The active-profile
     // pointer is cleared if its name no longer matches — a Settings

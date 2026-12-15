@@ -10,6 +10,7 @@ pub mod history;
 pub mod http;
 pub mod i18n;
 pub mod keychain;
+pub mod listening_history;
 pub mod macos_deeplink;
 pub mod menu;
 pub mod pkce;

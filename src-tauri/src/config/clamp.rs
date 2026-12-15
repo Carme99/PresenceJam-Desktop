@@ -1,7 +1,7 @@
 use super::schema::{
-    clamp_quiet_hours_window, AppConfig, LoggingConfig, PollingConfig, PreferredPresenceConfig,
-    PresenceProfile, ShortcutsConfig, StatusRulesConfig, TeamsConfig, TrackRuleAction,
-    TrackRuleEntry,
+    clamp_quiet_hours_window, AppConfig, HistoryConfig, LoggingConfig, PollingConfig,
+    PreferredPresenceConfig, PresenceProfile, ShortcutsConfig, StatusRulesConfig, TeamsConfig,
+    TrackRuleAction, TrackRuleEntry,
 };
 use serde::Deserialize;
 pub(crate) fn clamp_polling(cfg: &mut PollingConfig) {
@@ -479,6 +479,19 @@ pub(crate) fn clamp_track_rule_window(rule: &mut TrackRuleEntry) {
 pub(crate) fn clamp_logging(cfg: &mut LoggingConfig) {
     cfg.max_file_size_mb = cfg.max_file_size_mb.clamp(1, 500);
     cfg.keep_files = cfg.keep_files.clamp(1, 20);
+}
+
+/// Bound the opt-in listening-history store settings (V6-11). Mirrors
+/// [`clamp_logging`]: a hand-edited `config.json` could otherwise set
+/// `max_entries = u32::MAX` (unbounded store) or a one-day retention window
+/// that prunes nearly everything. `retention_days = 0` is the documented
+/// "no time-based pruning" value and stays `0`; any other value lands in
+/// `7..=3650`. `max_entries` lands in `100..=500000`.
+pub(crate) fn clamp_history(cfg: &mut HistoryConfig) {
+    cfg.max_entries = cfg.max_entries.clamp(100, 500_000);
+    if cfg.retention_days != 0 {
+        cfg.retention_days = cfg.retention_days.clamp(7, 3650);
+    }
 }
 
 /// Canonicalise the stored UI locale to a tag the app can actually render

@@ -116,6 +116,15 @@ export const defaultConfig: AppConfig = {
     // without bound.
     presence_history: false
   },
+  // V6-11: opt-in local listening-history store. OFF by default (privacy
+  // default) — mirrors Rust `HistoryConfig::default()`. `retention_days: 0`
+  // disables time-based pruning; non-zero values clamp to 7..=3650 and
+  // `max_entries` to 100..=500000 by Rust's `clamp_history`.
+  history: {
+    enabled: false,
+    retention_days: 365,
+    max_entries: 50000
+  },
   // 4.7.0 (issue #678): release channel the updater reads. Mirrors Rust's
   // `UpdatesConfig::default` (`stable`) — the backend resolves the channel
   // from the persisted config on every check, so this is only the pre-load

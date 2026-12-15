@@ -1039,6 +1039,56 @@ where
     Ok(channel)
 }
 
+/// Opt-in local listening-history store (V6-11). **Off by default** — the
+/// privacy default: no listening entries are written unless the user opts in
+/// through `history.enabled`. Existing configs load unchanged via
+/// `#[serde(default)]` on [`AppConfig::history`], and the section keeps its
+/// own unknown-key retention map like every other section (issue #938).
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+pub struct HistoryConfig {
+    /// Master switch for capturing listening entries from the poll loop.
+    /// OFF by default; when false the capture path is a no-op and the history
+    /// file is never written. Existing entries on disk remain readable and
+    /// clearable while disabled.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Days of history to retain. `0` disables time-based pruning (entries are
+    /// still bounded by `max_entries`); any non-zero value is clamped into
+    /// `7..=3650` by `clamp_history`.
+    #[serde(default = "default_history_retention_days")]
+    pub retention_days: u32,
+    /// Maximum entries kept in the store. Oldest entries are pruned first.
+    /// Clamped into `100..=500000` by `clamp_history`.
+    #[serde(default = "default_history_max_entries")]
+    pub max_entries: u32,
+    /// Unknown / future keys NESTED inside this section, retained across
+    /// load→save so a section written by a newer binary is not silently
+    /// stripped by an older one (issue #938).
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(skip)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+pub(crate) fn default_history_retention_days() -> u32 {
+    365
+}
+
+pub(crate) fn default_history_max_entries() -> u32 {
+    50_000
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            retention_days: default_history_retention_days(),
+            max_entries: default_history_max_entries(),
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "../../src/lib/types-generated/")]
 pub struct AppConfig {
@@ -1050,6 +1100,11 @@ pub struct AppConfig {
     pub polling: PollingConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
+    /// Opt-in local listening-history store (V6-11). Additive with
+    /// `#[serde(default)]`; defaults keep it OFF so existing config files load
+    /// unchanged and nothing is recorded until the user opts in.
+    #[serde(default)]
+    pub history: HistoryConfig,
     /// Release channel the updater reads (issue #678).
     #[serde(default)]
     pub updates: UpdatesConfig,
@@ -1241,6 +1296,7 @@ impl Default for AppConfig {
             teams: TeamsConfig::default(),
             polling: PollingConfig::default(),
             logging: LoggingConfig::default(),
+            history: HistoryConfig::default(),
             updates: UpdatesConfig::default(),
             playback: PlaybackConfig::default(),
             autostart: false,

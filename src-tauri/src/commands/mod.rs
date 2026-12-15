@@ -41,9 +41,13 @@
 //!   - `diagnostics` (in crate root) — `get_diagnostics_snapshot`,
 //!     `save_diagnostics_snapshot`
 //!   - `history` (in crate root) — `get_presence_history`
+//!   - `listening_history` — `get_listening_history`,
+//!     `clear_listening_history`, `export_listening_history` (V6-11 opt-in
+//!     local listening-history store)
 //!   - `lib.rs` (crate root) — `detach_pane`
 
 pub mod config;
+pub mod listening_history;
 pub mod logs;
 pub mod misc;
 pub mod onboarding;
@@ -112,7 +116,12 @@ pub fn require_main_window(window: &tauri::Window) -> Result<(), String> {
 /// reachable from a popped-out pane), `set_manual_status`,
 /// `clear_manual_status_command` (status.rs, issue #870: the Dashboard
 /// composer and the tray "Set/Clear manual status" submenu handlers run in
-/// the main window only), `stage_deferred_update` (updater_bg.rs).
+/// the main window only), `stage_deferred_update` (updater_bg.rs),
+/// `get_listening_history`, `clear_listening_history`,
+/// `export_listening_history` (commands/listening_history.rs, V6-11: the
+/// opt-in local listening-history store is private user data; the History UI
+/// lands in the main window in V6-08, and clear/export are side-effecting, so
+/// all three take `window` and reject detached callers first).
 ///
 /// MAIN-ONLY BY CALLER LOCATION (no `window` param, so the guard cannot
 /// run; every `invoke()` call site lives in a main-window-only view):
@@ -238,6 +247,7 @@ mod tests {
             "shortcut_reason",
             "status",
             "rules",
+            "listening_history",
         ] {
             let needle_pub = format!("pub mod {};", group);
             let needle_priv = format!("mod {};", group);
@@ -655,8 +665,8 @@ mod tests {
         // pinned so a quiet add/remove cannot slip past review.
         assert_eq!(
             registered.len(),
-            54,
-            "generate_handler! must register exactly 54 commands -- if this \
+            57,
+            "generate_handler! must register exactly 57 commands -- if this \
              changed, update the matrix, the submodule map, and this count \
              together (issue #771)"
         );

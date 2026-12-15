@@ -809,6 +809,25 @@ pub(crate) fn process_track(
     let stored_is_playing = state.polling.current_track().as_ref().map(|t| t.is_playing);
     let playing_changed = !changed && playback_state_changed(stored_is_playing, track.is_playing);
 
+    // V6-11: opt-in listening-history capture. Runs on the track path (not the
+    // no-track/304 fast paths), is a no-op when `history.enabled` is false or
+    // the track is paused, and dedupes repeated polls / pause→resume of the
+    // same track, so only a genuinely new play is appended. A write failure is
+    // logged inside the helper and never breaks the poll loop.
+    if let Some(cfg) = config.as_ref() {
+        let mut capture = state
+            .session
+            .listening_capture_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::listening_history::capture_poll_now_playing(
+            now,
+            &cfg.history,
+            &mut capture,
+            Utc::now(),
+        );
+    }
+
     // Issue #867: the calendar-boundary lookup the gate re-check consults
     // when deciding whether the re-arm cadence alone is enough. Computed
     // ONCE here so every `gate_recheck_due` call inside this iteration
@@ -1933,6 +1952,16 @@ pub(crate) fn handle_no_track(
     first_iteration: &mut bool,
     last_posted_status: &mut Option<String>,
 ) -> u64 {
+    // V6-11: a genuine "nothing playing" observation ends any in-progress
+    // play marker so the same track starting later records as a new play.
+    {
+        let mut capture = state
+            .session
+            .listening_capture_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::listening_history::capture_stopped(&mut capture);
+    }
     // Findings D4/D11 follow-up: `gated_track_key` must describe the CURRENT
     // suppression, so the no-track path owns it too — the track's key must not
     // survive the track (a stale key makes the Dashboard chip claim "you're

@@ -159,6 +159,7 @@ pub(crate) fn strip_client_secret_from_extras(config: &mut AppConfig) -> usize {
         &mut config.teams.preferred_presence.extra,
         &mut config.polling.extra,
         &mut config.logging.extra,
+        &mut config.history.extra,
         &mut config.updates.extra,
         &mut config.playback.extra,
         &mut config.notifications.extra,

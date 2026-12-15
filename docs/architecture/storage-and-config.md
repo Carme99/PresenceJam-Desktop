@@ -87,6 +87,48 @@ cannot return a stale state. An *unavailable* keychain maps to
 `RefreshFailure::Transient` — the session is kept and retried, exactly like a
 flaky network — while only `Absent` justifies sending the user to setup.
 
+## Listening history store (opt-in, V6-11)
+
+The local listening-history store is **off by default** (`history.enabled =
+false`): the poll loop calls `listening_history::capture_poll_now_playing` from
+`process_track`, but while disabled that helper resets its marker and returns
+without touching disk. Existing entries remain readable and clearable while
+capture is off.
+
+- **File:** `<config dir>/listening-history.jsonl` (`%APPDATA%\PresenceJam\`
+  on Windows, `~/Library/Application Support/PresenceJam/` on macOS,
+  `$XDG_CONFIG_HOME/PresenceJam/` on Linux) — one `ListeningEntry` JSON object
+  per line, oldest first. Unix mode `0600`, re-applied on every write.
+- **Entry shape:** `started_at` (RFC 3339 UTC; derived as `now - progress_ms`
+  at observation time), `title`, `artist`, optional `album`, `context`,
+  `device`, `duration_ms`, `track_id`, `source`. Optional fields are omitted
+  when absent.
+- **Capture + dedupe:** one entry per new playing track, never on every poll.
+  `polling/write.rs::process_track` feeds the track path; `handle_no_track`
+  resets the per-session capture marker on a genuine stop. Repeated polls of
+  the same track and pause→resume keep the same derived start instant and are
+  skipped by the `CaptureState` dedupe window (60 s) plus a store-tail dedupe
+  check; a different track or a replay after a stop records again. Paused
+  tracks are not recorded until playback resumes. A history write failure is
+  logged and never breaks the poll loop.
+- **Bounds and compaction:** every write enforces `history.retention_days`
+  (default 365; `0` disables time-based pruning; non-zero clamped to
+  `7..=3650`) and `history.max_entries` (default 50 000; clamped to
+  `100..=500000`), dropping the oldest entries. Compaction rewrites the file
+  atomically (temp sidecar → fsync → rename → directory fsync); otherwise an
+  append adds one line.
+- **Corruption tolerance:** a missing file is an empty history; malformed or
+  blank lines are skipped (count logged without line content) and repaired on
+  the next compaction/append; loads never abort.
+- **Commands:** `get_listening_history(limit?)` returns a snapshot (`entries`
+  newest first, `total`, `enabled`); `clear_listening_history()` removes the
+  file atomically; `export_listening_history(format)` returns a JSON array or
+  RFC 4180 CSV string (`"json"`/`"csv"`, oldest first; invalid format is an
+  error). All three are main-window guarded and offload file IO to the
+  blocking pool. `history` is a `#[serde(default)]` section on `AppConfig`
+  with a `HistoryPatch` on `ConfigPatch`; unknown keys under it are retained
+  like every other section.
+
 ## Startup Loading
 
 On app launch, PresenceJam loads persisted config and tokens into `AppState`:
