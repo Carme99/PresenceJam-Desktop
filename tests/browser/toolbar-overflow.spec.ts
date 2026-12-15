@@ -1,6 +1,6 @@
 /**
  * #948 — the LogViewer and Diagnostics toolbars must not lay their actions
- * out past the pane edge at the shipped default window (600x750).
+ * out past the pane edge at the shipped default window (760x860).
  *
  * This is a REAL-LAYOUT contract, so it lives here and not in jsdom: jsdom
  * has no box model, so `scrollWidth`, `clientWidth` and `getBoundingClientRect`
@@ -8,7 +8,7 @@
  * overflowing CSS. Chromium and WebKit measure the real thing.
  *
  * What is asserted:
- *   - `toolbar.scrollWidth <= toolbar.clientWidth` at 600px in en, de and fr
+ *   - `toolbar.scrollWidth <= toolbar.clientWidth` at the minimum and default widths in en, de and fr
  *     (the issue's own criterion — the row must not overflow its own box);
  *   - every toolbar action button's right edge sits inside the pane's visible
  *     area, so Clear / Open folder / Copy snapshot are actually clickable
@@ -25,8 +25,8 @@ const LOCALES = ['en', 'de', 'fr'] as const;
 type Locale = (typeof LOCALES)[number];
 
 // The shipped default window in src-tauri/tauri.conf.json, and its minimum.
-const DEFAULT_WIDTH = 600;
-const MIN_WIDTH = 400;
+const DEFAULT_WIDTH = 760;
+const MIN_WIDTH = 600;
 
 /**
  * The Dashboard's Diagnostics nav button label per locale — the
@@ -228,7 +228,7 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
     for (const locale of LOCALES) {
       const context = await browser.newContext({
         baseURL: 'http://127.0.0.1:4173',
-        viewport: { width, height: 750 }
+        viewport: { width, height: 860 }
       });
       const page = await context.newPage();
       try {
@@ -250,7 +250,7 @@ for (const width of [DEFAULT_WIDTH, MIN_WIDTH]) {
     for (const locale of LOCALES) {
       const context = await browser.newContext({
         baseURL: 'http://127.0.0.1:4173',
-        viewport: { width, height: 750 }
+        viewport: { width, height: 860 }
       });
       const page = await context.newPage();
       try {

@@ -275,8 +275,21 @@ fn apply_app_menu<R: Runtime>(
         .map_err(|e| format!("Failed to set app menu: {}", e))
 }
 
+/// Whether this platform has a native application menu bar the app installs.
+///
+/// V6-03b: only macOS renders the localized File/Edit/View/Help bar; Windows
+/// and Linux use their own title bar and tray menu, so the setup/rebuild paths
+/// are no-ops there instead of installing a menu that would appear as a bar.
+pub(crate) fn app_menu_supported() -> bool {
+    cfg!(target_os = "macos")
+}
+
 /// Builds and applies the application menu bar for the startup path.
 pub fn setup_app_menu(app: &tauri::App, _window: &WebviewWindow) -> Result<(), String> {
+    if !app_menu_supported() {
+        log::debug!("[MENU] setup_app_menu: no native menu bar on this platform; skipping");
+        return Ok(());
+    }
     // 4.7.0 (issue #674): install the locale stored in the config before the
     // labels are read. `setup_tray` does the same, so the menu stays correct
     // even when the tray failed to initialise.
@@ -291,6 +304,10 @@ pub fn setup_app_menu(app: &tauri::App, _window: &WebviewWindow) -> Result<(), S
 /// Rebuilds the application menu bar for the newly installed locale (issue
 /// #674), so switching language relabels the native menu without a restart.
 pub fn rebuild_app_menu(app: &AppHandle) -> Result<(), String> {
+    if !app_menu_supported() {
+        log::debug!("[MENU] rebuild_app_menu: no native menu bar on this platform; skipping");
+        return Ok(());
+    }
     let state = app.state::<std::sync::Arc<crate::AppState>>();
     let menu = build_app_menu(app, &state.locale)?;
     apply_app_menu(app, menu)?;
@@ -362,7 +379,60 @@ pub(crate) fn handle_app_menu_event(target: &impl AppMenuEventTarget, event_id: 
 
 #[cfg(test)]
 mod tests {
-    use super::{handle_app_menu_event, AppMenuEventTarget};
+    use super::{app_menu_supported, handle_app_menu_event, AppMenuEventTarget};
+
+    /// V6-03b: the native app menu bar is macOS-only. On Windows/Linux both
+    /// entry points return Ok(()) before building or applying a menu, and
+    /// neither logs success as if a menu had been installed.
+    #[test]
+    fn app_menu_is_macos_only_and_non_macos_paths_are_noops() {
+        assert_eq!(
+            app_menu_supported(),
+            cfg!(target_os = "macos"),
+            "the app menu is supported exactly on macOS"
+        );
+        let src = include_str!("menu.rs");
+        let prod = src
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("menu.rs has a tests module");
+        for (sig, success_log) in [
+            (
+                "pub fn setup_app_menu(",
+                "setup_app_menu: app menu bar created successfully",
+            ),
+            (
+                "pub fn rebuild_app_menu(",
+                "rebuild_app_menu: app menu bar relabelled for the new locale",
+            ),
+        ] {
+            let idx = prod
+                .find(sig)
+                .unwrap_or_else(|| panic!("menu.rs must define {sig}"));
+            let tail = &prod[idx..];
+            let guard_pos = tail
+                .find("if !app_menu_supported()")
+                .expect("guard present");
+            let build_pos = tail
+                .find("= build_app_menu(")
+                .expect("build_app_menu call present");
+            assert!(guard_pos < build_pos, "{sig} guard must precede the build");
+            let success_pos = tail
+                .find(success_log)
+                .unwrap_or_else(|| panic!("{sig} must keep its success log"));
+            assert!(
+                build_pos < success_pos,
+                "{sig} must not log success before the macOS build"
+            );
+            // The guard returns before the build, so the non-macOS path can
+            // never reach the success log.
+            let early_return = tail[guard_pos..build_pos].contains("return Ok(())");
+            assert!(
+                early_return,
+                "{sig} non-macOS guard must return Ok(()) without installing a menu"
+            );
+        }
+    }
 
     /// Issue #918: drive the production unknown-event branch and capture the
     /// record at its logging seam. Reverting the dispatcher to interpolate the

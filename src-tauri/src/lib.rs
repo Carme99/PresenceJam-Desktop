@@ -25,6 +25,7 @@ pub mod teams;
 pub mod token_io;
 pub mod tray;
 pub mod updater_bg;
+pub mod window_state;
 
 pub use app::run;
 pub use state::{

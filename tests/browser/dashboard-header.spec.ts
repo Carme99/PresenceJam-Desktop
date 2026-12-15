@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * #954 — the Dashboard header at the sizes the window actually supports.
  *
- * `tauri.conf.json` declares `minWidth: 400`, and the header had no
+ * `tauri.conf.json` declares `minWidth: 600`, and the header had no
  * small-window strategy: the title column set `min-width: 0` but the `h1` had
  * no ellipsis, the badges were `nowrap`, and `.header-right` was a fixed 256px
  * of icon buttons. At 400px the title and badge text painted across the icon
@@ -17,8 +17,8 @@ import { expect, test, type Page } from '@playwright/test';
  */
 const LOCALES = ['en', 'de', 'fr'] as const;
 const SIZES = [
-  { label: '400x500 (declared minimum)', width: 400, height: 500 },
-  { label: '600x750 (shipped default)', width: 600, height: 750 }
+  { label: '600x700 (declared minimum)', width: 600, height: 700 },
+  { label: '760x860 (shipped default)', width: 760, height: 860 }
 ] as const;
 
 const TRACK = {
@@ -166,7 +166,7 @@ for (const size of SIZES) {
 test('collapses the five nav buttons into one overflow menu only when compact', async ({ browser }) => {
   const compact = await browser.newContext({
     baseURL: 'http://127.0.0.1:4173',
-    viewport: { width: 400, height: 500 }
+    viewport: { width: 600, height: 700 }
   });
   // Above the ~640px cut-over the inline row is the layout that has to work.
   const wide = await browser.newContext({
@@ -187,7 +187,7 @@ test('collapses the five nav buttons into one overflow menu only when compact', 
     // P5: the menu must be openable AND navigable by keyboard. A toggle that
     // only reveals the items leaves every one of them skipped by Tab — the
     // menu would work for pointer users only, and it does so at the shipped
-    // 600px default, not just at the 400px minimum.
+    // 760px default, not just at the 600px minimum.
     // The menu is open from the click above; Escape returns focus to the toggle.
     await compactPage.keyboard.press('Escape');
     await expect(compactPage.locator('.more-btn')).toBeFocused();

@@ -11,6 +11,7 @@ use super::state::{apply_token_load_result, AppState};
 use crate::macos_deeplink;
 use crate::{
     commands, config, diagnostics, history, menu, polling, serve, token_io, tray, updater_bg,
+    window_state,
 };
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -1151,6 +1152,7 @@ pub fn run() {
             if !cli_mode {
                 setup_deep_links(app);
                 setup_gui_surfaces(app);
+                window_state::apply_saved_geometry(app.handle());
             }
 
             log::info!("[APP] setup: PresenceJam {} started successfully", env!("CARGO_PKG_VERSION"));
@@ -1251,6 +1253,7 @@ pub fn run() {
                     return;
                 }
                 log::info!("[APP] window_event: CloseRequested received, hiding window");
+                window_state::save_main_window(window);
                 let _ = window.hide();
                 // Issue #886: the hide has to reach the tray's visibility mirror,
                 // which is what the dedup key is built from.
@@ -1294,6 +1297,12 @@ pub fn run() {
         // every other quit performs.
         #[cfg(desktop)]
         if matches!(event, tauri::RunEvent::Exit) && !sync_once {
+            // V6-03b: persist the main window's last geometry on the normal
+            // exit path. Detached panes never write here; CLI/daemon modes
+            // have no main window, so the lookup is a no-op.
+            if let Some(window) = app.get_webview_window("main") {
+                window_state::save_main_webview_window(&window);
+            }
             // Order is load-bearing (finding #636, issue #636): the staged
             // update is applied FIRST so a Graph round-trip can never delay an
             // install — and on Windows, where the installer exits the process
