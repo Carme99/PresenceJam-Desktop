@@ -351,8 +351,6 @@ export const en = {
     "We use Microsoft's device-code flow — a one-time code you enter at a Microsoft page. No extra setup required.",
   'onboarding.startMicrosoftSignIn': 'Connect Microsoft Teams',
   'onboarding.connectedToTeams': 'Connected to Microsoft Teams',
-  'onboarding.placeholdersHint':
-    'Placeholders: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (or {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Setting up…',
   'onboarding.finishSetup': 'Finish setup',
   'onboarding.sourceLegend': 'Playback source',

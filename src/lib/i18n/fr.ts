@@ -370,8 +370,6 @@ export const fr: Dict = {
     'Nous utilisons le flux par code appareil de Microsoft — un code à usage unique à saisir sur une page Microsoft. Aucune configuration supplémentaire requise.',
   'onboarding.startMicrosoftSignIn': 'Connecter Microsoft Teams',
   'onboarding.connectedToTeams': 'Connecté à Microsoft Teams',
-  'onboarding.placeholdersHint':
-    'Paramètres : {artist}, {track}, {album}, {emoji}, {device}, {playlist} (ou {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Configuration…',
   'onboarding.finishSetup': 'Terminer la configuration',
   'onboarding.sourceLegend': 'Source de lecture',

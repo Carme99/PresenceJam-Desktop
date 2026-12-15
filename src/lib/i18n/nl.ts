@@ -341,8 +341,6 @@ export const nl: Dict = {
     'Wij gebruiken de apparaatcodestroom van Microsoft — een eenmalige code die u op een Microsoft-pagina invoert. Geen extra installatie vereist.',
   'onboarding.startMicrosoftSignIn': 'Microsoft Teams verbinden',
   'onboarding.connectedToTeams': 'Verbonden met Microsoft Teams',
-  'onboarding.placeholdersHint':
-    'Tijdelijke aanduidingen: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (of {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Instellen…',
   'onboarding.finishSetup': 'Installatie voltooien',
   'onboarding.sourceLegend': 'Afspeelbron',

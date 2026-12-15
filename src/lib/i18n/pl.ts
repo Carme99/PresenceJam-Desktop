@@ -341,8 +341,6 @@ export const pl: Dict = {
     'Używany jest przepływ kodu urządzenia Microsoft — jednorazowy kod wprowadzany na stronie Microsoft. Dodatkowa konfiguracja nie jest wymagana.',
   'onboarding.startMicrosoftSignIn': 'Połącz Microsoft Teams',
   'onboarding.connectedToTeams': 'Połączono z Microsoft Teams',
-  'onboarding.placeholdersHint':
-    'Symbole zastępcze: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (lub {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Konfigurowanie…',
   'onboarding.finishSetup': 'Zakończ konfigurację',
   'onboarding.sourceLegend': 'Źródło odtwarzania',

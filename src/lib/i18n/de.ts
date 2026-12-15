@@ -362,8 +362,6 @@ export const de: Dict = {
     'Wir verwenden den Gerätecode-Flow von Microsoft — einen einmaligen Code, den Sie auf einer Microsoft-Seite eingeben. Keine zusätzliche Einrichtung nötig.',
   'onboarding.startMicrosoftSignIn': 'Microsoft Teams verbinden',
   'onboarding.connectedToTeams': 'Mit Microsoft Teams verbunden',
-  'onboarding.placeholdersHint':
-    'Platzhalter: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (oder {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Einrichtung läuft…',
   'onboarding.finishSetup': 'Einrichtung abschließen',
   'onboarding.sourceLegend': 'Wiedergabequelle',

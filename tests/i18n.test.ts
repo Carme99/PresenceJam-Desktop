@@ -75,7 +75,6 @@ function placeholdersOf(value: string): string[] {
 const BRACE_LITERAL: Record<string, true> = {
   'settings.formatTemplatePlaceholder': true,
   'settings.placeholdersHint': true,
-  'onboarding.placeholdersHint': true,
   'settings.episodeFormatHint': true,
   'settings.placeholderTextHint': true,
 };
@@ -230,7 +229,6 @@ describe('i18n key coverage (#488)', () => {
       '{repeat}',
     ]) {
       expect(t('settings.placeholdersHint')).toContain(token);
-      expect(t('onboarding.placeholdersHint')).toContain(token);
       expect(t('settings.episodeFormatHint')).not.toContain(token);
     }
     for (const token of ['{show}', '{episode}']) {

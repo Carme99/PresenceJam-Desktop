@@ -341,8 +341,6 @@ export const es: Dict = {
     'Utilizamos el flujo de código de dispositivo de Microsoft — un código único que introduce en una página de Microsoft. No se necesita configuración adicional.',
   'onboarding.startMicrosoftSignIn': 'Conectar Microsoft Teams',
   'onboarding.connectedToTeams': 'Conectado a Microsoft Teams',
-  'onboarding.placeholdersHint':
-    'Marcadores: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (o {context}), {progress}, {shuffle}, {repeat}',
   'onboarding.settingUp': 'Configurando…',
   'onboarding.finishSetup': 'Terminar la configuración',
   'onboarding.sourceLegend': 'Fuente de reproducción',

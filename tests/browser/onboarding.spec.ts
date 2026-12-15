@@ -536,7 +536,7 @@ const STATUS_CASES: {
     expected: ['Playback is paused', 'Paused']
   },
   {
-    label: 'paused with clear-on-pause — says nothing is posted',
+    label: 'paused with clear-on-pause off — says nothing is posted',
     result: {
       ok: false,
       status_text: '',
@@ -636,9 +636,9 @@ const STATUS_CASES: {
       code: 'error',
       suppressed: false,
       gate_reason: null,
-      message: 'MRPIS bus unavailable'
+      message: 'MPRIS bus unavailable'
     },
-    expected: ['The status test failed', 'MRPIS bus unavailable']
+    expected: ['The status test failed', 'MPRIS bus unavailable']
   }
 ];
 
