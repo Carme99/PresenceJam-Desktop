@@ -51,10 +51,12 @@ pub struct SourceProbeHealth {
     /// Short, safe diagnostic detail (bounded; never a raw error dump).
     pub detail: Option<String>,
     /// V6-15: sessions the platform enumerated on the probe's poll
-    /// (`org.mpris.MediaPlayer2.*` names, SMTC sessions). Null when the probe
-    /// could not enumerate at all (unsupported platform, transport error).
-    /// A count of `0` is a real answer: the bus/session manager exists and has
-    /// no players.
+    /// (`org.mpris.MediaPlayer2.*` names, SMTC sessions). Counts every
+    /// session the platform registered, including sessions skipped from
+    /// selection for lacking a stable key. Null when the probe could not
+    /// enumerate at all (unsupported platform, transport error). A count of
+    /// `0` is a real answer: the bus/session manager exists and has no
+    /// players.
     pub player_count: Option<u32>,
     /// V6-15: stable key of the session that answered the probe — the MPRIS
     /// well-known bus name or the SMTC app id. Null when nothing answered.

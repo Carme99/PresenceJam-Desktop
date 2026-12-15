@@ -114,41 +114,36 @@ impl PlaybackSource for SmcSource {
             .GetSessions()
             .map_err(|e| SourceError::Other(format!("SMTC GetSessions failed: {e}")))?;
         let enumerated = enumerate_sessions(&sessions);
-        let count = enumerated.len();
-        if count == 0 {
+        let registered = enumerated.registered;
+        if registered == 0 {
             log::debug!("[SOURCES] SmcSource: no SMTC sessions registered");
-            self.probe = Some(ProbeDetails {
-                player_count: Some(0),
-                selected: None,
-            });
+            self.probe = Some(ProbeDetails::from_enumeration(0, None));
             return Ok(None);
         }
 
         let candidates: Vec<SessionCandidate> = enumerated
+            .sessions
             .iter()
             .map(|live| live.candidate.clone())
             .collect();
         let Some(idx) = selection::select_session(&candidates, self.last_selected.as_deref())
         else {
             log::debug!(
-                "[SOURCES] SmcSource: {count} sessions registered, none can answer \
+                "[SOURCES] SmcSource: {registered} sessions registered, none can answer \
                  (stopped or unreadable)"
             );
-            self.probe = Some(ProbeDetails {
-                player_count: Some(count as u32),
-                selected: None,
-            });
+            self.probe = Some(ProbeDetails::from_enumeration(registered, None));
             return Ok(None);
         };
 
-        let chosen = &enumerated[idx];
+        let chosen = &enumerated.sessions[idx];
         self.last_selected = Some(chosen.candidate.key.clone());
-        self.probe = Some(ProbeDetails {
-            player_count: Some(count as u32),
-            selected: Some(chosen.candidate.key.clone()),
-        });
+        self.probe = Some(ProbeDetails::from_enumeration(
+            registered,
+            Some(chosen.candidate.key.clone()),
+        ));
         log::debug!(
-            "[SOURCES] SmcSource: selected {} of {count} session(s) ({:?})",
+            "[SOURCES] SmcSource: selected {} of {registered} session(s) ({:?})",
             chosen.candidate.key,
             chosen.candidate.playback
         );
@@ -225,6 +220,16 @@ struct LiveSession {
     candidate: SessionCandidate,
 }
 
+/// Outcome of one SMTC enumeration.
+struct EnumeratedSessions {
+    /// Raw `GetSessions().Size()`: every session the OS registered, including
+    /// sessions skipped from candidate selection for lacking a stable id.
+    /// This is what the health probe reports as `player_count`.
+    registered: u32,
+    /// Sessions that have a stable key, in enumeration order.
+    sessions: Vec<LiveSession>,
+}
+
 /// Map a WinRT playback status onto the shared policy's vocabulary. `Playing`
 /// and `Paused` are the only answerable states; `Closed`/`Opened`/`Changing`
 /// (no current item, or mid-transition) and an unreadable status are treated as
@@ -249,14 +254,16 @@ fn playback_from_smtc(
 ///
 /// The stable key is the session's `SourceAppUserModelId` (the app's identity,
 /// e.g. `Spotify.exe`). A session that cannot report a non-empty app id is
-/// skipped: an enumeration index is not stable across polls, so using it as a
-/// key would break the policy's stable-key contract (and cross-poll
-/// stickiness). A session whose playback info or timeline cannot be read still
-/// becomes a candidate — with `Unknown` status or no recency — so one broken
-/// app cannot hide the others.
+/// skipped from selection: an enumeration index is not stable across polls, so
+/// using it as a key would break the policy's stable-key contract (and
+/// cross-poll stickiness). It is **still counted** in `registered`, the raw
+/// `Size()` the health probe reports, because the OS did register that session.
+/// A session whose playback info or timeline cannot be read still becomes a
+/// candidate — with `Unknown` status or no recency — so one broken app cannot
+/// hide the others.
 fn enumerate_sessions(
     sessions: &windows_collections::IVectorView<GlobalSystemMediaTransportControlsSession>,
-) -> Vec<LiveSession> {
+) -> EnumeratedSessions {
     let count = sessions.Size().ok().map(|s| s as usize).unwrap_or_default();
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
@@ -295,7 +302,10 @@ fn enumerate_sessions(
             candidate: SessionCandidate::new(key, playback).with_activity(last_activity),
         });
     }
-    out
+    EnumeratedSessions {
+        registered: count as u32,
+        sessions: out,
+    }
 }
 
 /// Translate SMTC's `MediaProperties` + `PlaybackInfo` + session-timeline
@@ -408,7 +418,10 @@ mod tests {
     // SMTC manager: `IVectorView` has no `Default`/constructor, so it cannot be
     // hand-built in a unit test. That is exactly why V6-15 moved the decision
     // into `super::selection`, which is pure, always compiled and tested on
-    // every host. `windows-cli-smoke` still builds and runs a lib test binary
-    // on `windows-latest`, so this module is compiled and its pure helpers run
-    // there even though the full suite does not.
+    // every host, and why the health-probe count semantics (`raw Size()`, not
+    // the filtered candidate count) are pinned by
+    // `ProbeDetails::from_enumeration`'s cross-platform test in
+    // `sources::mod`. `windows-cli-smoke` still builds and runs a lib test
+    // binary on `windows-latest`, so this module is compiled and its pure
+    // helpers run there even though the full suite does not.
 }

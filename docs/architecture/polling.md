@@ -514,8 +514,12 @@ wake channel to feed, a callback could only set a flag the next poll reads
 anyway. An AppHandle-level subscription that signals the loop is a documented
 follow-up, not something faked here. SMTC sessions are keyed by
 `SourceAppUserModelId`; a session that cannot report a non-empty app id is
-skipped rather than keyed by its enumeration index, which is not stable across
-polls and would break the stable-key order and cross-poll stickiness.
+skipped from selection rather than keyed by its enumeration index, which is not
+stable across polls and would break the stable-key order and cross-poll
+stickiness. It is still counted in the health probe's `system.player_count`:
+the count is the raw `GetSessions().Size()` — every session the OS registered —
+not the filtered candidate list, so registered-but-unselectable sessions are
+never reported as "0 players".
 
 **What the UI shows.** The Now page's source chip is derived from
 `get_source_health` alone (`src/lib/utils/sourceChip.ts`, unit-tested, then

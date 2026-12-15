@@ -29,7 +29,9 @@ renamed to the released version and a fresh empty one is opened on top (see
   subscription, capped sender map) and never touches the poll loop's cadence.
   `get_source_health` gains two additive fields — `system.player_count` and
   `system.selected` — populated only when the probe actually enumerated, so the
-  UI can never show "0 players" for "did not look". The Now page shows a
+  UI can never show "0 players" for "did not look"; `player_count` is the raw
+  platform enumeration size (including SMTC sessions skipped from selection for
+  lacking a stable app id), never the filtered candidate count. The Now page shows a
   truthful source chip (Spotify / This computer · Windows media session /
   This computer · MPRIS) with the health state, backend detail and session
   count in its tooltip and `aria-label`, distinguishing "No media session"

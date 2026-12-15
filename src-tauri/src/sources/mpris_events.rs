@@ -16,7 +16,8 @@
 //!    [`super::selection::select_session`], so "the most recent relevant
 //!    activity" is a real observation rather than enumeration order.
 //! 2. **Liveness** — whether event-driven recency is available at all, so the
-//!    source-health detail can say so instead of implying it.
+//!    source falls back to its own observation clock instead of treating
+//!    absent signals as absent activity.
 //!
 //! ## Why this does not wake the poll loop
 //!
@@ -57,7 +58,7 @@
 #![cfg(target_os = "linux")]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -92,7 +93,7 @@ pub(super) fn backoff_ms(attempt: u32) -> u64 {
     (250u64 << shift).min(MAX_BACKOFF_MS)
 }
 
-/// Worker lifecycle as reported to the source-health detail.
+/// Worker lifecycle observed by the source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RelayPhase {
     /// Not started yet (no poll has asked).
@@ -125,14 +126,10 @@ impl RelayPhase {
     }
 }
 
-/// What the source (and the source-health detail) can ask about the relay.
+/// What the source can ask about the relay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct RelayStatus {
     pub phase: RelayPhase,
-    /// Total relevant signals recorded since the process started.
-    pub events: u64,
-    /// Milliseconds since the last recorded signal, if any.
-    pub last_event_age_ms: Option<u64>,
 }
 
 impl RelayStatus {
@@ -155,8 +152,6 @@ pub(super) fn now_ms() -> i64 {
 /// process-wide epoch ([`now_ms`]).
 pub(super) struct RelayState {
     phase: AtomicU8,
-    events: AtomicU64,
-    last_event_ms: AtomicI64,
     senders: Mutex<HashMap<String, i64>>,
 }
 
@@ -164,8 +159,6 @@ impl RelayState {
     fn new() -> Self {
         Self {
             phase: AtomicU8::new(RelayPhase::Idle.as_u8()),
-            events: AtomicU64::new(0),
-            last_event_ms: AtomicI64::new(-1),
             senders: Mutex::new(HashMap::new()),
         }
     }
@@ -188,8 +181,6 @@ impl RelayState {
             }
             map.insert(sender.to_string(), at_ms);
         }
-        self.events.fetch_add(1, Ordering::Relaxed);
-        self.last_event_ms.store(at_ms, Ordering::Relaxed);
     }
 
     /// Recency of the last relevant signal from `sender`, on the relay clock.
@@ -199,16 +190,8 @@ impl RelayState {
     }
 
     fn status(&self) -> RelayStatus {
-        let last = self.last_event_ms.load(Ordering::Relaxed);
-        let now = self.now_ms();
         RelayStatus {
             phase: RelayPhase::from_u8(self.phase.load(Ordering::SeqCst)),
-            events: self.events.load(Ordering::Relaxed),
-            last_event_age_ms: if last < 0 {
-                None
-            } else {
-                Some(now.saturating_sub(last).max(0) as u64)
-            },
         }
     }
 }
@@ -241,7 +224,7 @@ pub(super) fn recency_of(sender: &str) -> Option<i64> {
     state().recency_of(sender)
 }
 
-/// Current relay status, for the source-health detail.
+/// Current relay status.
 pub(super) fn status() -> RelayStatus {
     state().status()
 }
@@ -368,32 +351,21 @@ mod tests {
         assert!(!relevant_member(None));
     }
 
-    /// Recording, reading back and the reported counters all work on a local
-    /// state — no bus, no globals, no timing.
+    /// Recording and reading back work per sender on a local state — no bus,
+    /// no globals, no timing — and a fresh state is idle, not live.
     #[test]
-    fn recording_is_per_sender_and_counted() {
+    fn recording_is_per_sender() {
         let state = RelayState::new();
+        let status = state.status();
+        assert_eq!(status.phase, RelayPhase::Idle);
+        assert!(!status.is_live());
         state.record_at(":1.10", 1_000);
         state.record_at(":1.11", 2_000);
         state.record_at(":1.10", 3_000);
         assert_eq!(state.recency_of(":1.10"), Some(3_000));
         assert_eq!(state.recency_of(":1.11"), Some(2_000));
         assert_eq!(state.recency_of(":1.99"), None);
-        let status = state.status();
-        assert_eq!(status.events, 3);
-        assert_eq!(status.phase, RelayPhase::Idle);
-        assert!(!status.is_live());
-        // Age is measured against the state's own monotonic clock.
-        assert!(status.last_event_age_ms.is_some());
-    }
-
-    /// A status with no recorded event reports no age rather than a fake zero.
-    #[test]
-    fn no_events_means_no_age() {
-        let state = RelayState::new();
-        let status = state.status();
-        assert_eq!(status.events, 0);
-        assert_eq!(status.last_event_age_ms, None);
+        assert_eq!(state.status().phase, RelayPhase::Idle);
     }
 
     /// The sender map is bounded: a flood of new senders resets it instead of
@@ -507,7 +479,6 @@ mod tests {
         while Instant::now() < deadline {
             let status = status();
             if status.phase == RelayPhase::Stopped {
-                assert_eq!(status.events, 0);
                 assert!(!status.is_live());
                 assert_eq!(recency_of(":1.1"), None);
                 return;

@@ -166,11 +166,27 @@ impl std::error::Error for SourceError {}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProbeDetails {
     /// Sessions the platform reported on the last poll (`org.mpris.MediaPlayer2.*`
-    /// names on Linux, SMTC sessions on Windows).
+    /// names on Linux, SMTC sessions on Windows). Counts every session the
+    /// platform registered, including any session skipped from selection for
+    /// lacking a stable key (e.g. an SMTC session with no
+    /// `SourceAppUserModelId`).
     pub player_count: Option<u32>,
     /// Stable key of the session that answered the last poll — the MPRIS
     /// well-known bus name or the SMTC app id. `None` when nothing answered.
     pub selected: Option<String>,
+}
+
+impl ProbeDetails {
+    /// Session facts for a poll that enumerated `player_count` registered
+    /// platform sessions and selected `selected` (stable key) if any.
+    /// `player_count` is the raw platform registry size, never the count of
+    /// candidates that survived stable-key validation.
+    pub fn from_enumeration(player_count: u32, selected: Option<String>) -> Self {
+        Self {
+            player_count: Some(player_count),
+            selected,
+        }
+    }
 }
 
 /// A source of "what is playing" data.
@@ -848,6 +864,24 @@ pub(crate) mod tests {
         fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
             self
         }
+    }
+
+    /// The health-probe count reports the raw enumerated session count,
+    /// including sessions skipped from candidate selection: a platform with
+    /// registered sessions but no selectable candidate still reports those
+    /// registered players (never `Some(0)`).
+    #[test]
+    fn probe_details_count_every_registered_session_including_skipped_ones() {
+        let none_selected = ProbeDetails::from_enumeration(2, None);
+        assert_eq!(none_selected.player_count, Some(2));
+        assert_eq!(none_selected.selected, None);
+
+        let selected = ProbeDetails::from_enumeration(3, Some("Spotify.exe".to_string()));
+        assert_eq!(selected.player_count, Some(3));
+        assert_eq!(selected.selected.as_deref(), Some("Spotify.exe"));
+
+        let zero = ProbeDetails::from_enumeration(0, None);
+        assert_eq!(zero.player_count, Some(0));
     }
 
     /// The fake's `NowPlaying` must serialise back into a `TrackInfo`
