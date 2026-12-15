@@ -12,9 +12,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import { get } from 'svelte/store';
-import { mergeWizardConfig, defaultConfig } from '$lib/stores/config';
-import { t } from '$lib/i18n';
-import type { AppConfig } from '$lib/types';
+import { mergeWizardConfig, defaultConfig } from '#lib/stores/config';
+import { t } from '#lib/i18n';
+import type { AppConfig } from '#lib/types';
 
 // The mount tests below drive the real component, so the Tauri IPC has to be
 // mocked before the component and its stores load. `vi.hoisted` (not a plain
@@ -27,9 +27,9 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {})
 }));
 
-import Onboarding from '$lib/components/Onboarding.svelte';
-import { currentView } from '$lib/stores/app';
-import { authFlow, resetAuthFlow, setSpotifyPhase, setTeamsPhase } from '$lib/stores/authFlow.svelte';
+import Onboarding from '#lib/components/Onboarding.svelte';
+import { currentView } from '#lib/stores/app';
+import { authFlow, resetAuthFlow, setSpotifyPhase, setTeamsPhase } from '#lib/stores/authFlow.svelte';
 
 /**
  * A stored config that differs from `defaultConfig` in every field the

@@ -68,9 +68,9 @@ Types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`
 - Follow existing component patterns
 - Use existing stores for state management
 - Add TypeScript types for new interfaces
-- Use `devLog()` from `$lib/utils/dev` for debug logging — it is a no-op in production builds
+- Use `devLog()` from `#lib/utils/dev` for debug logging — it is a no-op in production builds
 - `console.error` and `console.warn` are fine for actual errors that should always be visible
-- **All user-facing UI strings must go through `t()` from `$lib/i18n`** — never hardcode English text in components. Add the key to all eight dictionaries (`src/lib/i18n/en.ts`, `de.ts`, `fr.ts`, `es.ts`, `it.ts`, `pl.ts`, `pt.ts`, `nl.ts`); the shared `Dict` type makes a missing translation a compile error. Interpolation uses `{name}` placeholders. Known limitation: Rust-side error strings surfaced through `invoke()` rejections and event payloads stay English.
+- **All user-facing UI strings must go through `t()` from `#lib/i18n`** — never hardcode English text in components. Add the key to all eight dictionaries (`src/lib/i18n/en.ts`, `de.ts`, `fr.ts`, `es.ts`, `it.ts`, `pl.ts`, `pt.ts`, `nl.ts`); the shared `Dict` type makes a missing translation a compile error. Interpolation uses `{name}` placeholders. Known limitation: Rust-side error strings surfaced through `invoke()` rejections and event payloads stay English.
 
 ### Screenshots
 

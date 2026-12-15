@@ -28,7 +28,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => 'granted')
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn(async () => {}),
   popIn: vi.fn(async () => {}),
   focusDetached: vi.fn(async () => {})
@@ -37,24 +37,24 @@ vi.mock('$lib/stores/detach', () => ({
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo } from '@tauri-apps/api/event';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
-import { popIn } from '$lib/stores/detach';
-import Settings from '$lib/components/Settings.svelte';
-import { currentView } from '$lib/stores/app';
-import { configStore, defaultConfig } from '$lib/stores/config';
-import { notificationPreferences } from '$lib/stores/notifications';
-import { authFlow, resetSpotifyAuthFlow, resetTeamsAuthFlow, setSpotifyPhase, setTeamsPhase } from '$lib/stores/authFlow.svelte';
-import { theme, density } from '$lib/stores/theme';
-import { t, i18n, type TKey, type Locale } from '$lib/i18n';
+import { popIn } from '#lib/stores/detach';
+import Settings from '#lib/components/Settings.svelte';
+import { currentView } from '#lib/stores/app';
+import { configStore, defaultConfig } from '#lib/stores/config';
+import { notificationPreferences } from '#lib/stores/notifications';
+import { authFlow, resetSpotifyAuthFlow, resetTeamsAuthFlow, setSpotifyPhase, setTeamsPhase } from '#lib/stores/authFlow.svelte';
+import { theme, density } from '#lib/stores/theme';
+import { t, i18n, type TKey, type Locale } from '#lib/i18n';
 // #955: the presence dropdown's labels are dictionary entries, so the test
 // reads the three dictionaries the app ships rather than restating the copy.
-import { en, type Dict } from '$lib/i18n/en';
-import { de } from '$lib/i18n/de';
-import { fr } from '$lib/i18n/fr';
+import { en, type Dict } from '#lib/i18n/en';
+import { de } from '#lib/i18n/de';
+import { fr } from '#lib/i18n/fr';
 
 // #693: the persist warning is captured in the always-mounted layout listener
 // and rendered from the shared presence store, so the test drives the store,
 // not an event this pane no longer subscribes to.
-import { presence, INITIAL_PRESENCE, markAuthPersistWarning } from '$lib/stores/presence';
+import { presence, INITIAL_PRESENCE, markAuthPersistWarning } from '#lib/stores/presence';
 
 const invokeMock = invoke as unknown as Mock;
 const emitToMock = emitTo as unknown as Mock;
@@ -2120,8 +2120,8 @@ describe('Settings CSS token contracts (#741, #904)', () => {
  */
 describe('Settings extracted cards slice 2 (#750)', () => {
   it('mounts PollingCard alone and resets to defaults', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: PollingCard } = await import('$lib/components/settings/PollingCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: PollingCard } = await import('#lib/components/settings/PollingCard.svelte');
     const polling = structuredClone(defaultConfig.polling);
     polling.minimum_interval_seconds = 25;
     polling.max_interval_seconds = 20;
@@ -2141,9 +2141,9 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts NotificationsCard alone and toggles a class', async () => {
-    const { notificationPreferences } = await import('$lib/stores/notifications');
+    const { notificationPreferences } = await import('#lib/stores/notifications');
     const { default: NotificationsCard } =
-      await import('$lib/components/settings/NotificationsCard.svelte');
+      await import('#lib/components/settings/NotificationsCard.svelte');
     const result = render(NotificationsCard, {});
     await tick();
     const toggle = result.container.querySelector('#notifications-track_change') as HTMLInputElement;
@@ -2157,7 +2157,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
 
   it('mounts AppearanceCard alone and switches the theme', async () => {
     const { default: AppearanceCard } =
-      await import('$lib/components/settings/AppearanceCard.svelte');
+      await import('#lib/components/settings/AppearanceCard.svelte');
     const cfg = structuredClone(defaultConfig);
     let saveMsg = '';
     let followSys = false;
@@ -2181,7 +2181,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
 
   it('mounts AppearanceCard alone: autostart invokes the command and raises no error on success', async () => {
     const { default: AppearanceCard } =
-      await import('$lib/components/settings/AppearanceCard.svelte');
+      await import('#lib/components/settings/AppearanceCard.svelte');
     const cfg = structuredClone(defaultConfig);
     invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
       if (cmd === 'set_autostart_enabled') return null;
@@ -2214,7 +2214,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
 
   it('mounts AppearanceCard alone: autostart failure surfaces through the parent callback', async () => {
     const { default: AppearanceCard } =
-      await import('$lib/components/settings/AppearanceCard.svelte');
+      await import('#lib/components/settings/AppearanceCard.svelte');
     const cfg = structuredClone(defaultConfig);
     vi.useFakeTimers();
     try {
@@ -2283,8 +2283,8 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts UpdatesCard alone and switches the channel', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: UpdatesCard } = await import('$lib/components/settings/UpdatesCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: UpdatesCard } = await import('#lib/components/settings/UpdatesCard.svelte');
     const updates = structuredClone(defaultConfig.updates);
     const result = render(UpdatesCard, { updates });
     await tick();
@@ -2296,8 +2296,8 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts PresenceCard alone and resets to defaults', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: PresenceCard } = await import('$lib/components/settings/PresenceCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: PresenceCard } = await import('#lib/components/settings/PresenceCard.svelte');
     const teams = structuredClone(defaultConfig.teams);
     let resetCalled = false;
     const result = render(PresenceCard, { teams, onreset: () => { resetCalled = true; } });
@@ -2312,9 +2312,9 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts StatusFormatCard alone and edits the template', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
+    const { defaultConfig } = await import('#lib/stores/config');
     const { default: StatusFormatCard } =
-      await import('$lib/components/settings/StatusFormatCard.svelte');
+      await import('#lib/components/settings/StatusFormatCard.svelte');
     const teams = structuredClone(defaultConfig.teams);
     teams.status_format = 'custom {artist}';
     let resetCalled = false;
@@ -2342,8 +2342,8 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts ProfilesCard alone, adds a profile, and marks the draft dirty', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: ProfilesCard } = await import('$lib/components/settings/ProfilesCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: ProfilesCard } = await import('#lib/components/settings/ProfilesCard.svelte');
     const profiles: typeof defaultConfig.presence_profiles = [];
     let active: string | null = null;
     const cfg0 = structuredClone(defaultConfig);
@@ -2369,8 +2369,8 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts SpotifyCard alone and reconnects', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: SpotifyCard } = await import('$lib/components/settings/SpotifyCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: SpotifyCard } = await import('#lib/components/settings/SpotifyCard.svelte');
     const spotify = structuredClone(defaultConfig.spotify);
     spotify.client_id = 'test-client-id';
     let reconnected = false;
@@ -2395,7 +2395,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
   });
 
   it('mounts TeamsCard alone and reconnects', async () => {
-    const { default: TeamsCard } = await import('$lib/components/settings/TeamsCard.svelte');
+    const { default: TeamsCard } = await import('#lib/components/settings/TeamsCard.svelte');
     let reconnected = false;
     const result = render(TeamsCard, {
       teamsConnected: false,
@@ -2420,8 +2420,8 @@ describe('Settings extracted cards slice 2 (#750)', () => {
 
 describe('Settings extracted cards (#750)', () => {
   it('mounts RulesCard alone and resets to defaults', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: RulesCard } = await import('$lib/components/settings/RulesCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: RulesCard } = await import('#lib/components/settings/RulesCard.svelte');
     const cfg = structuredClone(defaultConfig);
     cfg.status_rules.quiet_hours = [
       {
@@ -2471,8 +2471,8 @@ describe('Settings extracted cards (#750)', () => {
   });
 
   it('mounts LoggingCard alone and toggles logging', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
-    const { default: LoggingCard } = await import('$lib/components/settings/LoggingCard.svelte');
+    const { defaultConfig } = await import('#lib/stores/config');
+    const { default: LoggingCard } = await import('#lib/components/settings/LoggingCard.svelte');
     const logging = structuredClone(defaultConfig.logging);
     const result = render(LoggingCard, { logging });
     await tick();
@@ -2485,7 +2485,7 @@ describe('Settings extracted cards (#750)', () => {
   });
 
   it('mounts BackupCard alone and exports through the command', async () => {
-    const { default: BackupCard } = await import('$lib/components/settings/BackupCard.svelte');
+    const { default: BackupCard } = await import('#lib/components/settings/BackupCard.svelte');
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === 'export_config') return '/tmp/pj-backup.json';
       return null;
@@ -2511,9 +2511,9 @@ describe('Settings extracted cards (#750)', () => {
   });
 
   it('mounts ShortcutsCard alone and records a combination', async () => {
-    const { defaultConfig } = await import('$lib/stores/config');
+    const { defaultConfig } = await import('#lib/stores/config');
     const { default: ShortcutsCard } =
-      await import('$lib/components/settings/ShortcutsCard.svelte');
+      await import('#lib/components/settings/ShortcutsCard.svelte');
     const shortcuts = { ...defaultConfig.shortcuts };
     let changed = 0;
     const result = render(ShortcutsCard, {

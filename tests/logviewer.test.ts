@@ -57,14 +57,14 @@ async function releaseHeld(): Promise<void> {
   await Promise.resolve();
 }
 
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn().mockResolvedValue(undefined),
   popIn: vi.fn().mockResolvedValue(undefined)
 }));
 // Static import: component path is author-time known (vi.mock calls hoist
 // above it, so Tauri mocks still apply at load time).
-import LogViewer from '$lib/components/LogViewer.svelte';
-import { i18n } from '$lib/i18n';
+import LogViewer from '#lib/components/LogViewer.svelte';
+import { i18n } from '#lib/i18n';
 import type { Mock } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 

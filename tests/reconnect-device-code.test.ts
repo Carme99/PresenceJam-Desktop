@@ -51,7 +51,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 // The detach store reaches for WebviewWindow at import time; the layout only
 // reads the pane flags. `svelte/store` is imported inside the factory because
 // a hoisted `vi.mock` factory cannot use static imports.
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   const { writable } = await import('svelte/store');
   return {
     detachedPanes: writable({ logs: false, settings: false }),
@@ -66,9 +66,9 @@ vi.mock('$lib/stores/detach', async () => {
 // Static imports: the vi.mock calls above hoist, so the Tauri mocks are in
 // place before the component and its stores load.
 import { invoke } from '@tauri-apps/api/core';
-import Reconnect from '$lib/components/Reconnect.svelte';
+import Reconnect from '#lib/components/Reconnect.svelte';
 import Layout from '../src/routes/+layout.svelte';
-import { defaultConfig, configStore } from '$lib/stores/config';
+import { defaultConfig, configStore } from '#lib/stores/config';
 import {
   authFlow,
   resetAuthFlow,
@@ -76,10 +76,10 @@ import {
   setTeamsPhase,
   teamsPollMutex,
   releaseTeamsPoll
-} from '$lib/stores/authFlow.svelte';
-import { currentView } from '$lib/stores/app';
-import { i18n } from '$lib/i18n';
-import { presence, INITIAL_PRESENCE } from '$lib/stores/presence';
+} from '#lib/stores/authFlow.svelte';
+import { currentView } from '#lib/stores/app';
+import { i18n } from '#lib/i18n';
+import { presence, INITIAL_PRESENCE } from '#lib/stores/presence';
 
 const invokeMock = invoke as unknown as Mock;
 

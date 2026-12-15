@@ -1,7 +1,7 @@
 /**
  * C6 i18n foundation (docs/scope-3.3.md §C6).
  *
- * Public barrel. Components import `{ i18n, t }` from `$lib/i18n`.
+ * Public barrel. Components import `{ i18n, t }` from `#lib/i18n`.
  * `t(key, params)` resolves the key against the active locale's dictionary
  * (falling back to English) and substitutes `{name}` placeholders from
  * `params`. Reading `t(...)` inside a template is

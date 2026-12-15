@@ -13,8 +13,8 @@
    * and both in-box actions (`common.checkNow`, `common.getNewCode`), leaving
    * callers to supply only state and callbacks.
    */
-  import { t } from '$lib/i18n';
-  import { formatCountdownMs, isSafeHttpUrl } from '$lib/stores/authFlow.svelte';
+  import { t } from '#lib/i18n';
+  import { formatCountdownMs, isSafeHttpUrl } from '#lib/stores/authFlow.svelte';
 
   let {
     /** The device code the user types into the browser. */

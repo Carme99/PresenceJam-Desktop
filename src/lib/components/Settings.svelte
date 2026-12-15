@@ -1,10 +1,10 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
-  import { currentView, settingsDirty, pendingMenuNav, type View } from '$lib/stores/app';
+  import { currentView, settingsDirty, pendingMenuNav, type View } from '#lib/stores/app';
   import { emitTo } from '@tauri-apps/api/event';
   // C7 multi-window detach: pop-out/pop-back controls.
-  import { popOut, popIn } from '$lib/stores/detach';
+  import { popOut, popIn } from '#lib/stores/detach';
 
   // When rendered in the detached `settings-detached` window, "Back" pops
   // the pane back into the main window (closes this one); the onboarding
@@ -23,17 +23,17 @@
   import AppearanceCard from './settings/AppearanceCard.svelte';
   import ProfilesCard from './settings/ProfilesCard.svelte';
   import UpdatesCard from './settings/UpdatesCard.svelte';
-  import { shortcutReasonLabel } from '$lib/utils/shortcuts';
-  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER } from '$lib/stores/config';
-  import type { AppConfig, SyncStatus } from '$lib/types';
-  import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '$lib/stores/authFlow.svelte';
-  import { useAuthListeners } from '$lib/utils/useAuthListeners';
+  import { shortcutReasonLabel } from '#lib/utils/shortcuts';
+  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER } from '#lib/stores/config';
+  import type { AppConfig, SyncStatus } from '#lib/types';
+  import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
+  import { useAuthListeners } from '#lib/utils/useAuthListeners';
   import PageHeader from './PageHeader.svelte';
-  import { t, i18n } from '$lib/i18n';
-  import { theme, density } from '$lib/stores/theme';
-  import { NOTIFICATION_CLASSES } from '$lib/stores/notifications';
-  import { clearAuthPersistWarning } from '$lib/stores/presence';
-  import { devLog } from '$lib/utils/dev';
+  import { t, i18n } from '#lib/i18n';
+  import { theme, density } from '#lib/stores/theme';
+  import { NOTIFICATION_CLASSES } from '#lib/stores/notifications';
+  import { clearAuthPersistWarning } from '#lib/stores/presence';
+  import { devLog } from '#lib/utils/dev';
 
   let localConfig = $state<AppConfig>(structuredClone($configStore));
   // #984: the follow-system checkbox mirrors the i18n store's own flag
@@ -67,7 +67,7 @@
   let rulesCard: { commitRemoval: () => void; clearRemoval: () => void } | null =
     $state(null);
   let shortcutsCard: {
-    pendingRejection: () => { reason: import('$lib/types').ShortcutReason } | null;
+    pendingRejection: () => { reason: import('#lib/types').ShortcutReason } | null;
     refreshAfterSave: () => void;
   } | null = $state(null);
 

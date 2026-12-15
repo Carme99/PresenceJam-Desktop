@@ -53,7 +53,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 // A hoisted `vi.mock` factory cannot use a static import — the module under
 // test pulls this store in at collection time — so `svelte/store` is loaded
 // inside the factory. The same exception `tests/dashboard.test.ts` documents.
-vi.mock('$lib/stores/detach', async () => {
+vi.mock('#lib/stores/detach', async () => {
   const { writable } = await import('svelte/store');
   return {
     detachedPanes: writable({ logs: false, settings: false }),
@@ -65,11 +65,11 @@ vi.mock('$lib/stores/detach', async () => {
 });
 
 import Page from '../src/routes/+page.svelte';
-import { currentView, pendingMenuNav, settingsDirty } from '$lib/stores/app';
-import { defaultConfig } from '$lib/stores/config';
-import { resetAuthFlow } from '$lib/stores/authFlow.svelte';
-import { resetDashboardHydration } from '$lib/stores/dashboardHydration';
-import { i18n } from '$lib/i18n';
+import { currentView, pendingMenuNav, settingsDirty } from '#lib/stores/app';
+import { defaultConfig } from '#lib/stores/config';
+import { resetAuthFlow } from '#lib/stores/authFlow.svelte';
+import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
+import { i18n } from '#lib/i18n';
 
 const CLIENT_ID = 'a'.repeat(32);
 

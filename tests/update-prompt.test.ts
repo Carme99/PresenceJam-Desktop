@@ -54,11 +54,11 @@ vi.mock('@tauri-apps/plugin-notification', () => notificationPlugin);
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: vi.fn(() => ({ label: 'main' }))
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   reconcileDetachedPanes: vi.fn(async () => {})
 }));
-vi.mock('$lib/stores/notifications', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('$lib/stores/notifications')>();
+vi.mock('#lib/stores/notifications', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/stores/notifications')>();
   updateStagedNotificationMock.mockImplementation(actual.notifyUpdateStaged);
   return { ...actual, notifyUpdateStaged: updateStagedNotificationMock };
 });
@@ -87,16 +87,16 @@ vi.mock('@tauri-apps/plugin-updater', () => ({
 }));
 
 import { invoke } from '@tauri-apps/api/core';
-import UpdatePrompt from '$lib/components/UpdatePrompt.svelte';
+import UpdatePrompt from '#lib/components/UpdatePrompt.svelte';
 import { isPermissionGranted, sendNotification } from '@tauri-apps/plugin-notification';
 import Layout from '../src/routes/+layout.svelte';
 
 const isPermissionGrantedMock = isPermissionGranted as unknown as Mock;
 const sendNotificationMock = sendNotification as unknown as Mock;
-import { i18n, t } from '$lib/i18n';
-import { configHydrated, configStore, defaultConfig } from '$lib/stores/config';
-import type { AppConfig } from '$lib/types';
-import { notifyUpdateStaged } from '$lib/stores/notifications';
+import { i18n, t } from '#lib/i18n';
+import { configHydrated, configStore, defaultConfig } from '#lib/stores/config';
+import type { AppConfig } from '#lib/types';
+import { notifyUpdateStaged } from '#lib/stores/notifications';
 
 const invokeMock = invoke as unknown as Mock;
 const notifyUpdateStagedMock = notifyUpdateStaged as unknown as Mock;

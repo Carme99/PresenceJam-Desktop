@@ -3,20 +3,20 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { tick } from 'svelte';
-  import { currentView, settingsDirty, pendingMenuNav, type View } from '$lib/stores/app';
-  import Onboarding from '$lib/components/Onboarding.svelte';
-  import Dashboard from '$lib/components/Dashboard.svelte';
-  import Settings from '$lib/components/Settings.svelte';
-  import LogViewer from '$lib/components/LogViewer.svelte';
-  import Diagnostics from '$lib/components/Diagnostics.svelte';
-  import { devLog } from '$lib/utils/dev';
-  import { useListenerTeardown } from '$lib/utils/useAuthListeners';
-  import About from '$lib/components/About.svelte';
-  import { resetDashboardHydration } from '$lib/stores/dashboardHydration';
-  import Reconnect from '$lib/components/Reconnect.svelte';
-  import { bootView } from '$lib/utils/boot';
-  import { clientSecretStateOf, loadConfig } from '$lib/stores/config';
-  import { t, type TKey } from '$lib/i18n';
+  import { currentView, settingsDirty, pendingMenuNav, type View } from '#lib/stores/app';
+  import Onboarding from '#lib/components/Onboarding.svelte';
+  import Dashboard from '#lib/components/Dashboard.svelte';
+  import Settings from '#lib/components/Settings.svelte';
+  import LogViewer from '#lib/components/LogViewer.svelte';
+  import Diagnostics from '#lib/components/Diagnostics.svelte';
+  import { devLog } from '#lib/utils/dev';
+  import { useListenerTeardown } from '#lib/utils/useAuthListeners';
+  import About from '#lib/components/About.svelte';
+  import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
+  import Reconnect from '#lib/components/Reconnect.svelte';
+  import { bootView } from '#lib/utils/boot';
+  import { clientSecretStateOf, loadConfig } from '#lib/stores/config';
+  import { t, type TKey } from '#lib/i18n';
 
   // Build info — injected at build time via vite.config.js define
   // (mirrors the consumer in About.svelte; the vite define key is the

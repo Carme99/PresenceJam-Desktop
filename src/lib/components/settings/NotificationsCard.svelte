@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { t, type TKey } from '$lib/i18n';
+  import { t, type TKey } from '#lib/i18n';
   import {
     NOTIFICATION_CLASSES,
     notificationPreferences,
     setNotificationPreference,
     type NotificationClass
-  } from '$lib/stores/notifications';
+  } from '#lib/stores/notifications';
   import SettingsCard from './SettingsCard.svelte';
 
   // Keys are `TKey`, so a class added on the Rust side cannot be rendered

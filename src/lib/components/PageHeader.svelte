@@ -1,7 +1,7 @@
 <script lang="ts">
   import Logo from './Logo.svelte';
-  import { appliedTheme, toggleTheme } from '$lib/stores/theme';
-  import { t } from '$lib/i18n';
+  import { appliedTheme, toggleTheme } from '#lib/stores/theme';
+  import { t } from '#lib/i18n';
 
   /**
    * Standard top-of-page chrome used by Settings, Reconnect, LogViewer.

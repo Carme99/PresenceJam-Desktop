@@ -13,12 +13,12 @@
   import { listen } from '@tauri-apps/api/event';
   import { onMount, onDestroy, tick } from 'svelte';
   import PageHeader from './PageHeader.svelte';
-  import { currentView } from '$lib/stores/app';
-  import { t, tCount, i18n, type TKey } from '$lib/i18n';
-  import type { LogPayload } from '$lib/types';
+  import { currentView } from '#lib/stores/app';
+  import { t, tCount, i18n, type TKey } from '#lib/i18n';
+  import type { LogPayload } from '#lib/types';
   // C7 multi-window detach: pop-out/pop-back controls.
-  import { popOut, popIn } from '$lib/stores/detach';
-  import { useListenerTeardown } from '$lib/utils/useAuthListeners';
+  import { popOut, popIn } from '#lib/stores/detach';
+  import { useListenerTeardown } from '#lib/utils/useAuthListeners';
 
   // When rendered in the detached `logs-detached` window, "Back" pops the
   // pane back into the main window (closes this one) instead of navigating

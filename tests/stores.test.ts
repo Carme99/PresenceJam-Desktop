@@ -89,7 +89,7 @@ beforeEach(() => {
 describe('config store runtime (#420, #425)', () => {
   it('saveConfig round-trips plain numbers, no bigint conversion (#765)', async () => {
     const { get } = await import('svelte/store');
-    const cfg = await import('$lib/stores/config');
+    const cfg = await import('#lib/stores/config');
     invoke.mockResolvedValueOnce({
       polling: {
         default_interval_seconds: 30,
@@ -116,7 +116,7 @@ describe('config store runtime (#420, #425)', () => {
 
   it('configStore never aliases defaultConfig', async () => {
     const { get } = await import('svelte/store');
-    const cfg = await import('$lib/stores/config');
+    const cfg = await import('#lib/stores/config');
     expect(get(cfg.configStore)).not.toBe(cfg.defaultConfig);
     invoke.mockRejectedValueOnce(new Error('load failed'));
     const out = await cfg.loadConfig();
@@ -128,7 +128,7 @@ describe('config store runtime (#420, #425)', () => {
     // `await import()` (not a static import) is deliberate: the module under
     // test must load after the hoisted `vi.mock` factory has initialised the
     // `invoke` it captures — this file's whole pattern.
-    const cfg = await import('$lib/stores/config');
+    const cfg = await import('#lib/stores/config');
     // The shape a hand-edited config.json produces: the section exists but
     // only one of its fields does. Before the fix the rest stayed
     // `undefined`, `toSavePayload` turned that into `NaN` → `null`, and Rust
@@ -152,7 +152,7 @@ describe('config store runtime (#420, #425)', () => {
   });
 
   it('toSavePayload never emits a value Rust will reject (#541)', async () => {
-    const cfg = await import('$lib/stores/config');
+    const cfg = await import('#lib/stores/config');
     const broken = structuredClone(cfg.defaultConfig);
     const rawPolling = broken.polling as unknown as Record<string, unknown>;
     rawPolling.default_interval_seconds = undefined;
@@ -183,7 +183,7 @@ describe('config store runtime (#420, #425)', () => {
    * default, not `undefined`.
    */
   it('normalises the logging u64 exactly like the polling ones (#673)', async () => {
-    const cfg = await import('$lib/stores/config');
+    const cfg = await import('#lib/stores/config');
     invoke.mockResolvedValueOnce({
       logging: { enabled: true, log_level: 'Debug', keep_files: 7 },
       polling: { default_interval_seconds: 30 }
@@ -207,7 +207,7 @@ describe('config store runtime (#420, #425)', () => {
 describe('detach store runtime (#422)', () => {
   it('zombie popOut clears the flag and re-creates the window', async () => {
     const { get } = await import('svelte/store');
-    const d = await import('$lib/stores/detach');
+    const d = await import('#lib/stores/detach');
     winState.win = {
       setFocus: async () => {
         throw new Error('stale handle');
@@ -222,7 +222,7 @@ describe('detach store runtime (#422)', () => {
   });
 
   it('re-creates exactly one window when two popOut calls race', async () => {
-    const d = await import('$lib/stores/detach');
+    const d = await import('#lib/stores/detach');
     winState.win = null;
     await Promise.all([d.popOut('settings'), d.popOut('settings')]);
     // Not `toBeLessThanOrEqual(1)`: a guard that returned early and created
@@ -232,7 +232,7 @@ describe('detach store runtime (#422)', () => {
 
   it('clears the badge when the detached window is destroyed or fails to open', async () => {
     const { get } = await import('svelte/store');
-    const d = await import('$lib/stores/detach');
+    const d = await import('#lib/stores/detach');
     winState.win = null;
 
     await d.popOut('logs');
@@ -255,7 +255,7 @@ describe('detach store runtime (#422)', () => {
 
   it('popIn closes a live window and clears the badge when it is gone', async () => {
     const { get } = await import('svelte/store');
-    const d = await import('$lib/stores/detach');
+    const d = await import('#lib/stores/detach');
 
     let closeCalls = 0;
     winState.win = {
@@ -279,7 +279,7 @@ describe('detach store runtime (#422)', () => {
 
   it('focusDetached on a missing window clears the badge', async () => {
     const { get } = await import('svelte/store');
-    const d = await import('$lib/stores/detach');
+    const d = await import('#lib/stores/detach');
     winState.win = null;
     d.detachedPanes.set({ logs: false, settings: true });
     await d.focusDetached('settings');
@@ -290,7 +290,7 @@ describe('detach store runtime (#422)', () => {
 describe('theme cross-window runtime (#423)', () => {
   it('storage event flips the theme; same value is a no-op', async () => {
     const { get } = await import('svelte/store');
-    const th = await import('$lib/stores/theme');
+    const th = await import('#lib/stores/theme');
     const cur = get(th.theme);
     const other = cur === 'dark' ? 'light' : 'dark';
     let notifies = 0;
@@ -315,7 +315,7 @@ describe('theme cross-window runtime (#423)', () => {
 describe('presence store no-op guards (#891)', () => {
   it('setSyncing skips identical events and only advances revision on a transition', async () => {
     const { get } = await import('svelte/store');
-    const p = await import('$lib/stores/presence');
+    const p = await import('#lib/stores/presence');
     p.presence.set({ ...p.INITIAL_PRESENCE });
     let notifications = 0;
     const unsub = p.presence.subscribe(() => {
@@ -340,7 +340,7 @@ describe('presence store no-op guards (#891)', () => {
 
   it('setPlaybackState skips identical events and advances revision only on transitions', async () => {
     const { get } = await import('svelte/store');
-    const p = await import('$lib/stores/presence');
+    const p = await import('#lib/stores/presence');
     p.presence.set({ ...p.INITIAL_PRESENCE });
     let notifications = 0;
     const unsub = p.presence.subscribe(() => {
@@ -373,7 +373,7 @@ describe('presence store no-op guards (#891)', () => {
 
   it('setAvailabilityListening keeps event-only revision semantics while skipping identical events', async () => {
     const { get } = await import('svelte/store');
-    const p = await import('$lib/stores/presence');
+    const p = await import('#lib/stores/presence');
     p.presence.set({ ...p.INITIAL_PRESENCE });
     let notifications = 0;
     const unsub = p.presence.subscribe(() => {

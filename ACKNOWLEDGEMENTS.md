@@ -45,13 +45,14 @@ PresenceJam uses the following open-source projects. We're grateful to all the m
 | [@tauri-apps/plugin-global-shortcut](https://github.com/tauri-apps/tauri) | 2.x | MIT OR Apache-2.0 | JS binding for the global-shortcut crate; declared so the npm package tracks the crate's minor line — the hotkey path itself is driven from Rust |
 | [@tauri-apps/plugin-notification](https://github.com/tauri-apps/tauri) | 2.x | MIT OR Apache-2.0 | Notification plugin (`stores/notifications.ts`) |
 | [@tauri-apps/plugin-updater](https://github.com/tauri-apps/tauri) | 2.x | MIT OR Apache-2.0 | Updater plugin (`UpdatePrompt.svelte`) |
-| [@sveltejs/adapter-static](https://github.com/sveltejs/kit) | 3.x | MIT | Static site adapter |
-| [@sveltejs/kit](https://github.com/sveltejs/kit) | 2.x | MIT | Svelte app framework |
-| [@sveltejs/vite-plugin-svelte](https://github.com/sveltejs/vite-plugin-svelte) | 5.x | MIT | Vite Svelte plugin |
+| [@opentelemetry/api](https://github.com/open-telemetry/opentelemetry-js) | 1.x | Apache-2.0 | Required peer of SvelteKit 3; no runtime import from app code |
+| [@sveltejs/adapter-static](https://github.com/sveltejs/kit) | 4.x | MIT | Static site adapter |
+| [@sveltejs/kit](https://github.com/sveltejs/kit) | 3.x | MIT | Svelte app framework |
+| [@sveltejs/vite-plugin-svelte](https://github.com/sveltejs/vite-plugin-svelte) | 7.x | MIT | Vite Svelte plugin |
 | [svelte](https://github.com/sveltejs/svelte) | 5.x | MIT | UI framework |
 | [svelte-check](https://github.com/sveltejs/language-tools) | 4.x | MIT | Svelte/TypeScript type checking behind `npm run check` |
-| [typescript](https://github.com/microsoft/TypeScript) | 5.x | Apache-2.0 | TypeScript language |
-| [vite](https://github.com/vitejs/vite) | 6.x | MIT | Build tool |
+| [typescript](https://github.com/microsoft/TypeScript) | 6.x | Apache-2.0 | TypeScript language |
+| [vite](https://github.com/vitejs/vite) | 8.x | MIT | Build tool |
 | [vitest](https://github.com/vitest-dev/vitest) | 4.x | MIT | Frontend unit-test runner behind `npm test` |
 | [@vitest/coverage-v8](https://github.com/vitest-dev/vitest) | 4.x | MIT | v8 coverage provider behind `npm run test:coverage`, the frontend coverage ratchet CI runs |
 | [jsdom](https://github.com/jsdom/jsdom) | 26.x | MIT | DOM implementation for the vitest environment |

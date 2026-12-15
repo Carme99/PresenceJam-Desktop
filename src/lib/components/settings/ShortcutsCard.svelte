@@ -1,18 +1,18 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy } from 'svelte';
-  import { t, type TKey } from '$lib/i18n';
+  import { t, type TKey } from '#lib/i18n';
   import {
     SHORTCUT_SLOTS,
     shortcutBindingsOf,
     type ShortcutSlot
-  } from '$lib/stores/config';
-  import type { AppConfig, ShortcutReason, ShortcutsStatus, SlotRegistration } from '$lib/types';
+  } from '#lib/stores/config';
+  import type { AppConfig, ShortcutReason, ShortcutsStatus, SlotRegistration } from '#lib/types';
   import {
     normalizeShortcutReason,
     shortcutReasonLabel,
     validateShortcutBinding
-  } from '$lib/utils/shortcuts';
+  } from '#lib/utils/shortcuts';
   import SettingsCard from './SettingsCard.svelte';
 
   interface Props {

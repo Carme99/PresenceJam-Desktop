@@ -30,14 +30,14 @@ vi.mock('@tauri-apps/api/event', () => ({
   })
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn().mockResolvedValue(undefined),
   popIn: vi.fn().mockResolvedValue(undefined)
 }));
 
 import { invoke } from '@tauri-apps/api/core';
-import LogViewer from '$lib/components/LogViewer.svelte';
-import { i18n } from '$lib/i18n';
+import LogViewer from '#lib/components/LogViewer.svelte';
+import { i18n } from '#lib/i18n';
 
 const invokeMock = invoke as unknown as Mock;
 

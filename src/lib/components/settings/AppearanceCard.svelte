@@ -1,10 +1,10 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { t, i18n, type Locale } from '$lib/i18n';
-  import type { AppConfig } from '$lib/types';
-  import { theme, density } from '$lib/stores/theme';
-  import { updateConfig } from '$lib/stores/config';
-  import { shortcutReasonLabel, normalizeShortcutReason } from '$lib/utils/shortcuts';
+  import { t, i18n, type Locale } from '#lib/i18n';
+  import type { AppConfig } from '#lib/types';
+  import { theme, density } from '#lib/stores/theme';
+  import { updateConfig } from '#lib/stores/config';
+  import { shortcutReasonLabel, normalizeShortcutReason } from '#lib/utils/shortcuts';
   import SettingsCard from './SettingsCard.svelte';
 
   interface Props {

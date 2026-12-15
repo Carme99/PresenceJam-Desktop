@@ -5,7 +5,7 @@ import {
   sendNotification
 } from '@tauri-apps/plugin-notification';
 import { configHydrated, configStore, defaultConfig, loadConfig, saveConfig, updateConfig } from './config';
-import { t } from '$lib/i18n';
+import { t } from '#lib/i18n';
 import type { AppConfig, TrackInfo } from '../types';
 
 /**

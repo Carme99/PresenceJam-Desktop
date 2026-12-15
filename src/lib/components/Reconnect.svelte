@@ -1,16 +1,16 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
-  import { currentView } from '$lib/stores/app';
-  import { configStore, loadConfig, clientSecretStateOf } from '$lib/stores/config';
-  import type { AppConfig, DeviceCodeResponse, SyncStatus } from '$lib/types';
-  import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '$lib/stores/authFlow.svelte';
-  import { useAuthListeners } from '$lib/utils/useAuthListeners';
-  import { devLog } from '$lib/utils/dev';
+  import { currentView } from '#lib/stores/app';
+  import { configStore, loadConfig, clientSecretStateOf } from '#lib/stores/config';
+  import type { AppConfig, DeviceCodeResponse, SyncStatus } from '#lib/types';
+  import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
+  import { useAuthListeners } from '#lib/utils/useAuthListeners';
+  import { devLog } from '#lib/utils/dev';
   import DeviceCodeBox from './DeviceCodeBox.svelte';
   import PageHeader from './PageHeader.svelte';
-  import { t } from '$lib/i18n';
-  import { shouldAutoStartSpotifyReconnect } from '$lib/utils/reconnect';
+  import { t } from '#lib/i18n';
+  import { shouldAutoStartSpotifyReconnect } from '#lib/utils/reconnect';
 
   let needsSpotify = $state(false);
   let needsTeams = $state(false);

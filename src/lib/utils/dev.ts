@@ -11,7 +11,7 @@ export const isDev: boolean = import.meta.env.DEV;
  * in production console output.
  *
  * Usage:
- *   import { devLog } from '$lib/utils/dev';
+ *   import { devLog } from '#lib/utils/dev';
  *   devLog('[ONBOARDING] connectSpotify: entry');
  */
 export function devLog(...args: unknown[]): void {

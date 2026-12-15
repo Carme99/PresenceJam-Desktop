@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { devLog } from '$lib/utils/dev';
+import { devLog } from '#lib/utils/dev';
 
 export type AuthPhase = 'idle' | 'waiting' | 'error' | 'done';
 

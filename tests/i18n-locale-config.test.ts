@@ -17,11 +17,11 @@ import type { Mock } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
 
-import { defaultConfig } from '$lib/stores/config';
-import { en } from '$lib/i18n/en';
+import { defaultConfig } from '#lib/stores/config';
+import { en } from '#lib/i18n/en';
 
-type ConfigModule = typeof import('$lib/stores/config');
-type I18nModule = typeof import('$lib/i18n');
+type ConfigModule = typeof import('#lib/stores/config');
+type I18nModule = typeof import('#lib/i18n');
 
 function deferred<T>(): {
   promise: Promise<T>;
@@ -52,8 +52,8 @@ async function loadStores(): Promise<{
   // Cleared BEFORE the stores load: a write the module-load path performs is
   // part of the behaviour under test, so it must stay visible.
   invoke.mockClear();
-  const config = await import('$lib/stores/config');
-  const i18nModule = await import('$lib/i18n');
+  const config = await import('#lib/stores/config');
+  const i18nModule = await import('#lib/i18n');
   return {
     config,
     i18n: i18nModule.i18n,

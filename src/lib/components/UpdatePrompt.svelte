@@ -5,11 +5,11 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getVersion } from '@tauri-apps/api/app';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-  import { t } from '$lib/i18n';
-  import { configHydrated, configStore, loadConfig } from '$lib/stores/config';
+  import { t } from '#lib/i18n';
+  import { configHydrated, configStore, loadConfig } from '#lib/stores/config';
   // Issue #782: every updater payload below is generated from
   // `src-tauri/src/updater_bg.rs` by `#[ts(export)]` and re-exported from
-  // `$lib/types`. These used to be hand-mirrored local interfaces, so a
+  // `#lib/types`. These used to be hand-mirrored local interfaces, so a
   // Rust-side field rename left the banner reading `undefined` at runtime
   // while `npm run check` stayed green.
   import type {
@@ -18,7 +18,7 @@
     StageProgressEvent,
     UpdateCheckOutcome,
     UpdateInstall
-  } from '$lib/types';
+  } from '#lib/types';
 
   // #940: the banner's periodic check must not stack on another unresolved
   // check. A hung endpoint used to leave `check_for_update` unresolved and

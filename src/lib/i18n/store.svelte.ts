@@ -21,10 +21,10 @@
  * Switching also retags `<html lang>`.
  */
 
-import { configHydrated, configStore, defaultConfig } from '$lib/stores/config';
+import { configHydrated, configStore, defaultConfig } from '#lib/stores/config';
 import { invoke } from '@tauri-apps/api/core';
-import type { AppConfig } from '$lib/types';
-import { devLog } from '$lib/utils/dev';
+import type { AppConfig } from '#lib/types';
+import { devLog } from '#lib/utils/dev';
 
 export type Locale = 'en' | 'de' | 'fr' | 'es' | 'it' | 'pl' | 'pt' | 'nl';
 

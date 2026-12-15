@@ -39,7 +39,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   requestPermission: vi.fn(async () => 'granted'),
   sendNotification: vi.fn(async () => {})
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   popOut: vi.fn(async () => {}),
   popIn: vi.fn(async () => {}),
   focusDetached: vi.fn(async () => {})
@@ -54,7 +54,7 @@ vi.mock('$app/state', () => ({
   }
 }));
 
-import { defaultConfig } from '$lib/stores/config';
+import { defaultConfig } from '#lib/stores/config';
 
 const invokeMock = invoke as unknown as Mock;
 

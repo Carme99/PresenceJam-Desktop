@@ -36,7 +36,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
   isPermissionGranted: vi.fn(async () => true),
   requestPermission: vi.fn(async () => 'granted')
 }));
-vi.mock('$lib/stores/detach', () => ({
+vi.mock('#lib/stores/detach', () => ({
   detachedPanes: detachedPaneStore,
   focusDetached: vi.fn(async () => {}),
   popOut: vi.fn(async () => {}),
@@ -45,9 +45,9 @@ vi.mock('$lib/stores/detach', () => ({
 }));
 
 import Page from '../src/routes/+page.svelte';
-import { currentView, pendingMenuNav, settingsDirty } from '$lib/stores/app';
-import { defaultConfig } from '$lib/stores/config';
-import { resetAuthFlow } from '$lib/stores/authFlow.svelte';
+import { currentView, pendingMenuNav, settingsDirty } from '#lib/stores/app';
+import { defaultConfig } from '#lib/stores/config';
+import { resetAuthFlow } from '#lib/stores/authFlow.svelte';
 
 const appCss = readFileSync('src/app.css', 'utf8');
 const pageSource = readFileSync('src/routes/+page.svelte', 'utf8');

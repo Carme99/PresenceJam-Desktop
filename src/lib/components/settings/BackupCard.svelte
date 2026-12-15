@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { t } from '$lib/i18n';
-  import type { AppConfig } from '$lib/types';
+  import { t } from '#lib/i18n';
+  import type { AppConfig } from '#lib/types';
   import SettingsCard from './SettingsCard.svelte';
 
   interface Props {

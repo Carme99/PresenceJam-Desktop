@@ -7,20 +7,20 @@
   // Side-effect import — installs the module-level subscribe that
   // applies the persisted theme (and keeps it in sync with future
   // changes). Without this, theme only applies when Settings mounts.
-  import '$lib/stores/theme';
+  import '#lib/stores/theme';
   // #959: bind the <meta name="color-scheme"> to the live, resolved theme
   // (not the user's preference) so native form controls / scrollbars
   // match what the app actually paints.
-  import { appliedTheme } from '$lib/stores/theme';
-  import { devLog } from '$lib/utils/dev';
-  import UpdatePrompt from '$lib/components/UpdatePrompt.svelte';
+  import { appliedTheme } from '#lib/stores/theme';
+  import { devLog } from '#lib/utils/dev';
+  import UpdatePrompt from '#lib/components/UpdatePrompt.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { currentView, settingsDirty, pendingMenuNav } from '$lib/stores/app';
-  import { t } from '$lib/i18n';
-  import { reconcileDetachedPanes } from '$lib/stores/detach';
-  import { clientSecretStateOf, loadConfig } from '$lib/stores/config';
-  import { ensureDashboardHydration } from '$lib/stores/dashboardHydration';
-  import { useListenerTeardown } from '$lib/utils/useAuthListeners';
+  import { currentView, settingsDirty, pendingMenuNav } from '#lib/stores/app';
+  import { t } from '#lib/i18n';
+  import { reconcileDetachedPanes } from '#lib/stores/detach';
+  import { clientSecretStateOf, loadConfig } from '#lib/stores/config';
+  import { ensureDashboardHydration } from '#lib/stores/dashboardHydration';
+  import { useListenerTeardown } from '#lib/utils/useAuthListeners';
   import {
     markStatusPosted,
     markPresenceGated,
@@ -31,13 +31,13 @@
     setSyncing,
     markSyncFatal,
     markAuthPersistWarning
-  } from '$lib/stores/presence';
+  } from '#lib/stores/presence';
   import {
     migrateLegacyNotificationPreference,
     notifyAuthRequired,
     notifySyncStopped,
     notifyUpdateStaged
-  } from '$lib/stores/notifications';
+  } from '#lib/stores/notifications';
 
   // C7: this layout is shared by every webview window (the SPA fallback
   // hydrates it for detached Logs/Settings windows too). Reconnect flows,
@@ -53,7 +53,7 @@
     typeof window !== 'undefined' &&
     typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
   const isMainWindow = isTauriRuntime ? getCurrentWindow().label === 'main' : false;
-  import { authFlow, setTeamsPhase, setTeamsDeviceCode, setSpotifyPhase, expiresAtFromResponse, resetTeamsAuthFlow, pollTeamsAuth, teamsPollMutex } from '$lib/stores/authFlow.svelte';
+  import { authFlow, setTeamsPhase, setTeamsDeviceCode, setSpotifyPhase, expiresAtFromResponse, resetTeamsAuthFlow, pollTeamsAuth, teamsPollMutex } from '#lib/stores/authFlow.svelte';
   import type { Snippet } from 'svelte';
   import type {
     DeviceCodeResponse,
@@ -65,7 +65,7 @@
     PlaybackStateChanged,
     SyncStopped,
     AuthPersistWarning,
-  } from '$lib/types';
+  } from '#lib/types';
   // #779: this shell was the last legacy slot element in `src/`. SvelteKit
   // hands a layout its page content as the `children` snippet; rendering it
   // keeps route navigation swapping the body inside the shell and clears the
