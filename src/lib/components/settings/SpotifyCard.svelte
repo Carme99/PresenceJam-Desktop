@@ -4,7 +4,7 @@
   import type { AppConfig } from '#lib/types';
   import { clientSecretStateOf, type ClientSecretState } from '#lib/stores/config';
   import { authFlow, setSpotifyPhase, resetSpotifyAuthFlow } from '#lib/stores/authFlow.svelte';
-  import SettingsCard from './SettingsCard.svelte';
+  import { Badge, Banner, Button, Card, Field } from '#lib/ui';
 
   interface Props {
     /** Bindable slice: the card edits `spotify.client_id` in place. */
@@ -96,107 +96,116 @@
   }
 </script>
 
-<SettingsCard title={t('settings.sectionSpotify')}>
+<Card title={t('settings.sectionSpotify')} description={t('settings.spotifyOptionalHint')}>
   {#snippet actions()}
-    <span class="badge" class:success={isConnected && !waiting}
-          class:warning={waiting}
-          class:error={!isConnected && !waiting}>
-      <span class="dot"></span>
+    <Badge tone="neutral">{t('settings.connectionOptional')}</Badge>
+    <Badge tone={waiting ? 'warning' : isConnected ? 'success' : 'danger'} dot>
       {#if waiting}{t('common.reconnecting')}{:else if isConnected}{t('common.connected')}{:else}{t('common.notConnected')}{/if}
-    </span>
+    </Badge>
   {/snippet}
-  <div class="form-group">
-    <label for="spotify-client-id">{t('settings.clientId')}</label>
-    <input
-      id="spotify-client-id"
-      type="text"
-      bind:value={spotify.client_id}
-      readonly={isConnected}
-      placeholder={t('settings.clientIdPlaceholder')}
-    />
-  </div>
-  <div class="form-group">
-    <span class="form-label">{t('settings.clientSecret')}</span>
-    <p class="hint">
-      <!-- #560: three states, not two. `client_secret_set` is the
-           `Present`-only projection, so branching on it alone told a user
-           whose keyring was locked that nothing was configured and
-           pointed them at onboarding to re-enter a secret that is still
-           stored. -->
-      {#if secretState === 'present'}
-        {t('settings.secretStoredHint')}
-      {:else if secretState === 'unavailable'}
-        {t('settings.secretKeychainUnavailable')}
-      {:else}
-        {t('settings.secretNotConfigured')} <button type="button" class="btn-link" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</button> {t('settings.toSetUpSpotify')}
-      {/if}
-    </p>
-  </div>
-  <div class="connection-row">
-    {#if isConnected && !waiting}
-      <button class="btn-secondary" onclick={onReconnect} disabled={waiting}>{t('settings.reconnectSpotify')}</button>
-    {:else if waiting}
-      <div class="spotify-waiting">
-        <span class="hint">{t('settings.completeAuthInBrowser')}</span>
-        <!-- #964: both escapes Reconnect offers for a stuck flow — the
-             browser tab may be gone, or the sign-in may have finished
-             after the `presencejam://` deep link was lost. -->
-        <button type="button" class="btn-secondary" onclick={restartSignIn}>{t('reconnect.restartSignIn')}</button>
-        <p class="hint" id="spotify-manual-url-hint">{t('onboarding.manualUrlHint')}</p>
-        <input
-          id="spotify-manual-url"
-          data-no-draft
-          type="text"
-          bind:value={manualUrl}
-          aria-label={t('onboarding.manualUrlLabel')}
-          placeholder={t('onboarding.manualUrlPlaceholder')}
-          aria-describedby="spotify-manual-url-hint"
-          onkeydown={(e) => e.key === 'Enter' && submitManualUrl()}
-        />
-        <button type="button" class="btn-secondary" onclick={submitManualUrl} disabled={manualSubmitBusy}>
-          {t('onboarding.submitCode')}
-        </button>
-        {#if manualUrlError}
-          <p class="error-message" role="alert">{manualUrlError}</p>
+  <div class="spotify-body">
+    <Field label={t('settings.clientId')} id="spotify-client-id">
+      <input
+        id="spotify-client-id"
+        type="text"
+        bind:value={spotify.client_id}
+        readonly={isConnected}
+        placeholder={t('settings.clientIdPlaceholder')}
+      />
+    </Field>
+    <div class="secret-block">
+      <span class="field-label">{t('settings.clientSecret')}</span>
+      <p class="hint">
+        <!-- #560: three states, not two. `client_secret_set` is the
+             `Present`-only projection, so branching on it alone told a user
+             whose keyring was locked that nothing was configured and
+             pointed them at onboarding to re-enter a secret that is still
+             stored. -->
+        {#if secretState === 'present'}
+          {t('settings.secretStoredHint')}
+        {:else if secretState === 'unavailable'}
+          {t('settings.secretKeychainUnavailable')}
+        {:else}
+          {t('settings.secretNotConfigured')} <button type="button" class="btn-link" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</button> {t('settings.toSetUpSpotify')}
         {/if}
-      </div>
-    {:else if secretState === 'absent'}
-      <!-- #965: a reconnect cannot succeed without a stored client secret
-           (the flow starts from the one in the keychain), so the card
-           points at onboarding instead of a button that cannot work. -->
-      <button class="btn-secondary" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</button>
-    {:else}
-      <!-- #965: disconnected with no flow running had no action at all —
-           the card said "Not connected" and offered nothing, while the
-           Teams row beside it falls through to its own reconnect. -->
-      <button class="btn-secondary" onclick={onReconnect} disabled={waiting}>{t('settings.reconnectSpotify')}</button>
+      </p>
+    </div>
+    <div class="connection-row">
+      {#if isConnected && !waiting}
+        <Button variant="outline" onclick={onReconnect} disabled={waiting}>{t('settings.reconnectSpotify')}</Button>
+      {:else if waiting}
+        <div class="spotify-waiting">
+          <span class="hint">{t('settings.completeAuthInBrowser')}</span>
+          <!-- #964: both escapes Reconnect offers for a stuck flow — the
+               browser tab may be gone, or the sign-in may have finished
+               after the `presencejam://` deep link was lost. -->
+          <Button variant="outline" onclick={restartSignIn}>{t('reconnect.restartSignIn')}</Button>
+          <p class="hint" id="spotify-manual-url-hint">{t('onboarding.manualUrlHint')}</p>
+          <input
+            id="spotify-manual-url"
+            data-no-draft
+            type="text"
+            bind:value={manualUrl}
+            aria-label={t('onboarding.manualUrlLabel')}
+            placeholder={t('onboarding.manualUrlPlaceholder')}
+            aria-describedby="spotify-manual-url-hint"
+            onkeydown={(e) => e.key === 'Enter' && submitManualUrl()}
+          />
+          <Button variant="outline" onclick={submitManualUrl} disabled={manualSubmitBusy}>
+            {t('onboarding.submitCode')}
+          </Button>
+          {#if manualUrlError}
+            <p class="error-message" role="alert">{manualUrlError}</p>
+          {/if}
+        </div>
+      {:else if secretState === 'absent'}
+        <!-- #965: a reconnect cannot succeed without a stored client secret
+             (the flow starts from the one in the keychain), so the card
+             points at onboarding instead of a button that cannot work. -->
+        <Button variant="outline" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</Button>
+      {:else}
+        <!-- #965: disconnected with no flow running had no action at all —
+             the card said "Not connected" and offered nothing, while the
+             Teams row beside it falls through to its own reconnect. -->
+        <Button variant="outline" onclick={onReconnect} disabled={waiting}>{t('settings.reconnectSpotify')}</Button>
+      {/if}
+    </div>
+    {#if authFlow.spotify.error}
+      <p class="error-message" role="alert">{authFlow.spotify.error}</p>
+    {/if}
+    {#if playbackScopeMissing}
+      <Banner tone="warning">
+        <p class="banner-text">{t('settings.playbackScopeBanner')}</p>
+        <Button variant="ghost" size="sm" onclick={onReconnect} disabled={waiting}>
+          {t('common.reconnect')}
+        </Button>
+      </Banner>
+    {/if}
+    {#if secretConflict}
+      <Banner tone="warning">
+        <p class="banner-text">{t('settings.spotifySecretConflict')}</p>
+        <Button variant="ghost" size="sm" onclick={onReconnect} disabled={waiting}>
+          {t('common.reconnect')}
+        </Button>
+      </Banner>
     {/if}
   </div>
-  {#if authFlow.spotify.error}
-    <p class="error-message" role="alert">{authFlow.spotify.error}</p>
-  {/if}
-  {#if playbackScopeMissing}
-    <div class="scope-banner">
-      <span class="hint">{t('settings.playbackScopeBanner')}</span>
-      <button type="button" class="btn-link" onclick={onReconnect} disabled={waiting}>{t('common.reconnect')}</button>
-    </div>
-  {/if}
-  {#if secretConflict}
-    <div class="scope-banner">
-      <span class="hint">{t('settings.spotifySecretConflict')}</span>
-      <button type="button" class="btn-link" onclick={onReconnect} disabled={waiting}>{t('common.reconnect')}</button>
-    </div>
-  {/if}
-</SettingsCard>
+</Card>
 
 <style>
-  .form-group {
+  .spotify-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+  }
+  .secret-block {
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
+    min-width: 0;
   }
-  .form-group label,
-  .form-group .form-label {
+  .field-label {
     font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--fg);
@@ -206,34 +215,25 @@
     align-items: center;
     gap: var(--sp-3);
     flex-wrap: wrap;
-  }
-  .connection-row .btn-secondary {
-    width: auto;
-    padding: var(--sp-2) var(--sp-4);
-    font-size: var(--fs-sm);
+    min-width: 0;
   }
   /* #964: the waiting state is the only Spotify state with more than one
      control, so it stacks instead of sharing the row's baseline. */
-  .connection-row .spotify-waiting {
+  .spotify-waiting {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: var(--sp-2);
     width: 100%;
+    min-width: 0;
   }
-  .connection-row .spotify-waiting .hint { margin: 0; }
-  .connection-row .spotify-waiting input { width: 100%; }
-  /* One-time-reconnect banner for the missing tray-playback scope
-     (issue #3.0-P3). */
-  .scope-banner {
-    margin-top: var(--sp-3);
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    padding: var(--sp-2) var(--sp-3);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
+  .spotify-waiting .hint {
+    margin: 0;
   }
-  .scope-banner .hint { margin: 0; }
+  .spotify-waiting input {
+    width: 100%;
+  }
+  .banner-text {
+    margin: 0 0 var(--sp-2);
+  }
 </style>

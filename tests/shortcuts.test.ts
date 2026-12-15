@@ -110,7 +110,7 @@ const commandsCalled = (cmd: string) =>
 async function mountSettings() {
   const result = render(Settings, {});
   await waitFor(() => {
-    expect(result.container.querySelector('.badge.success')).not.toBeNull();
+    expect(result.container.querySelector('.ui-badge--success')).not.toBeNull();
   });
   return result;
 }

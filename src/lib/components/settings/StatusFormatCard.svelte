@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '#lib/i18n';
   import type { AppConfig } from '#lib/types';
-  import SettingsCard from './SettingsCard.svelte';
+  import { Button, Card, Field, SettingRow, StatusPreview, Switch } from '#lib/ui';
 
   interface Props {
     /** Bindable slice: the card edits the status-format fields on `teams.*`. */
@@ -58,77 +58,78 @@
   });
 </script>
 
-<SettingsCard title={t('settings.sectionStatusFormat')} resetLabel={t('common.resetToDefault')} {onreset}>
-  <div class="form-group">
-    <label for="status-format">{t('settings.formatTemplate')}</label>
-    <input
-      id="status-format"
-      type="text"
-      bind:value={teams.status_format}
-      placeholder={t('settings.formatTemplatePlaceholder')}
-    />
-  </div>
-  <div class="form-group">
+<Card title={t('settings.sectionStatusFormat')}>
+  {#snippet actions()}
+    <Button variant="ghost" size="sm" onclick={onreset}>{t('common.resetToDefault')}</Button>
+  {/snippet}
+  <div class="format-body">
+    <Field label={t('settings.formatTemplate')} id="status-format">
+      <input
+        id="status-format"
+        type="text"
+        bind:value={teams.status_format}
+        placeholder={t('settings.formatTemplatePlaceholder')}
+      />
+    </Field>
     <!-- #748: the sample is a reading-order element, not a live region.
          Announcing it re-read the whole sample after every typing pause,
          layered on top of the field's own echo, which made the template
          unusable with a screen reader. -->
-    <span class="form-label">{t('settings.livePreview')}</span>
-    <div class="preview-box">{previewText}</div>
-  </div>
-  <p class="hint">
-    {t('settings.placeholdersHint')}
-  </p>
-  <!-- Issue #581: episodes use their own template, so a user editing the
-       music template must know it does not apply to podcasts. -->
-  <p class="hint">{t('settings.episodeFormatHint')}</p>
-  <div class="toggle-row">
-    <label for="profanity-filter">{t('settings.profanityFilterLabel')}</label>
-    <input
-      id="profanity-filter"
-      type="checkbox"
-      bind:checked={teams.profanity_filter}
+    <StatusPreview
+      label={t('settings.livePreview')}
+      status={previewText}
     />
-  </div>
-  {#if teams.profanity_filter}
-    <div class="form-group">
-      <label for="profanity-placeholder">{t('settings.placeholderTextLabel')}</label>
-      <p class="hint">
-        {t('settings.placeholderTextHint')}
-      </p>
-      <input
+    <p class="hint">
+      {t('settings.placeholdersHint')}
+    </p>
+    <!-- Issue #581: episodes use their own template, so a user editing the
+         music template must know it does not apply to podcasts. -->
+    <p class="hint">{t('settings.episodeFormatHint')}</p>
+    <SettingRow label={t('settings.profanityFilterLabel')}>
+      <Switch
+        id="profanity-filter"
+        ariaLabel={t('settings.profanityFilterLabel')}
+        bind:checked={teams.profanity_filter}
+      />
+    </SettingRow>
+    {#if teams.profanity_filter}
+      <Field
+        label={t('settings.placeholderTextLabel')}
+        hint={t('settings.placeholderTextHint')}
         id="profanity-placeholder"
-        type="text"
-        value={placeholderDisplay}
-        oninput={(e) => {
-          teams.profanity_placeholder = (e.currentTarget as HTMLInputElement).value;
-        }}
-        placeholder={t('settings.placeholderTextPlaceholder')}
-      />
-    </div>
-    <div class="toggle-row">
-      <label for="profanity-preview-sample">{t('settings.profaneSampleToggle')}</label>
-      <input
-        id="profanity-preview-sample"
-        data-no-draft
-        type="checkbox"
-        checked={previewProfaneSample}
-        onchange={(e) => onProfaneSampleChange((e.currentTarget as HTMLInputElement).checked)}
-      />
-    </div>
-    <!-- Issue #538: `teams.profanity_extra_words` was config-only until
-         4.6. The counter mirrors Rust's `clamp_teams` (64 entries × 32
-         chars) so the truncation is never silent. -->
-    <div class="form-group">
-      <label for="profanity-extra-words">{t('settings.extraWordsLabel')}</label>
-      <p class="hint">{t('settings.extraWordsHint')}</p>
-      <textarea
-        id="profanity-extra-words"
-        rows="3"
-        value={extraWordsText}
-        oninput={(e) => onExtraWordsInput((e.currentTarget as HTMLTextAreaElement).value)}
-        placeholder={t('settings.extraWordsPlaceholder')}
-      ></textarea>
+      >
+        <input
+          id="profanity-placeholder"
+          type="text"
+          value={placeholderDisplay}
+          oninput={(e) => {
+            teams.profanity_placeholder = (e.currentTarget as HTMLInputElement).value;
+          }}
+          placeholder={t('settings.placeholderTextPlaceholder')}
+        />
+      </Field>
+      <SettingRow label={t('settings.profaneSampleToggle')}>
+        <span data-no-draft>
+          <Switch
+            id="profanity-preview-sample"
+            ariaLabel={t('settings.profaneSampleToggle')}
+            checked={previewProfaneSample}
+            onchange={onProfaneSampleChange}
+          />
+        </span>
+      </SettingRow>
+      <!-- Issue #538: `teams.profanity_extra_words` was config-only until
+           4.6. The counter mirrors Rust's `clamp_teams` (64 entries × 32
+           chars) so the truncation is never silent. -->
+      <Field label={t('settings.extraWordsLabel')} hint={t('settings.extraWordsHint')} id="profanity-extra-words">
+        <textarea
+          id="profanity-extra-words"
+          rows="3"
+          value={extraWordsText}
+          oninput={(e) => onExtraWordsInput((e.currentTarget as HTMLTextAreaElement).value)}
+          placeholder={t('settings.extraWordsPlaceholder')}
+        ></textarea>
+      </Field>
       {#if extraWordsClamp.active}
         <p class="clamp-hint" role="status">
           {t('settings.extraWordsClampHint', {
@@ -138,42 +139,18 @@
           })}
         </p>
       {/if}
-    </div>
-  {/if}
-</SettingsCard>
+    {/if}
+  </div>
+</Card>
 
 <style>
-  .form-group {
+  .format-body {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-2);
-  }
-  .form-group label,
-  .form-group .form-label {
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: var(--fg);
-  }
-  .toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: var(--sp-3);
-    padding: var(--sp-2) 0;
+    min-width: 0;
   }
-  .toggle-row label {
-    font-size: var(--fs-base);
-    color: var(--fg);
-  }
-  .preview-box {
+  .format-body :global(.ui-status-preview) {
     background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: var(--sp-3) var(--sp-4);
-    font-size: var(--fs-base);
-    color: var(--fg);
-    word-break: break-word;
-    min-height: 40px;
   }
-  /* #750 slice 2: `.clamp-hint` lives in app.css now — this copy deleted. */
 </style>

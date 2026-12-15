@@ -163,7 +163,7 @@ function populatedRulesConfig() {
 async function mountSettings(detached = false) {
   const result = render(Settings, { detached });
   await waitFor(() => {
-    expect(result.container.querySelector('.badge.success')).not.toBeNull();
+    expect(result.container.querySelector('.ui-badge--success')).not.toBeNull();
   });
   return result;
 }
@@ -631,23 +631,28 @@ describe('Settings custom lexicon reaches the profanity matcher (#538)', () => {
  * appeared and no retry path existed.
  */
 describe('Settings Teams persistence warning (#693)', () => {
+  const persistBanner = (container: HTMLElement, text: string) =>
+    [...container.querySelectorAll('.ui-banner')].find((el) =>
+      el.textContent?.includes(text)
+    ) as HTMLElement | undefined;
+
   it('renders the captured warning and clears it from the reconnect that retries the save', async () => {
     markAuthPersistWarning('teams', 'tokens could not be written');
     const { container } = await mountSettings();
 
-    const banner = container.querySelector('.persist-banner');
-    expect(banner).not.toBeNull();
-    expect(banner?.textContent).toContain(
-      t('settings.authPersistWarning', { provider: t('settings.sectionTeams') })
-    );
-    const reconnect = banner?.querySelector('button');
+    const text = t('settings.authPersistWarning', { provider: t('settings.sectionTeams') });
+    const banner = persistBanner(container, text);
+    expect(banner).toBeDefined();
+    const reconnect = [...(banner?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === t('common.reconnect')
+    ) as HTMLButtonElement | undefined;
     expect(reconnect?.textContent).toContain(t('common.reconnect'));
 
     // The retry path: reconnecting re-runs the sign-in (and its persist), and
     // the warning clears so a success leaves no banner behind.
     await fireEvent.click(reconnect as HTMLButtonElement);
     await waitFor(() => expect(get(presence).authPersistWarning).toBeNull());
-    expect(container.querySelector('.persist-banner')).toBeNull();
+    expect(persistBanner(container, text)).toBeUndefined();
     await waitFor(() =>
       expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_teams')).toBe(true)
     );
@@ -656,22 +661,36 @@ describe('Settings Teams persistence warning (#693)', () => {
   it('is dismissable without a reconnect, so an unfixable cause is not a permanent banner', async () => {
     markAuthPersistWarning('teams', 'keychain is locked');
     const { container } = await mountSettings();
-    const banner = container.querySelector('.persist-banner');
-    expect(banner).not.toBeNull();
+    const text = t('settings.authPersistWarning', { provider: t('settings.sectionTeams') });
+    const banner = persistBanner(container, text);
+    expect(banner).toBeDefined();
 
-    const dismiss = banner?.querySelector('button.dismiss');
-    expect(dismiss?.textContent).toContain(t('common.dismiss'));
+    const dismiss = banner?.querySelector(
+      `button[aria-label="${t('common.dismiss')}"]`
+    ) as HTMLButtonElement | null;
+    expect(dismiss).not.toBeNull();
     await fireEvent.click(dismiss as HTMLButtonElement);
 
     await waitFor(() => expect(get(presence).authPersistWarning).toBeNull());
-    expect(container.querySelector('.persist-banner')).toBeNull();
+    expect(persistBanner(container, text)).toBeUndefined();
     // Dismissing is not a retry: it must not re-run the sign-in.
     expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_teams')).toBe(false);
   });
 
   it('shows no banner while the store holds no persistence fault', async () => {
     const { container } = await mountSettings();
-    expect(container.querySelector('.persist-banner')).toBeNull();
+    expect(
+      persistBanner(
+        container,
+        t('settings.authPersistWarning', { provider: t('settings.sectionTeams') })
+      )
+    ).toBeUndefined();
+    expect(
+      persistBanner(
+        container,
+        t('settings.authPersistWarning', { provider: t('settings.sectionSpotify') })
+      )
+    ).toBeUndefined();
   });
 
   // Issue #932: the Spotify mirror of the Teams banner. Same component,
@@ -681,17 +700,17 @@ describe('Settings Teams persistence warning (#693)', () => {
     markAuthPersistWarning('spotify', 'spotify tokens could not be written');
     const { container } = await mountSettings();
 
-    const banner = container.querySelector('.persist-banner');
-    expect(banner).not.toBeNull();
-    expect(banner?.textContent).toContain(
-      t('settings.authPersistWarning', { provider: t('settings.sectionSpotify') })
-    );
+    const text = t('settings.authPersistWarning', { provider: t('settings.sectionSpotify') });
+    const banner = persistBanner(container, text);
+    expect(banner).toBeDefined();
 
-    const reconnect = banner?.querySelector('button');
+    const reconnect = [...(banner?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === t('common.reconnect')
+    ) as HTMLButtonElement | undefined;
     expect(reconnect?.textContent).toContain(t('common.reconnect'));
     await fireEvent.click(reconnect as HTMLButtonElement);
     await waitFor(() => expect(get(presence).authPersistWarning).toBeNull());
-    expect(container.querySelector('.persist-banner')).toBeNull();
+    expect(persistBanner(container, text)).toBeUndefined();
     await waitFor(() =>
       expect(
         invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_spotify_session')
@@ -1191,7 +1210,7 @@ describe('Settings profanity card a11y (#733)', () => {
     expect(labels).toHaveLength(1);
     expect(boxes).toHaveLength(1);
     // The pair is the row the user sees, not two rows sharing one id.
-    expect(boxes[0].closest('.toggle-row')?.contains(labels[0])).toBe(true);
+    expect(boxes[0].closest('.ui-setting-row')?.contains(labels[0])).toBe(true);
   });
 });
 
@@ -1314,13 +1333,15 @@ describe('Settings status preview announcements (#748)', () => {
     await fireEvent.input(input, { target: { value: '🎵 {artist} - {track}' } });
     await tick();
 
-    const preview = container.querySelector('.preview-box') as HTMLElement;
+    const preview = container.querySelector('.ui-status-preview__status') as HTMLElement;
     expect(preview).not.toBeNull();
     expect(preview.getAttribute('aria-live')).toBeNull();
     // A live region may also be implied by the role: this one has none.
     expect(preview.getAttribute('role')).toBeNull();
-    // The sample itself is still in the reading order next to its label.
-    expect(preview.previousElementSibling?.textContent?.trim()).toBe(t('settings.livePreview'));
+    // The sample itself is still in the reading order under its label.
+    expect(preview.closest('.ui-status-preview')?.getAttribute('aria-label')).toBe(
+      t('settings.livePreview')
+    );
   });
 });
 
@@ -1337,11 +1358,15 @@ describe('Settings Teams reconnect failure (#816)', () => {
     setTeamsPhase('error', 'device code rejected');
     const { container, getByRole } = await mountSettings();
 
-    const teamsCard = [...container.querySelectorAll('section.card')].find(
-      (card) => card.querySelector('h2')?.textContent?.trim() === t('settings.sectionTeams')
+    const teamsCard = [...container.querySelectorAll('.ui-card')].find(
+      (card) =>
+        card.querySelector('.ui-card__title')?.textContent?.trim() ===
+        t('settings.sectionTeams')
     ) as HTMLElement;
     // The badge is the pre-condition of the defect: still Connected.
-    expect(teamsCard.querySelector('.badge')?.textContent).toContain(t('common.connected'));
+    expect(teamsCard.querySelector('.ui-badge--success')?.textContent).toContain(
+      t('common.connected')
+    );
     expect(teamsCard.querySelector('.error-message')?.textContent).toBe('device code rejected');
 
     // The retry the card offers clears the reason and starts a new attempt.
@@ -1485,9 +1510,16 @@ describe('Settings disconnected Spotify card (#965)', () => {
     spotifyDisconnected();
     const { container } = await mountSettings();
 
-    // The first `.connection-row` is the Spotify card's.
-    const row = container.querySelector('.connection-row') as HTMLElement;
-    const action = row.querySelector('.btn-secondary') as HTMLButtonElement;
+    // The Spotify card's action row.
+    const spotifyCard = [...container.querySelectorAll('.ui-card')].find(
+      (card) =>
+        card.querySelector('.ui-card__title')?.textContent?.trim() ===
+        t('settings.sectionSpotify')
+    ) as HTMLElement;
+    const row = spotifyCard.querySelector('.connection-row') as HTMLElement;
+    const action = [...row.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === t('settings.reconnectSpotify')
+    ) as HTMLButtonElement;
     expect(action?.textContent?.trim()).toBe(t('settings.reconnectSpotify'));
 
     await fireEvent.click(action);
@@ -1503,8 +1535,15 @@ describe('Settings disconnected Spotify card (#965)', () => {
     spotifyDisconnected();
     const { container } = await mountSettings();
 
-    const row = container.querySelector('.connection-row') as HTMLElement;
-    const action = row.querySelector('.btn-secondary') as HTMLButtonElement;
+    const spotifyCard = [...container.querySelectorAll('.ui-card')].find(
+      (card) =>
+        card.querySelector('.ui-card__title')?.textContent?.trim() ===
+        t('settings.sectionSpotify')
+    ) as HTMLElement;
+    const row = spotifyCard.querySelector('.connection-row') as HTMLElement;
+    const action = [...row.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === t('settings.runOnboarding')
+    ) as HTMLButtonElement;
     // A reconnect would open a browser flow that cannot finish: the secret it
     // starts from is not there.
     expect(action?.textContent?.trim()).toBe(t('settings.runOnboarding'));
@@ -1595,7 +1634,7 @@ describe('Settings dirty flag (#890)', () => {
  */
 describe('Settings Spotify playback-scope banner (#973)', () => {
   const hasScopeBanner = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll('.scope-banner')).some((el) =>
+    Array.from(container.querySelectorAll('.ui-banner')).some((el) =>
       el.textContent?.includes(t('settings.playbackScopeBanner'))
     );
 
@@ -1668,7 +1707,7 @@ describe('Settings Spotify playback-scope banner (#973)', () => {
  */
 describe('Settings Spotify secret-conflict banner replay (#813)', () => {
   const hasConflictBanner = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll('.scope-banner')).some((el) =>
+    Array.from(container.querySelectorAll('.ui-banner')).some((el) =>
       el.textContent?.includes(t('settings.spotifySecretConflict'))
     );
 
@@ -1752,10 +1791,14 @@ describe('Settings status default provenance (#980)', () => {
     configStore.set(seeded);
 
     const { container, getByRole } = await mountSettings();
-    const statusCard = [...container.querySelectorAll('section.card')].find(
-      (section) => section.querySelector('h2')?.textContent?.trim() === t('settings.sectionStatusFormat')
+    const statusCard = [...container.querySelectorAll('.ui-card')].find(
+      (card) =>
+        card.querySelector('.ui-card__title')?.textContent?.trim() ===
+        t('settings.sectionStatusFormat')
     ) as HTMLElement;
-    const reset = statusCard.querySelector('button.btn-link') as HTMLButtonElement;
+    const reset = [...statusCard.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === t('common.resetToDefault')
+    ) as HTMLButtonElement;
     const input = container.querySelector('#profanity-placeholder') as HTMLInputElement;
 
     await fireEvent.click(reset);
@@ -1834,7 +1877,7 @@ describe('Settings status default provenance (#980)', () => {
       expect(call).toBeTruthy();
     });
     await waitFor(() => {
-      expect((container.querySelector('.preview-box') as HTMLElement).textContent).toBe(
+      expect((container.querySelector('.ui-status-preview__status') as HTMLElement).textContent).toBe(
         fr['settings.placeholderTextPlaceholder']
       );
     });
@@ -1870,13 +1913,13 @@ describe('Settings status default provenance (#980)', () => {
     await fireEvent.change(language, { target: { value: 'de' } });
     await waitFor(() => expect(previewCount).toBe(3));
     await tick();
-    expect((container.querySelector('.preview-box') as HTMLElement).textContent).toBe(
+    expect((container.querySelector('.ui-status-preview__status') as HTMLElement).textContent).toBe(
       de['settings.placeholderTextPlaceholder']
     );
 
     firstPreview.resolve('stale German response');
     await tick();
-    expect((container.querySelector('.preview-box') as HTMLElement).textContent).toBe(
+    expect((container.querySelector('.ui-status-preview__status') as HTMLElement).textContent).toBe(
       de['settings.placeholderTextPlaceholder']
     );
     await i18n.set('en');
@@ -1949,7 +1992,14 @@ describe('Settings undo for a removed rule (#981)', () => {
 
   async function mountWithRules() {
     configStore.set(populatedRulesConfig());
-    return await mountSettings();
+    const result = await mountSettings();
+    // Rules live in their own Settings section; the tab makes the panel
+    // visible so role queries resolve its controls.
+    await fireEvent.click(
+      result.container.querySelector('#settings-tab-rules') as HTMLButtonElement
+    );
+    await tick();
+    return result;
   }
 
   it('restores a populated track rule at its original index, values and focus', async () => {
@@ -2304,7 +2354,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
     await tick();
     expect(result.container.querySelector('#availability-sync')).not.toBeNull();
     expect(result.container.querySelector('#idle-away-after-seconds')).not.toBeNull();
-    const reset = [...result.container.querySelectorAll('button.btn-link')].find(
+    const reset = [...result.container.querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === t('common.resetToDefault')
     ) as HTMLButtonElement;
     await fireEvent.click(reset);
@@ -2334,7 +2384,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
     await fireEvent.input(input, { target: { value: 'next {track}' } });
     await tick();
     expect(teams.status_format).toBe('next {track}');
-    const reset = [...result.container.querySelectorAll('button.btn-link')].find(
+    const reset = [...result.container.querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === t('common.resetToDefault')
     ) as HTMLButtonElement;
     await fireEvent.click(reset);
@@ -2386,7 +2436,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
     });
     await tick();
     expect(result.container.querySelector('#spotify-client-id')).not.toBeNull();
-    const btn = [...result.container.querySelectorAll('button.btn-secondary')].find(
+    const btn = [...result.container.querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === t('settings.reconnectSpotify')
     ) as HTMLButtonElement;
     expect(btn).not.toBeUndefined();
@@ -2409,7 +2459,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
       onCheckNow: () => {}
     });
     await tick();
-    const btn = [...result.container.querySelectorAll('button.btn-secondary')].find(
+    const btn = [...result.container.querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === t('reconnect.reconnectTeams')
     ) as HTMLButtonElement;
     expect(btn).not.toBeUndefined();
@@ -2535,5 +2585,182 @@ describe('Settings extracted cards (#750)', () => {
     await waitFor(() => {
       expect((field as HTMLInputElement).value).toBe('');
     });
+  });
+});
+
+/**
+ * V6-05 — the five-section Settings shell.
+ *
+ * The Settings view is a tabbed shell (Connections, Presence, Rules,
+ * Appearance, Advanced) with one active panel, keyboard-operable tabs, and a
+ * draft that survives switching sections. Connections separates required Teams
+ * from optional Spotify; Presence owns the status-format preview and the
+ * presence switches, with Windows-only probes disabled and explained off
+ * Windows.
+ */
+describe('Settings five-section shell (V6-05)', () => {
+  const tab = (container: HTMLElement, id: string) =>
+    container.querySelector(`#settings-tab-${id}`) as HTMLButtonElement;
+  const panel = (container: HTMLElement, id: string) =>
+    container.querySelector(`#settings-panel-${id}`) as HTMLElement;
+
+  it('renders five sections with Connections active and aria-selected state', async () => {
+    const { container } = await mountSettings();
+    const ids = ['connections', 'presence', 'rules', 'appearance', 'advanced'];
+    const labels = [
+      t('settings.sectionConnections'),
+      t('settings.sectionPresence'),
+      t('settings.sectionRules'),
+      t('settings.sectionAppearance'),
+      t('settings.sectionAdvanced')
+    ];
+    const tabs = [...container.querySelectorAll('[role="tab"]')];
+    expect(tabs).toHaveLength(5);
+    expect(tabs.map((el) => el.textContent?.trim())).toEqual(labels);
+    expect(tabs.map((el) => el.id)).toEqual(ids.map((id) => `settings-tab-${id}`));
+
+    for (const id of ids) {
+      const isActive = id === 'connections';
+      expect(tab(container, id).getAttribute('aria-selected')).toBe(String(isActive));
+      expect(tab(container, id).getAttribute('aria-controls')).toBe(`settings-panel-${id}`);
+      expect(tab(container, id).tabIndex).toBe(isActive ? 0 : -1);
+      expect(panel(container, id).hasAttribute('hidden')).toBe(!isActive);
+      expect(panel(container, id).getAttribute('aria-labelledby')).toBe(`settings-tab-${id}`);
+    }
+  });
+
+  it('switches sections by click and preserves unsaved draft edits', async () => {
+    const { container } = await mountSettings();
+    const format = formatInput(container);
+    await fireEvent.input(format, { target: { value: '🎧 draft {track}' } });
+    await tick();
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+
+    await fireEvent.click(tab(container, 'rules'));
+    await tick();
+    expect(tab(container, 'rules').getAttribute('aria-selected')).toBe('true');
+    expect(tab(container, 'connections').getAttribute('aria-selected')).toBe('false');
+    expect(panel(container, 'rules').hasAttribute('hidden')).toBe(false);
+    expect(panel(container, 'connections').hasAttribute('hidden')).toBe(true);
+
+    await fireEvent.click(tab(container, 'presence'));
+    await tick();
+    expect(formatInput(container).value).toBe('🎧 draft {track}');
+    expect(container.querySelector('.dirty-banner')).not.toBeNull();
+    expect(get(currentView)).toBe('dashboard');
+  });
+
+  it('moves tab selection and focus with arrow, Home and End keys', async () => {
+    const { container } = await mountSettings();
+    const connections = tab(container, 'connections');
+    connections.focus();
+    await fireEvent.keyDown(connections, { key: 'ArrowRight' });
+    await tick();
+    expect(tab(container, 'presence').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab(container, 'presence'));
+
+    await fireEvent.keyDown(tab(container, 'presence'), { key: 'ArrowLeft' });
+    await tick();
+    expect(tab(container, 'connections').getAttribute('aria-selected')).toBe('true');
+
+    await fireEvent.keyDown(tab(container, 'connections'), { key: 'End' });
+    await tick();
+    expect(tab(container, 'advanced').getAttribute('aria-selected')).toBe('true');
+
+    await fireEvent.keyDown(tab(container, 'advanced'), { key: 'Home' });
+    await tick();
+    expect(tab(container, 'connections').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('marks Teams required, Spotify optional, and labels both connection cards', async () => {
+    const { container } = await mountSettings();
+    const connections = panel(container, 'connections');
+    const titles = [...connections.querySelectorAll('.ui-card__title')].map((el) =>
+      el.textContent?.trim()
+    );
+    expect(titles).toEqual([t('settings.sectionTeams'), t('settings.sectionSpotify')]);
+    expect(connections.textContent).toContain(t('settings.connectionRequired'));
+    expect(connections.textContent).toContain(t('settings.connectionOptional'));
+    expect(connections.textContent).toContain(t('settings.teamsRequiredHint'));
+    expect(connections.textContent).toContain(t('settings.spotifyOptionalHint'));
+  });
+
+  it('shows the exact live Teams status preview from the draft template', async () => {
+    const base = invokeMock.getMockImplementation()!;
+    const exact = '🎵 The Artist — The Track 🎧 (exact, untruncated status)';
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'preview_status') return exact;
+      return base(cmd, args);
+    });
+
+    const { container } = await mountSettings();
+    const input = formatInput(container);
+    await fireEvent.input(input, { target: { value: '🎧 {track}' } });
+    await waitFor(() => {
+      const preview = container.querySelector('.ui-status-preview__status') as HTMLElement;
+      expect(preview.textContent).toBe(exact);
+    });
+    expect(
+      invokeMock.mock.calls.some(
+        ([cmd, args]) =>
+          cmd === 'preview_status' && (args as { format?: string }).format === '🎧 {track}'
+      )
+    ).toBe(true);
+  });
+
+  it('disables Windows-only presence probes with a visible reason off Windows', async () => {
+    const { container } = await mountSettings();
+    const presenting = container.querySelector('#gate-when-presenting') as HTMLInputElement;
+    const idle = container.querySelector('#idle-away-after-seconds') as HTMLInputElement;
+    expect(presenting.disabled).toBe(true);
+    expect(idle.disabled).toBe(true);
+    const presentingRow = presenting.closest('.ui-setting-row') as HTMLElement;
+    const idleRow = idle.closest('.ui-setting-row') as HTMLElement;
+    expect(presentingRow.textContent).toContain(t('settings.platformWindowsOnly'));
+    expect(idleRow.textContent).toContain(t('settings.platformWindowsOnly'));
+  });
+
+  it('enables the Windows-only presence probes when the host is Windows', async () => {
+    const original = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PresenceJamTest',
+      configurable: true
+    });
+    try {
+      const { container } = await mountSettings();
+      const presenting = container.querySelector('#gate-when-presenting') as HTMLInputElement;
+      const idle = container.querySelector('#idle-away-after-seconds') as HTMLInputElement;
+      expect(presenting.disabled).toBe(false);
+      expect(idle.disabled).toBe(false);
+      expect(
+        (presenting.closest('.ui-setting-row') as HTMLElement).textContent
+      ).not.toContain(t('settings.platformWindowsOnly'));
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: original, configurable: true });
+    }
+  });
+
+  it('updates the live preview when the draft format changes', async () => {
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'preview_status') {
+        const format = (args as { format?: string }).format ?? '';
+        return `posted: ${format}`;
+      }
+      return base(cmd, args);
+    });
+    const { container } = await mountSettings();
+    await fireEvent.input(formatInput(container), { target: { value: 'first {artist}' } });
+    await waitFor(() =>
+      expect(
+        (container.querySelector('.ui-status-preview__status') as HTMLElement).textContent
+      ).toBe('posted: first {artist}')
+    );
+    await fireEvent.input(formatInput(container), { target: { value: 'second {track}' } });
+    await waitFor(() =>
+      expect(
+        (container.querySelector('.ui-status-preview__status') as HTMLElement).textContent
+      ).toBe('posted: second {track}')
+    );
   });
 });

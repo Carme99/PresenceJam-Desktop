@@ -29,13 +29,54 @@
   import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
   import PageHeader from './PageHeader.svelte';
-  import { t, i18n } from '#lib/i18n';
+  import { t, i18n, type TKey } from '#lib/i18n';
   import { theme, density } from '#lib/stores/theme';
   import { NOTIFICATION_CLASSES } from '#lib/stores/notifications';
   import { clearAuthPersistWarning } from '#lib/stores/presence';
   import { devLog } from '#lib/utils/dev';
 
   let localConfig = $state<AppConfig>(structuredClone($configStore));
+
+  // V6-05: the five-section Settings shell. Every section stays mounted so a
+  // draft edit in one panel survives a look at another; inactive panels are
+  // hidden (not unmounted) and the tablist owns keyboard focus.
+  const SETTINGS_SECTIONS = [
+    { id: 'connections', labelKey: 'settings.sectionConnections' },
+    { id: 'presence', labelKey: 'settings.sectionPresence' },
+    { id: 'rules', labelKey: 'settings.sectionRules' },
+    { id: 'appearance', labelKey: 'settings.sectionAppearance' },
+    { id: 'advanced', labelKey: 'settings.sectionAdvanced' }
+  ] as const satisfies readonly { id: string; labelKey: TKey }[];
+  type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];
+  let activeSection = $state<SettingsSection>('connections');
+
+  function selectSection(id: SettingsSection) {
+    activeSection = id;
+  }
+
+  function onSectionKeydown(event: KeyboardEvent, current: SettingsSection) {
+    const index = SETTINGS_SECTIONS.findIndex((section) => section.id === current);
+    let nextIndex = index;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % SETTINGS_SECTIONS.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = SETTINGS_SECTIONS.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const next = SETTINGS_SECTIONS[nextIndex];
+    if (!next) return;
+    activeSection = next.id;
+    const tab = event.currentTarget instanceof HTMLElement
+      ? event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#settings-tab-${next.id}`)
+      : null;
+    tab?.focus();
+  }
   // #984: the follow-system checkbox mirrors the i18n store's own flag
   // (a resolution policy, not a language). A plain getter read would not
   // re-render on change, so a local copy is synced after each toggle.
@@ -774,69 +815,146 @@
        carrying it here too would duplicate the id in that document. Only one
        view is mounted at a time, so the id stays unique per document. -->
   <div class="sections" id={detached ? undefined : 'main-content'} tabindex="-1">
-    <SpotifyCard
-      bind:spotify={localConfig.spotify}
-      {isConnected}
-      waiting={spotifyAuthWaiting}
-      {playbackScopeMissing}
-      secretConflict={spotifySecretConflict}
-      onReconnect={reconnectSpotify}
-      onGoToOnboarding={goToOnboarding}
-      onRestartSignIn={reconnectSpotify}
-    />
-    <TeamsCard
-      teamsConnected={teamsStatusConnected}
-      waiting={teamsAuthWaiting}
-      remainingMs={teamsRemainingMs}
-      codeExpired={teamsCodeExpired}
-      scopesMissing={teamsScopesMissing}
-      onReconnect={reconnectTeams}
-      onReconnectSpotify={reconnectSpotify}
-      spotifyWaiting={spotifyAuthWaiting}
-      onCheckNow={checkTeamsSignIn}
-    />
-    <PresenceCard bind:teams={localConfig.teams} onreset={resetPresenceDefaults} />
-    <RulesCard
-      bind:statusRules={localConfig.status_rules}
-      bind:pausedStatusFormat={localConfig.teams.paused_status_format}
-      bind:stoppedStatusFormat={localConfig.teams.stopped_status_format}
-      {isDirty}
-      onreset={resetRulesDefaults}
-      onchange={markDirty}
-      bind:this={rulesCard}
-    />
-    <ProfilesCard
-      bind:presenceProfiles={localConfig.presence_profiles}
-      bind:activeProfile={localConfig.active_profile}
-      teams={localConfig.teams}
-      bind:saveMessage
-      onchange={markDirty}
-    />
-    <StatusFormatCard
-      bind:teams={localConfig.teams}
-      {extraWordsText}
-      placeholderDisplay={profanityPlaceholderDisplay}
-      {previewText}
-      {previewProfaneSample}
-      onreset={resetStatusFormatDefaults}
-      onExtraWordsInput={(v) => { extraWordsText = v; markDirty(); }}
-      onProfaneSampleChange={(v) => { previewProfaneSample = v; }}
-    />
-    <PollingCard bind:polling={localConfig.polling} onreset={resetPollingDefaults} />
-    <NotificationsCard />
-    <AppearanceCard
-      bind:locale={localConfig.locale}
-      bind:autostart={localConfig.autostart}
-      bind:saveMessage
-      bind:followSystemChecked
-      onreset={resetAppearanceDefaults}
-      onAutostartError={handleAutostartError}
-    />
-    <LoggingCard bind:logging={localConfig.logging} />
-    <BackupCard onimported={handleBackupImported} />
-    <ShortcutsCard bind:shortcuts={localConfig.shortcuts} onchange={markDirty} bind:this={shortcutsCard} />
+    <div
+      class="settings-nav"
+      role="tablist"
+      aria-label={t('settings.sectionsAria')}
+      aria-orientation="horizontal"
+    >
+      {#each SETTINGS_SECTIONS as section (section.id)}
+        <button
+          type="button"
+          role="tab"
+          id={`settings-tab-${section.id}`}
+          class="settings-tab"
+          class:settings-tab--active={activeSection === section.id}
+          aria-selected={activeSection === section.id}
+          aria-controls={`settings-panel-${section.id}`}
+          tabindex={activeSection === section.id ? 0 : -1}
+          onclick={() => selectSection(section.id)}
+          onkeydown={(event) => onSectionKeydown(event, section.id)}
+        >
+          {t(section.labelKey)}
+        </button>
+      {/each}
+    </div>
 
-    <UpdatesCard bind:updates={localConfig.updates} />
+    <div
+      class="settings-panel"
+      id="settings-panel-connections"
+      role="tabpanel"
+      aria-labelledby="settings-tab-connections"
+      hidden={activeSection !== 'connections'}
+    >
+      <div class="panel-stack">
+        <TeamsCard
+          teamsConnected={teamsStatusConnected}
+          waiting={teamsAuthWaiting}
+          remainingMs={teamsRemainingMs}
+          codeExpired={teamsCodeExpired}
+          scopesMissing={teamsScopesMissing}
+          onReconnect={reconnectTeams}
+          onReconnectSpotify={reconnectSpotify}
+          spotifyWaiting={spotifyAuthWaiting}
+          onCheckNow={checkTeamsSignIn}
+        />
+        <SpotifyCard
+          bind:spotify={localConfig.spotify}
+          {isConnected}
+          waiting={spotifyAuthWaiting}
+          {playbackScopeMissing}
+          secretConflict={spotifySecretConflict}
+          onReconnect={reconnectSpotify}
+          onGoToOnboarding={goToOnboarding}
+          onRestartSignIn={reconnectSpotify}
+        />
+      </div>
+    </div>
+
+    <div
+      class="settings-panel"
+      id="settings-panel-presence"
+      role="tabpanel"
+      aria-labelledby="settings-tab-presence"
+      hidden={activeSection !== 'presence'}
+    >
+      <div class="panel-stack">
+        <StatusFormatCard
+          bind:teams={localConfig.teams}
+          {extraWordsText}
+          placeholderDisplay={profanityPlaceholderDisplay}
+          {previewText}
+          {previewProfaneSample}
+          onreset={resetStatusFormatDefaults}
+          onExtraWordsInput={(v) => { extraWordsText = v; markDirty(); }}
+          onProfaneSampleChange={(v) => { previewProfaneSample = v; }}
+        />
+        <PresenceCard bind:teams={localConfig.teams} onreset={resetPresenceDefaults} />
+        <ProfilesCard
+          bind:presenceProfiles={localConfig.presence_profiles}
+          bind:activeProfile={localConfig.active_profile}
+          teams={localConfig.teams}
+          bind:saveMessage
+          onchange={markDirty}
+        />
+      </div>
+    </div>
+
+    <div
+      class="settings-panel"
+      id="settings-panel-rules"
+      role="tabpanel"
+      aria-labelledby="settings-tab-rules"
+      hidden={activeSection !== 'rules'}
+    >
+      <div class="panel-stack">
+        <RulesCard
+          bind:statusRules={localConfig.status_rules}
+          bind:pausedStatusFormat={localConfig.teams.paused_status_format}
+          bind:stoppedStatusFormat={localConfig.teams.stopped_status_format}
+          {isDirty}
+          onreset={resetRulesDefaults}
+          onchange={markDirty}
+          bind:this={rulesCard}
+        />
+      </div>
+    </div>
+
+    <div
+      class="settings-panel"
+      id="settings-panel-appearance"
+      role="tabpanel"
+      aria-labelledby="settings-tab-appearance"
+      hidden={activeSection !== 'appearance'}
+    >
+      <div class="panel-stack">
+        <AppearanceCard
+          bind:locale={localConfig.locale}
+          bind:autostart={localConfig.autostart}
+          bind:saveMessage
+          bind:followSystemChecked
+          onreset={resetAppearanceDefaults}
+          onAutostartError={handleAutostartError}
+        />
+      </div>
+    </div>
+
+    <div
+      class="settings-panel"
+      id="settings-panel-advanced"
+      role="tabpanel"
+      aria-labelledby="settings-tab-advanced"
+      hidden={activeSection !== 'advanced'}
+    >
+      <div class="panel-stack">
+        <PollingCard bind:polling={localConfig.polling} onreset={resetPollingDefaults} />
+        <NotificationsCard />
+        <LoggingCard bind:logging={localConfig.logging} />
+        <BackupCard onimported={handleBackupImported} />
+        <ShortcutsCard bind:shortcuts={localConfig.shortcuts} onchange={markDirty} bind:this={shortcutsCard} />
+        <UpdatesCard bind:updates={localConfig.updates} />
+      </div>
+    </div>
 
     <section class="actions">
       <button class="btn-full" onclick={handleSave} disabled={isSaving}>
@@ -852,7 +970,7 @@
 <style>
   .settings {
     padding: var(--sp-5);
-    max-width: 640px;
+    max-width: 860px;
     margin: 0 auto;
     height: 100%;
     min-height: 0;
@@ -867,6 +985,52 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);
+    min-width: 0;
+  }
+
+  .settings-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .settings-tab {
+    background: transparent;
+    color: var(--fg-muted);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: var(--sp-2) var(--sp-3);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .settings-tab:hover:not(:disabled) {
+    background: transparent;
+    color: var(--fg);
+  }
+  .settings-tab:active:not(:disabled) {
+    background: transparent;
+    transform: none;
+  }
+  .settings-tab--active {
+    color: var(--accent-text);
+    border-bottom-color: var(--accent);
+  }
+  .settings-tab:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
+  }
+  .settings-panel {
+    min-width: 0;
+  }
+  .panel-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-5);
+    min-width: 0;
   }
 
 /* C9: unsaved-changes banner shown when the explicit #890 dirty flag is

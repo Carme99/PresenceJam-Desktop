@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '#lib/i18n';
   import type { AppConfig } from '#lib/types';
-  import SettingsCard from './SettingsCard.svelte';
+  import { Button, Card, SettingRow, Switch } from '#lib/ui';
 
   interface Props {
     /** Bindable slice: the card edits the presence-gate fields on `teams.*`. */
@@ -11,100 +11,113 @@
   }
 
   let { teams = $bindable(), onreset }: Props = $props();
+
+  // #872/#873: the focus/presentation and desktop-idle probes are Windows
+  // only (`platform::focus` / `platform::idle` report Unknown/None on Linux
+  // and macOS). The rows stay visible so the stored policy is not hidden,
+  // but they are disabled with the reason shown instead of offered as a
+  // live toggle that cannot fire.
+  let isWindows = $derived(
+    typeof navigator !== 'undefined' && /windows|win32|win64/i.test(navigator.userAgent ?? '')
+  );
 </script>
 
-<SettingsCard title={t('settings.sectionPresence')} resetLabel={t('common.resetToDefault')} {onreset}>
-  <div class="toggle-row">
-    <label for="availability-sync">{t('settings.availabilitySyncLabel')}</label>
-    <input
-      id="availability-sync"
-      type="checkbox"
-      bind:checked={teams.availability_sync}
-    />
+<Card title={t('settings.sectionPresence')}>
+  {#snippet actions()}
+    <Button variant="ghost" size="sm" onclick={onreset}>{t('common.resetToDefault')}</Button>
+  {/snippet}
+  <div class="presence-rows">
+    <SettingRow
+      label={t('settings.availabilitySyncLabel')}
+      description={t('settings.availabilitySyncHint')}
+    >
+      <Switch
+        id="availability-sync"
+        ariaLabel={t('settings.availabilitySyncLabel')}
+        bind:checked={teams.availability_sync}
+      />
+    </SettingRow>
+    <SettingRow
+      label={t('settings.presenceGateLabel')}
+      description={t('settings.presenceGateHint')}
+    >
+      <Switch
+        id="presence-gate"
+        ariaLabel={t('settings.presenceGateLabel')}
+        bind:checked={teams.presence_gate}
+      />
+    </SettingRow>
+    <!-- Findings #635/#637: the manual-status policy (ON by default) and the
+         opt-in out-of-office gate, in the card the meeting/call gate lives in. -->
+    <SettingRow
+      label={t('settings.respectManualStatusLabel')}
+      description={t('settings.respectManualStatusHint')}
+    >
+      <Switch
+        id="respect-manual-status"
+        ariaLabel={t('settings.respectManualStatusLabel')}
+        bind:checked={teams.respect_manual_status}
+      />
+    </SettingRow>
+    <SettingRow
+      label={t('settings.gateOutOfOfficeLabel')}
+      description={t('settings.gateOutOfOfficeHint')}
+    >
+      <Switch
+        id="gate-out-of-office"
+        ariaLabel={t('settings.gateOutOfOfficeLabel')}
+        bind:checked={teams.gate_when_out_of_office}
+      />
+    </SettingRow>
+    <!-- Issue #872: OS-level presentation gate (full-screen app, slide
+         deck, Windows Focus Assist Quiet Time). OFF by default; disabled on
+         Linux/macOS where the probe always returns `Unknown`. -->
+    <SettingRow
+      label={t('settings.gateWhenPresentingLabel')}
+      description={isWindows
+        ? t('settings.gateWhenPresentingHint')
+        : `${t('settings.gateWhenPresentingHint')} ${t('settings.platformWindowsOnly')}`}
+    >
+      <Switch
+        id="gate-when-presenting"
+        ariaLabel={t('settings.gateWhenPresentingLabel')}
+        disabled={!isWindows}
+        bind:checked={teams.gate_when_presenting}
+      />
+    </SettingRow>
+    <!-- Issue #873: desktop-idle gate. `0` (the default) keeps 4.7
+         behaviour; non-zero values are clamped to 60–3600 by the
+         Rust loader. The number field sits next to the toggle so the
+         reason the gate fires is clear from the form. -->
+    <SettingRow
+      label={t('settings.idleAwayLabel')}
+      description={isWindows
+        ? t('settings.idleAwayHint')
+        : `${t('settings.idleAwayHint')} ${t('settings.platformWindowsOnly')}`}
+      for="idle-away-after-seconds"
+    >
+      <input
+        id="idle-away-after-seconds"
+        class="idle-input"
+        type="number"
+        min="0"
+        max="3600"
+        step="60"
+        disabled={!isWindows}
+        bind:value={teams.idle_away_after_seconds}
+      />
+    </SettingRow>
   </div>
-  <p class="hint">
-    {t('settings.availabilitySyncHint')}
-  </p>
-  <div class="toggle-row">
-    <label for="presence-gate">{t('settings.presenceGateLabel')}</label>
-    <input
-      id="presence-gate"
-      type="checkbox"
-      bind:checked={teams.presence_gate}
-    />
-  </div>
-  <p class="hint">
-    {t('settings.presenceGateHint')}
-  </p>
-  <!-- Findings #635/#637: the manual-status policy (ON by default) and the
-       opt-in out-of-office gate, in the card the meeting/call gate lives in. -->
-  <div class="toggle-row">
-    <label for="respect-manual-status">{t('settings.respectManualStatusLabel')}</label>
-    <input
-      id="respect-manual-status"
-      type="checkbox"
-      bind:checked={teams.respect_manual_status}
-    />
-  </div>
-  <p class="hint">
-    {t('settings.respectManualStatusHint')}
-  </p>
-  <div class="toggle-row">
-    <label for="gate-out-of-office">{t('settings.gateOutOfOfficeLabel')}</label>
-    <input
-      id="gate-out-of-office"
-      type="checkbox"
-      bind:checked={teams.gate_when_out_of_office}
-    />
-  </div>
-  <p class="hint">
-    {t('settings.gateOutOfOfficeHint')}
-  </p>
-  <!-- Issue #872: OS-level presentation gate (full-screen app, slide
-       deck, Windows Focus Assist Quiet Time). OFF by default; the
-       toggle is a no-op on Linux/macOS where the probe always
-       returns `Unknown`. -->
-  <div class="toggle-row">
-    <label for="gate-when-presenting">{t('settings.gateWhenPresentingLabel')}</label>
-    <input
-      id="gate-when-presenting"
-      type="checkbox"
-      bind:checked={teams.gate_when_presenting}
-    />
-  </div>
-  <p class="hint">
-    {t('settings.gateWhenPresentingHint')}
-  </p>
-  <!-- Issue #873: desktop-idle gate. `0` (the default) keeps 4.7
-       behaviour; non-zero values are clamped to 60–3600 by the
-       Rust loader. The number field sits next to the toggle so the
-       reason the gate fires is clear from the form. -->
-  <div class="toggle-row">
-    <label for="idle-away-after-seconds">{t('settings.idleAwayLabel')}</label>
-    <input
-      id="idle-away-after-seconds"
-      type="number"
-      min="0"
-      max="3600"
-      step="60"
-      bind:value={teams.idle_away_after_seconds}
-    />
-  </div>
-  <p class="hint">
-    {t('settings.idleAwayHint')}
-  </p>
-</SettingsCard>
+</Card>
 
 <style>
-  .toggle-row {
+  .presence-rows {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-3);
-    padding: var(--sp-2) 0;
+    flex-direction: column;
+    min-width: 0;
   }
-  .toggle-row label {
-    font-size: var(--fs-base);
-    color: var(--fg);
+  .idle-input {
+    width: 110px;
+    max-width: 100%;
   }
 </style>
