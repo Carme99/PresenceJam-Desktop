@@ -316,10 +316,9 @@ export const it: Dict = {
   'update.packageManagerInstallRpm': 'sudo dnf install ./{file}',
 
   // ── onboarding ────────────────────────────────────────────────────
-  'onboarding.stepOf': 'Passaggio {step} di 3',
-  'onboarding.step1Title': 'Collega Spotify',
-  'onboarding.step1Intro':
-    'Incolla qui sotto l\u2019ID client e il segreto client di Spotify, quindi scegli Collega Spotify — apriremo la pagina di accesso di Spotify.',
+  'onboarding.stepOf': 'Passo {step} di 2',
+  'onboarding.step1Title': 'Dove dobbiamo ascoltare?',
+  'onboarding.step1Intro': 'PresenceJam legge ciò che stai ascoltando e lo riporta nel tuo stato di Microsoft Teams. Scegli dove ascoltare: potrai cambiarlo più tardi nelle Impostazioni.',
   'onboarding.getCredentials': 'Ottieni le credenziali Spotify',
   'onboarding.instruction1':
     'Apri la dashboard per sviluppatori di Spotify e crea un\u2019app.',
@@ -342,15 +341,40 @@ export const it: Dict = {
     'Utilizziamo il flusso con codice dispositivo di Microsoft — un codice monouso da inserire in una pagina Microsoft. Non è richiesta alcuna configurazione aggiuntiva.',
   'onboarding.startMicrosoftSignIn': 'Collega Microsoft Teams',
   'onboarding.connectedToTeams': 'Connesso a Microsoft Teams',
-  'onboarding.step3Title': 'Tocchi finali',
-  'onboarding.step3Intro':
-    'Scegli l\u2019aspetto del messaggio di stato e se PresenceJam deve avviarsi all\u2019accesso.',
-  'onboarding.statusTemplate': 'Modello di stato',
-  'onboarding.placeholdersHint':
-    'Segnaposto: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (oppure {context}), {progress}, {shuffle}, {repeat}',
-  'onboarding.pollInterval': 'Frequenza di controllo di Spotify: {seconds}s',
   'onboarding.settingUp': 'Configurazione…',
   'onboarding.finishSetup': 'Completa la configurazione',
+  'onboarding.sourceLegend': 'Sorgente di riproduzione',
+  'onboarding.sourceSystemTitle': 'Questo computer',
+  'onboarding.sourceSystemRecommended': 'Consigliato',
+  'onboarding.sourceSystemHint': 'Legge la sessione multimediale già gestita dal sistema (SMTC su Windows o MPRIS su Linux). Nessun account Spotify necessario.',
+  'onboarding.sourceSpotifyTitle': 'Account Spotify',
+  'onboarding.sourceSpotifyOptional': 'Facoltativo',
+  'onboarding.sourceSpotifyHint': 'Usa il tuo account Spotify tramite un’app per sviluppatori Spotify che registri tu. Richiede un accesso.',
+  'onboarding.sourceHealthChecking': 'Controllo di questo computer…',
+  'onboarding.sourceHealthReady': 'Pronto: è disponibile una sessione multimediale.',
+  'onboarding.sourceHealthNoSession': 'Al momento non c’è nessun lettore aperto. Va bene: continueremo a controllare.',
+  'onboarding.sourceHealthUnsupported': 'Questo computer non può essere usato come sorgente di riproduzione qui: la sessione multimediale di sistema esiste solo su Windows e Linux.',
+  'onboarding.sourceHealthError': 'Impossibile leggere la sessione multimediale di sistema: {detail}',
+  'onboarding.sourceHealthUnavailable': 'Impossibile controllare la sessione multimediale di questo computer.',
+  'onboarding.spotifySourceReady': 'Spotify è configurato e connesso.',
+  'onboarding.spotifySourceNotConfigured': 'Spotify non è ancora configurato: aggiungi le credenziali qui sotto.',
+  'onboarding.copyCode': 'Copia codice',
+  'onboarding.copyCodeCopied': 'Codice copiato negli appunti',
+  'onboarding.copyCodeFailed': 'Impossibile copiare il codice: selezionalo sopra e copialo manualmente.',
+  'onboarding.testStatus': 'Prova il mio stato',
+  'onboarding.testingStatus': 'Prova in corso…',
+  'onboarding.testReadOnlyNote': 'Solo un’anteprima: non viene inviato nulla a Teams e non viene salvato nulla.',
+  'onboarding.testOkTitle': 'PresenceJam pubblicherebbe questo stato:',
+  'onboarding.testNoTrack': 'Al momento non c’è nulla in riproduzione, quindi non verrebbe pubblicato alcuno stato.',
+  'onboarding.testPausedTitle': 'La riproduzione è in pausa. PresenceJam pubblicherebbe:',
+  'onboarding.testPausedNothing': 'La riproduzione è in pausa e la cancellazione alla pausa è disattivata, quindi non verrebbe pubblicato nulla.',
+  'onboarding.testSuppressed': 'Una regola di stato sta nascondendo il tuo stato in questo momento ({reason}): non verrebbe pubblicato nulla.',
+  'onboarding.testReasonQuietHours': 'ore di silenzio',
+  'onboarding.testReasonTrackRule': 'una regola del brano',
+  'onboarding.testReasonOther': 'una regola locale',
+  'onboarding.testSourceUnavailable': 'La sorgente di riproduzione scelta non è disponibile. Connettila o configurala, oppure cambia la sorgente di riproduzione nelle Impostazioni.',
+  'onboarding.testTeamsNotConnected': 'Connetti Microsoft Teams qui sopra, poi riprova.',
+  'onboarding.testError': 'La prova dello stato non è riuscita: {detail}',
 
   // ── validation / errors ───────────────────────────────────────────
   'validation.clientIdRequired': 'L\u2019ID client di Spotify è obbligatorio.',
@@ -363,6 +387,9 @@ export const it: Dict = {
     'Quell\u2019URL non contiene alcun codice di accesso — incolla l\u2019indirizzo completo dalla barra degli indirizzi del browser dopo il reindirizzamento di Spotify.',
   'validation.connectBothFirst':
     'Collega sia Spotify che Teams prima di completare la configurazione.',
+  'validation.teamsRequired': 'Connetti Microsoft Teams per completare la configurazione.',
+  'validation.spotifyRequired': 'Connetti prima Spotify o cambia la sorgente di riproduzione.',
+  'validation.sourceUnavailable': 'La sessione multimediale di sistema non è disponibile su questa piattaforma. Scegli Account Spotify.',
   'validation.setupFailed': 'Configurazione non riuscita: {error}',
 
   // ── routes / chrome ───────────────────────────────────────────────
@@ -611,8 +638,6 @@ export const it: Dict = {
   // --- 5.0 wave1 i18n-lib ---
   // Key requests routed through this slice's dictionaries (the owning slice
   // cannot edit them).
-  'onboarding.pollIntervalClamped':
-    'L\u2019intervallo salvato è {stored}s, fuori dall\u2019intervallo {min}–{max}s di questo passaggio — verrà utilizzato {seconds}s.',
   'update.stagingProgressLabel': 'Preparazione dell\u2019aggiornamento',
   'rules.presenceAvailable': 'Disponibile',
   'rules.presenceBusyCall': 'Occupato — In chiamata',

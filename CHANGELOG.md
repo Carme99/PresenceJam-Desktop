@@ -37,6 +37,20 @@ renamed to the released version and a fresh empty one is opened on top (see
   count in its tooltip and `aria-label`, distinguishing "No media session"
   (no registered players) from "No active media session" (players registered,
   none answerable) with matching count copy, in all eight locales.
+- **Two-step, local-first onboarding (V6-07b).** The setup wizard is now two
+  steps. Step 1 asks **where should we listen?** — **This computer** (the OS
+  media session: Windows SMTC / Linux MPRIS) is the recommended, zero-click
+  default and needs no Spotify account, with the optional **Spotify account**
+  branch keeping the existing credential + PKCE sign-in unchanged. The step
+  renders a bounded, truthful health line from `get_source_health` (ready / no
+  player open / unsupported / bounded probe error) and refuses `This computer`
+  where no OS source exists instead of failing later. Step 2 is the Teams
+  device-code flow with a **Copy code** button (and a visible failure when the
+  clipboard refuses) plus a read-only **Test my status** dry run that renders
+  every `TestStatusCode` — `ok` (exact status quoted), `no_track`, `paused` (with
+  or without a placeholder), `suppressed` (named local rule), `source_unavailable`,
+  `teams_not_connected` and `error` — and states plainly that nothing is posted
+  and nothing is saved. Copy and the step indicator are in all 8 locales.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
@@ -57,6 +71,20 @@ renamed to the released version and a fresh empty one is opened on top (see
 ### Changed
 
 - **Studio secondary views (V6-09).** Logs, Diagnostics, About, Reconnect and the update banner are rebuilt on the V6 Studio tokens and UI kit. Logs gains a search field with a live match count and a bounded `Showing x of y` tail, level filtering, copy-visible/copy-redacted-snapshot/clear/refresh actions, and explicit loading/error/empty states. Diagnostics groups Connections, Configuration, Sync and Logs with a copy action per group plus copy-all and save, a sticky refresh header, and specific wording for what is included, redacted and never included. About keeps one build-version source, renders real repository/release/licence links, and drops the duplicate stat card. Reconnect uses one state badge per provider with manage/reconnect actions and a confirmed destructive disconnect, keeping the corrupt-key reset flow. The update banner shows the running/candidate version pair, channel and release notes without changing updater behaviour. New copy is translated across all eight dictionaries; browser specs cover 600/760/1200 geometry.
+- **The setup wizard no longer owns the finishing-touches settings (V6-07b).**
+  The third step is gone: the status template, poll interval and
+  launch-at-login live in Settings alone, so `mergeWizardConfig` now writes only
+  the chosen playback source — plus the Spotify client id (and its derived
+  keychain flags) *only* when the Spotify branch was used, so a `This computer`
+  install cannot overwrite an app the user already registered. The completion
+  gate and `complete_onboarding` are source-aware: `This computer` needs Teams
+  and no Spotify session at all, `Auto` needs Spotify only where no OS media
+  session exists (macOS), and a `This computer` choice on such a platform is
+  refused with the routable `source_unavailable` code that returns the user to
+  step 1 instead of a sign-in that could not help. A boot gate and a finish gate
+  that disagree would bounce a Teams-only install straight back into the wizard,
+  so a test walks every (source, platform, session) combination and asserts they
+  agree.
 - **Studio Settings Rules, Appearance and Advanced (V6-06).** Rules are rebuilt as compact RuleCard summaries with a focus-trapped editor Sheet for quiet hours and track rules (preserving every field, working-hours import, rule tester, undoable removal and validation), Appearance keeps the theme/density/language controls and follow-system language in Studio rows, and Advanced groups Polling, Notifications, Logging, Backup, Shortcuts and Updates with Logs/Diagnostics links and a confirmed Restore defaults action.
 - **Studio Settings shell + Connections/Presence (V6-05).** Settings is now a keyboard-accessible five-section shell (Connections, Presence, Rules, Appearance, Advanced) with one active panel, preserved unsaved drafts across section switches, and the existing Save/Save-and-leave/Discard/Stay/Revert semantics. Connections rebuilds Teams (required) and Spotify (optional) as Studio cards with live connection state, scope warnings and reconnect/manage flows. Presence rebuilds the status-format editor around an exact, live Teams status preview, one-line presence switches, presence profiles, and Windows-only presentation/idle rows disabled with a visible reason off Windows.
 - **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**

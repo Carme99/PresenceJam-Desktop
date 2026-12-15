@@ -59,13 +59,13 @@ The installer will create:
 - A `%APPDATA%\PresenceJam\` (Windows), `~/Library/Application Support/PresenceJam/` (macOS) or `$XDG_CONFIG_HOME/PresenceJam/` (Linux) folder for `config.json`, and a separate bundle-id folder for `tokens.json` — see **What Gets Installed** below
 - A **system tray** icon — the app runs in the background
 
-> **Tip:** When the app first opens, it will show the **Onboarding Wizard** — a 3-step guide that walks you through connecting Spotify and Teams.
+> **Tip:** When the app first opens, it will show the **Onboarding Wizard** — two steps. Step 1 asks where PresenceJam should listen: **This computer** (recommended; reads the media session Windows and Linux already track, with no Spotify account) or your **Spotify account** (optional). Step 2 connects Microsoft Teams with a one-time device code.
 
 ---
 
 ## Step 2 — Register a Spotify App
 
-PresenceJam uses Spotify's Web API to read your currently playing track. This requires a Spotify Developer app with the correct settings.
+PresenceJam reads what's playing from either your computer's media session (the default) or, if you choose it, through Spotify's Web API. **Only the Spotify-account source needs a Spotify Developer app**; skip this step if you picked **This computer** in the wizard.
 
 ### Create the app
 

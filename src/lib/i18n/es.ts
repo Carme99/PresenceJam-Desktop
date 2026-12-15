@@ -316,10 +316,9 @@ export const es: Dict = {
   'update.packageManagerInstallRpm': 'sudo dnf install ./{file}',
 
   // ── onboarding ────────────────────────────────────────────────────
-  'onboarding.stepOf': 'Paso {step} de 3',
-  'onboarding.step1Title': 'Conectar Spotify',
-  'onboarding.step1Intro':
-    'Pegue su ID de cliente y su secreto de cliente de Spotify abajo y seleccione Conectar Spotify — abriremos la página de inicio de sesión de Spotify.',
+  'onboarding.stepOf': 'Paso {step} de 2',
+  'onboarding.step1Title': '¿Dónde escuchamos?',
+  'onboarding.step1Intro': 'PresenceJam lee lo que se está reproduciendo y lo refleja en tu estado de Microsoft Teams. Elige dónde escuchar; puedes cambiarlo más tarde en Ajustes.',
   'onboarding.getCredentials': 'Obtenga sus credenciales de Spotify',
   'onboarding.instruction1':
     'Abra el panel para desarrolladores de Spotify y cree una aplicación.',
@@ -342,15 +341,40 @@ export const es: Dict = {
     'Utilizamos el flujo de código de dispositivo de Microsoft — un código único que introduce en una página de Microsoft. No se necesita configuración adicional.',
   'onboarding.startMicrosoftSignIn': 'Conectar Microsoft Teams',
   'onboarding.connectedToTeams': 'Conectado a Microsoft Teams',
-  'onboarding.step3Title': 'Toques finales',
-  'onboarding.step3Intro':
-    'Elija el aspecto de su mensaje de estado y si PresenceJam debe iniciarse al iniciar sesión.',
-  'onboarding.statusTemplate': 'Plantilla de estado',
-  'onboarding.placeholdersHint':
-    'Marcadores: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (o {context}), {progress}, {shuffle}, {repeat}',
-  'onboarding.pollInterval': 'Frecuencia de consulta a Spotify: {seconds}s',
   'onboarding.settingUp': 'Configurando…',
   'onboarding.finishSetup': 'Terminar la configuración',
+  'onboarding.sourceLegend': 'Fuente de reproducción',
+  'onboarding.sourceSystemTitle': 'Este equipo',
+  'onboarding.sourceSystemRecommended': 'Recomendado',
+  'onboarding.sourceSystemHint': 'Lee la sesión multimedia que ya gestiona tu sistema (SMTC en Windows o MPRIS en Linux). No requiere cuenta de Spotify.',
+  'onboarding.sourceSpotifyTitle': 'Cuenta de Spotify',
+  'onboarding.sourceSpotifyOptional': 'Opcional',
+  'onboarding.sourceSpotifyHint': 'Usa tu cuenta de Spotify mediante una app de desarrollador de Spotify que registras tú. Requiere un inicio de sesión.',
+  'onboarding.sourceHealthChecking': 'Comprobando este equipo…',
+  'onboarding.sourceHealthReady': 'Listo: hay una sesión multimedia disponible.',
+  'onboarding.sourceHealthNoSession': 'Ahora mismo no hay ningún reproductor abierto. No pasa nada: seguiremos comprobando.',
+  'onboarding.sourceHealthUnsupported': 'Este equipo no puede usarse como fuente de reproducción aquí: la sesión multimedia del sistema solo existe en Windows y Linux.',
+  'onboarding.sourceHealthError': 'No se pudo leer la sesión multimedia del sistema: {detail}',
+  'onboarding.sourceHealthUnavailable': 'No se pudo comprobar la sesión multimedia de este equipo.',
+  'onboarding.spotifySourceReady': 'Spotify está configurado y conectado.',
+  'onboarding.spotifySourceNotConfigured': 'Spotify aún no está configurado: añade tus credenciales abajo.',
+  'onboarding.copyCode': 'Copiar código',
+  'onboarding.copyCodeCopied': 'Código copiado al portapapeles',
+  'onboarding.copyCodeFailed': 'No se pudo copiar el código: selecciónalo arriba y cópialo manualmente.',
+  'onboarding.testStatus': 'Probar mi estado',
+  'onboarding.testingStatus': 'Probando…',
+  'onboarding.testReadOnlyNote': 'Solo es una vista previa: no se envía nada a Teams ni se guarda nada.',
+  'onboarding.testOkTitle': 'PresenceJam publicaría este estado:',
+  'onboarding.testNoTrack': 'Ahora mismo no se está reproduciendo nada, así que no se publicaría ningún estado.',
+  'onboarding.testPausedTitle': 'La reproducción está en pausa. PresenceJam publicaría:',
+  'onboarding.testPausedNothing': 'La reproducción está en pausa y el borrado al pausar está desactivado, así que no se publicaría nada.',
+  'onboarding.testSuppressed': 'Una regla de estado está ocultando tu estado ahora mismo ({reason}): no se publicaría nada.',
+  'onboarding.testReasonQuietHours': 'horas de silencio',
+  'onboarding.testReasonTrackRule': 'una regla de pista',
+  'onboarding.testReasonOther': 'una regla local',
+  'onboarding.testSourceUnavailable': 'La fuente de reproducción elegida no está disponible. Conéctala o configúrala, o cambia la fuente de reproducción en Ajustes.',
+  'onboarding.testTeamsNotConnected': 'Conecta Microsoft Teams arriba y vuelve a probar.',
+  'onboarding.testError': 'La prueba del estado falló: {detail}',
 
   // ── validation / errors ───────────────────────────────────────────
   'validation.clientIdRequired': 'El ID de cliente de Spotify es obligatorio.',
@@ -363,6 +387,9 @@ export const es: Dict = {
     'Esa URL no contiene ningún código de inicio de sesión — pegue la dirección completa de la barra de direcciones de su navegador después de que Spotify le redirija.',
   'validation.connectBothFirst':
     'Conecte Spotify y Teams antes de terminar la configuración.',
+  'validation.teamsRequired': 'Conecta Microsoft Teams para terminar la configuración.',
+  'validation.spotifyRequired': 'Conecta Spotify primero o cambia la fuente de reproducción.',
+  'validation.sourceUnavailable': 'La sesión multimedia del sistema no está disponible en esta plataforma. Elige Cuenta de Spotify.',
   'validation.setupFailed': 'No se pudo completar la configuración: {error}',
 
   // ── routes / chrome ───────────────────────────────────────────────
@@ -611,8 +638,6 @@ export const es: Dict = {
   // --- 5.0 wave1 i18n-lib ---
   // Key requests routed through this slice's dictionaries (the owning slice
   // cannot edit them).
-  'onboarding.pollIntervalClamped':
-    'Su intervalo guardado es de {stored}s, fuera del intervalo de este paso ({min}–{max}s) — se utilizarán {seconds}s.',
   'update.stagingProgressLabel': 'Preparando la actualización',
   'rules.presenceAvailable': 'Disponible',
   'rules.presenceBusyCall': 'Ocupado — En una llamada',

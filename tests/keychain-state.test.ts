@@ -229,10 +229,8 @@ describe('wizard merge keeps the derived keychain pair consistent (#560)', () =>
     // disagree and Settings' credential row would read "Not configured" until
     // the next `load_config`.
     const merged = mergeWizardConfig(configWith('absent'), {
-      spotify_client_id: CLIENT_ID,
-      status_format: '🎵 {artist} - {track} 🎧',
-      default_interval_seconds: 30,
-      autostart: false
+      playback_source: 'spotify',
+      spotify_client_id: CLIENT_ID
     });
 
     expect(merged.spotify.client_secret_set).toBe(true);

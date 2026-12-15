@@ -3,6 +3,8 @@
   import { onMount, onDestroy } from 'svelte';
   import { loadConfig, mergeWizardConfig, saveConfig } from '#lib/stores/config';
   import type { AppConfig, DeviceCodeResponse } from '#lib/types';
+  import type { SourceHealthReport } from '#lib/types-generated/SourceHealthReport';
+  import type { TestStatusResult } from '#lib/types-generated/TestStatusResult';
   import { currentView } from '#lib/stores/app';
   import { authFlow, setSpotifyPhase, setTeamsPhase, setTeamsDeviceCode, expiresAtFromResponse, resetSpotifyAuthFlow, resetTeamsAuthFlow, teamsPollMutex, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
@@ -10,6 +12,26 @@
   import Logo from './Logo.svelte';
   import DeviceCodeBox from './DeviceCodeBox.svelte';
   import { t } from '#lib/i18n';
+
+  /**
+   * V6-07b: two-step, local-first onboarding.
+   *
+   * 1. **Where should we listen?** — `This computer` (the OS media-session
+   *    source: Windows SMTC / Linux MPRIS, probed through `get_source_health`)
+   *    is the recommended, zero-click default; `Spotify account` is optional
+   *    and keeps the existing credential + manual-URL sign-in unchanged.
+   * 2. **Connect Microsoft Teams** — the device-code flow, a Copy button for
+   *    the code, a read-only `test_status` dry run, then Finish.
+   *
+   * There is deliberately no third step: the status template, poll interval
+   * and launch-at-login live in Settings only. Finish merges into the stored
+   * config (#531/#542) and writes only the playback source — plus the Spotify
+   * client id when the Spotify branch was actually used.
+   */
+  const TOTAL_STEPS = 2;
+
+  type SourceChoice = 'system' | 'spotify';
+  type CopyState = 'idle' | 'ok' | 'failed';
 
   let step = $state(1);
   let spotifyClientId = $state('');
@@ -45,22 +67,22 @@
     return () => clearInterval(id);
   });
 
-  let statusFormat = $state('🎵 {artist} - {track} 🎧');
-  let launchAtLogin = $state(false);
-  let pollingInterval = $state(30);
-  // Issue #983: the poll-interval slider is `min="10" max="60"`, so a stored
-  // value outside that band (hand-edited config.json, imported 4.7 backup)
-  // used to leave the label reading e.g. "120s" with the thumb pinned at 60,
-  // and `finish()` silently rewrote it. Clamp on prefill AND surface the
-  // discrepancy so the label and thumb agree.
-  const POLL_SLIDER_MIN = 10;
-  const POLL_SLIDER_MAX = 60;
-  let pollIntervalStoredOutOfBand = $state(false);
-  let pollIntervalRawStored = $state(0);
-  // #545: in-flight guard for the manual-URL submit. Every other flow entry
-  // point in this component sets its flag before the first await (#394); a
-  // double-click here used to consume an already-used authorization code.
-  let manualSubmitBusy = $state(false);
+  // V6-07b: source choice + its bounded, truthful health report.
+  let sourceChoice = $state<SourceChoice>('system');
+  // A late-arriving probe must never yank a choice the user already made.
+  let sourceTouched = $state(false);
+  let health = $state<SourceHealthReport | null>(null);
+  let healthLoading = $state(true);
+  let healthFailed = $state(false);
+
+  // Read-only Test-my-status dry run (V6-07 PR 1 backend).
+  let testing = $state(false);
+  let testResult = $state<TestStatusResult | null>(null);
+  let testFailure = $state('');
+
+  // Clipboard confirmation for the device code (aria-live).
+  let copyState = $state<CopyState>('idle');
+
   let validationError = $state('');
   let isFinishing = $state(false);
   // #967: whether this install is already configured. The wizard is reachable
@@ -72,21 +94,24 @@
   // back to) keeps its one-way flow.
   let alreadyComplete = $state(false);
   // Issue #862: surface the macOS playback-source limitation. The OS
-  // media-session source (Windows SMTC / Linux MPRIS) has no
-  // implementation on macOS — Apple has no public API for another app's
-  // now-playing — so the wizard tells macOS users up front that Spotify
-  // is the only working source here. Detected from `navigator.userAgent`
-  // (the same heuristic Settings.svelte uses for the platform modifier)
-  // since the wizard never sees the Tauri runtime.
+  // media-session source (Windows SMTC / Linux MPRIS) has no implementation on
+  // macOS — Apple has no public API for another app's now-playing — so the
+  // wizard tells macOS users up front that Spotify is the only working source
+  // here. Detected from `navigator.userAgent` (the same heuristic
+  // Settings.svelte uses for the platform modifier) and used only as the
+  // fallback default while the real answer (get_source_health) is in flight.
   let isMacPlatform = $state(false);
   // #394: in-flight guards — set BEFORE the first await so a double-click
   // cannot start two flows. Mirrors Settings.svelte / Reconnect.svelte.
   let spotifyConnecting = $state(false);
   let teamsConnecting = $state(false);
+  // #545: in-flight guard for the manual-URL submit.
+  let manualSubmitBusy = $state(false);
   // #615: `useAuthListeners` now returns its teardown synchronously and
   // handles the #392 unmount-while-registering race internally, so the
   // call site only holds the handle (no `destroyed` flag).
   let unlistenAuth: (() => Promise<void>) | null = null;
+
   // #387: after a step change the removed Continue button drops focus to
   // <body> — move it to the new step heading (tabindex -1, no visual change).
   function focusStepHeading() {
@@ -100,14 +125,108 @@
     currentView.set('dashboard');
   }
 
+  /** The OS media-session source cannot work on this machine. */
+  let systemUnsupported = $derived(
+    health
+      ? !health.system_source_supported || health.system.state === 'unsupported'
+      : isMacPlatform
+  );
+
+  /**
+   * Spotify is usable for the Spotify branch. `authFlow` is the live answer
+   * (it flips the moment the OAuth flow completes); `get_source_health` is the
+   * stored answer for a returning user whose session predates this mount. A
+   * waiting flow is never "ready" — its tokens are what the flow is fetching.
+   */
+  let spotifyReady = $derived(
+    spotifyConnected || (health?.spotify.state === 'ready' && !spotifyWaiting)
+  );
+
+  /** Continue is gated only by the branch the user actually selected. */
+  let canContinue = $derived(
+    sourceChoice === 'system' ? !systemUnsupported : spotifyReady
+  );
+
+  function chooseSource(choice: SourceChoice) {
+    if (choice === 'system' && systemUnsupported) return;
+    sourceTouched = true;
+    sourceChoice = choice;
+    validationError = '';
+    devLog('[ONBOARDING] sourceChoice=', choice);
+  }
+
+  /** The label under the system radio: bounded and never aspirational. */
+  function systemHealthLabel(): string {
+    if (healthLoading) return t('onboarding.sourceHealthChecking');
+    if (healthFailed || !health) return t('onboarding.sourceHealthUnavailable');
+    switch (health.system.state) {
+      case 'ready':
+        return t('onboarding.sourceHealthReady');
+      case 'no_session':
+        return t('onboarding.sourceHealthNoSession');
+      case 'unsupported':
+        return t('onboarding.sourceHealthUnsupported');
+      case 'error':
+        return t('onboarding.sourceHealthError', { detail: health.system.detail ?? '' });
+      default:
+        return t('onboarding.sourceHealthUnavailable');
+    }
+  }
+
+  function spotifyHealthLabel(): string {
+    return spotifyReady
+      ? t('onboarding.spotifySourceReady')
+      : t('onboarding.spotifySourceNotConfigured');
+  }
+
+  async function loadSourceHealth() {
+    healthLoading = true;
+    healthFailed = false;
+    try {
+      const report = await invoke<SourceHealthReport>('get_source_health');
+      health = report;
+      devLog(
+        '[ONBOARDING] get_source_health: supported=',
+        report.system_source_supported,
+        'system=',
+        report.system.state,
+        'spotify=',
+        report.spotify.state
+      );
+    } catch (e) {
+      console.warn('[ONBOARDING] get_source_health failed:', e);
+      health = null;
+      healthFailed = true;
+    } finally {
+      healthLoading = false;
+    }
+    // Default selection: `This computer` wherever the platform can do it
+    // (zero clicks on the recommended path), Spotify only where it cannot.
+    if (!sourceTouched) {
+      const supported = health
+        ? health.system_source_supported
+        : !isMacPlatform;
+      sourceChoice = supported ? 'system' : 'spotify';
+      devLog('[ONBOARDING] default sourceChoice=', sourceChoice);
+    }
+  }
+
+  function continueToTeams() {
+    if (!canContinue) {
+      validationError =
+        sourceChoice === 'spotify' ? t('validation.spotifyRequired') : '';
+      return;
+    }
+    validationError = '';
+    step = 2;
+    devLog('[ONBOARDING] step changed to 2');
+    focusStepHeading();
+  }
+
   onMount(() => {
     devLog('[ONBOARDING] onMount: ENTRY');
-    // Issue #862: detect the host platform once at mount. macOS users see
-    // the playback-source limitation banner below the progress dots;
-    // everyone else never sees it. `navigator.userAgent` is the same
-    // heuristic the Settings modifier key uses — the wizard runs in the
-    // webview, so the real OS detection happens server-side via
-    // `state::platform`.
+    // Issue #862: detect the host platform once at mount. It is only the
+    // pre-probe fallback for macOS (get_source_health is the real answer).
     isMacPlatform = /mac/i.test(navigator.userAgent ?? '');
     devLog('[ONBOARDING] onMount: isMacPlatform=', isMacPlatform);
     unlistenAuth = useAuthListeners({
@@ -138,9 +257,8 @@
 
     // #531/#542: the wizard is reachable by RETURNING users (Dashboard's
     // goToSetup, Settings' "Run onboarding", Reconnect), so it must show
-    // their stored settings rather than its own defaults — and `finish()`
-    // merges into that same stored config instead of replacing it. The
-    // store load also warms `configStore` for the views that follow.
+    // their stored Spotify client id rather than an empty field — and
+    // `finish()` merges into that same stored config instead of replacing it.
     // The prefill is awaited inside an IIFE rather than by making the
     // `onMount` callback `async`: Svelte treats an async callback's returned
     // promise as a teardown function (#392), and the listener registration
@@ -148,22 +266,6 @@
     void (async () => {
       try {
         const loaded = await loadConfig();
-        statusFormat = loaded.teams.status_format;
-        launchAtLogin = loaded.autostart;
-        const storedInterval = Number(loaded.polling.default_interval_seconds);
-        // Issue #983: the slider's native `min`/`max` is 10/60, so anything
-        // outside that band would pin the thumb at the nearest end and show
-        // an unrepresentable number in the label. Clamp the prefill and
-        // remember the discrepancy for the inline hint.
-        pollIntervalStoredOutOfBand =
-          !Number.isFinite(storedInterval) ||
-          storedInterval < POLL_SLIDER_MIN ||
-          storedInterval > POLL_SLIDER_MAX;
-        pollIntervalRawStored = storedInterval;
-        pollingInterval = Math.min(
-          POLL_SLIDER_MAX,
-          Math.max(POLL_SLIDER_MIN, storedInterval)
-        );
         spotifyClientId = loaded.spotify.client_id;
         devLog('[ONBOARDING] onMount: prefilled from stored config');
       } catch (e) {
@@ -184,6 +286,9 @@
         alreadyComplete = false;
       }
     })();
+
+    // V6-07b: the source choice's health, probed once on entry to step 1.
+    void loadSourceHealth();
   });
 
   onDestroy(() => {
@@ -323,6 +428,7 @@
     teamsConnecting = true;
     // #421: fresh entry clears this flow's stale phase only; never the sibling's.
     resetTeamsAuthFlow();
+    copyState = 'idle';
     devLog('[ONBOARDING] connectTeams: ENTRY');
     setTeamsPhase('waiting');
 
@@ -369,15 +475,102 @@
     devLog('[ONBOARDING] connectTeams: EXIT');
   }
 
+  /**
+   * Copy the device code (V6-07b). The code is the one thing the user carries
+   * into the browser, so a failed clipboard write must say so rather than
+   * pretend: `navigator.clipboard` is absent in a hardened webview and refuses
+   * outside a user gesture.
+   */
+  async function copyUserCode() {
+    const code = teamsUserCode ?? '';
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      copyState = 'ok';
+      devLog('[ONBOARDING] copyUserCode: copied');
+    } catch (e) {
+      console.warn('[ONBOARDING] copyUserCode: clipboard write failed:', e);
+      copyState = 'failed';
+    }
+  }
+
+  /** Bounded, single-line diagnostic text (at most 160 chars) — never a raw error dump. */
+  function boundedDetail(raw: unknown): string {
+    const text = (typeof raw === 'string' ? raw : (raw as Error)?.message ?? String(raw))
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.length > 160 ? `${text.slice(0, 159)}…` : text;
+  }
+
+  async function runStatusTest() {
+    if (testing) return;
+    testing = true;
+    testFailure = '';
+    testResult = null;
+    devLog('[ONBOARDING] runStatusTest: ENTRY');
+    try {
+      testResult = await invoke<TestStatusResult>('test_status');
+      devLog('[ONBOARDING] runStatusTest: code=', testResult.code);
+    } catch (e) {
+      console.error('[ONBOARDING] runStatusTest: FAILED:', e);
+      testFailure = boundedDetail(e);
+    } finally {
+      testing = false;
+    }
+  }
+
+  /** Local rule-gate token → the user's own words (V6-07 PR 1 reports it). */
+  function suppressionReason(gateReason: string | null): string {
+    if (gateReason === 'quiet-hours') return t('onboarding.testReasonQuietHours');
+    if (gateReason === 'track-rule') return t('onboarding.testReasonTrackRule');
+    return t('onboarding.testReasonOther');
+  }
+
+  /** The step at which the user can fix a `complete_onboarding` failure. */
+  const FINISH_SOURCE_STEP = 1;
+  const FINISH_TEAMS_STEP = 2;
+
+  /**
+   * Route a `complete_onboarding` rejection (issue #978) onto the step that
+   * fixes it, with localised copy. V6-07 adds `source_unavailable`, which is a
+   * step-1 choice: no sign-in can make the OS media session exist on macOS.
+   */
+  function routeFinishError(raw: unknown): { message: string; step: number } {
+    const code = boundedDetail(raw);
+    switch (code) {
+      case 'teams_not_connected':
+        return { message: t('validation.teamsRequired'), step: FINISH_TEAMS_STEP };
+      case 'spotify_not_connected':
+        return { message: t('validation.spotifyRequired'), step: FINISH_SOURCE_STEP };
+      case 'spotify_not_connected,teams_not_connected':
+        return { message: t('validation.connectBothFirst'), step: FINISH_SOURCE_STEP };
+      case 'source_unavailable':
+        return { message: t('validation.sourceUnavailable'), step: FINISH_SOURCE_STEP };
+      default:
+        return {
+          message: t('validation.setupFailed', { error: code }),
+          step: FINISH_TEAMS_STEP
+        };
+    }
+  }
+
   async function finish() {
     devLog('[ONBOARDING] finish: ENTRY');
     if (isFinishing) return;
-    devLog('[ONBOARDING] finish: spotifyConnected=', spotifyConnected);
-    devLog('[ONBOARDING] finish: teamsConnected=', teamsConnected);
+    devLog('[ONBOARDING] finish: source=', sourceChoice, 'teamsConnected=', teamsConnected);
 
-    if (!spotifyConnected || !teamsConnected) {
-      console.error('[ONBOARDING] finish: validation failed - spotifyConnected=', spotifyConnected, ', teamsConnected=', teamsConnected);
-      validationError = t('validation.connectBothFirst');
+    // The wizard's own gate: the Teams session is always required, and the
+    // Spotify branch additionally needs its session. The backend re-checks
+    // both (`complete_onboarding`), and its stable codes are what route a
+    // failure back to the right step.
+    if (!teamsConnected) {
+      validationError = t('validation.teamsRequired');
+      step = 2;
+      return;
+    }
+    if (sourceChoice === 'spotify' && !spotifyReady) {
+      validationError = t('validation.spotifyRequired');
+      step = 1;
       return;
     }
 
@@ -401,50 +594,42 @@
         devLog('[ONBOARDING] finish: stored config read');
       } catch (e) {
         console.error('[ONBOARDING] finish: load_config FAILED, aborting save:', e);
-        validationError = t('validation.setupFailed', {
-          error: typeof e === 'string' ? e : (e as Error)?.message || String(e)
-        });
+        validationError = t('validation.setupFailed', { error: boundedDetail(e) });
         return;
       }
 
       // The Spotify client_secret is sent once to `start_spotify_auth`
       // (which writes it to the OS keychain) and is NOT part of the config
-      // saved to disk. See issue #9.
+      // saved to disk. See issue #9. V6-07b: the client id (and the derived
+      // keychain flags) are written only when the Spotify branch was used —
+      // the `This computer` path must never overwrite stored credentials.
       const cfg: AppConfig = mergeWizardConfig(stored, {
-        spotify_client_id: spotifyClientId,
-        status_format: statusFormat,
-        default_interval_seconds: pollingInterval,
-        autostart: launchAtLogin
+        playback_source: sourceChoice === 'system' ? 'system' : 'spotify',
+        ...(sourceChoice === 'spotify' ? { spotify_client_id: spotifyClientId } : {})
       });
-      devLog('[ONBOARDING] finish: config merged');
+      devLog('[ONBOARDING] finish: config merged, source=', sourceChoice);
 
       devLog('[ONBOARDING] finish: step 2 - calling saveConfig');
       await saveConfig(cfg);
       devLog('[ONBOARDING] finish: saveConfig SUCCESS');
 
-      devLog('[ONBOARDING] finish: step 3 - launchAtLogin=', launchAtLogin);
-      if (launchAtLogin) {
-        devLog('[ONBOARDING] finish: calling invoke set_autostart_enabled');
-        try {
-          await invoke('set_autostart_enabled', { enabled: true });
-          devLog('[ONBOARDING] finish: set_autostart_enabled SUCCESS');
-        } catch (e) {
-          console.error('[ONBOARDING] finish: set_autostart_enabled FAILED (non-critical):', e);
-        }
-      }
-
-      devLog('[ONBOARDING] finish: step 4 - calling invoke complete_onboarding');
+      devLog('[ONBOARDING] finish: step 3 - calling invoke complete_onboarding');
       const result = await invoke('complete_onboarding');
       devLog('[ONBOARDING] finish: complete_onboarding SUCCESS, result=', result);
 
-      devLog('[ONBOARDING] finish: step 5 - switching to dashboard');
+      devLog('[ONBOARDING] finish: step 4 - switching to dashboard');
       currentView.set('dashboard');
       devLog('[ONBOARDING] finish: currentView=dashboard');
 
       devLog('[ONBOARDING] finish: SUCCESS - all steps completed');
     } catch (e: unknown) {
       console.error('[ONBOARDING] finish: FAILED:', e);
-      validationError = t('validation.setupFailed', { error: typeof e === 'string' ? e : (e as Error)?.message || String(e) });
+      const routed = routeFinishError(e);
+      validationError = routed.message;
+      if (routed.step !== step) {
+        step = routed.step;
+        focusStepHeading();
+      }
     } finally {
       isFinishing = false;
     }
@@ -466,26 +651,16 @@
     </div>
   </header>
 
-  <div class="progress" aria-hidden="true">
-    <div class="step-dots">
-      {#each [1, 2, 3] as n}
+  <div class="progress">
+    <div class="step-dots" aria-hidden="true">
+      {#each Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1) as n}
         <span class="dot" class:active={step === n} class:done={step > n}></span>
       {/each}
     </div>
-    <div class="progress-track">
-      <div class="progress-fill" style="width: {((step - 1) / 2) * 100}%"></div>
+    <div class="progress-track" aria-hidden="true">
+      <div class="progress-fill" style="width: {(step / TOTAL_STEPS) * 100}%"></div>
     </div>
   </div>
-
-  {#if isMacPlatform}
-    <!-- Issue #862: macOS has no public API for another app's now-playing,
-         so the system playback source is unavailable here. The wizard
-         shows this note on every step so the user is never surprised by
-         a silent no-op when they switch to "System" later. -->
-    <div class="card pane-card platform-note" role="note">
-      <p>{t('onboarding.playbackSourceMacNote')}</p>
-    </div>
-  {/if}
 
   <!-- #742: the skip link's target — the wizard body BELOW the brand header,
        so activating the link bypasses the repeated step indicator and Back
@@ -499,91 +674,168 @@
              focuses when a view switch lands on the wizard; the step-change effect
              below focuses the same node. -->
         <h2 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step1Title')}</h2>
-        <p>
-          {t('onboarding.step1Intro')}
-        </p>
+        <p>{t('onboarding.step1Intro')}</p>
 
-        <div class="instructions-box">
-          <h3>{t('onboarding.getCredentials')}</h3>
-          <ol>
-            <li>{t('onboarding.instruction1')} (<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>)</li>
-            <li>{t('onboarding.instruction2')} (<code>presencejam://callback</code>)</li>
-            <li>{t('onboarding.instruction3')}</li>
-          </ol>
-        </div>
+        {#if isMacPlatform}
+          <!-- Issue #862: macOS has no public API for another app's
+               now-playing, so the system playback source is unavailable here.
+               Step 1 is where that matters, so the note lives there. -->
+          <div class="platform-note" role="note">
+            <p>{t('onboarding.playbackSourceMacNote')}</p>
+          </div>
+        {/if}
 
-        <div class="form-group">
-          <label for="client-id">{t('settings.clientId')}</label>
-          <input
-            id="client-id"
-            type="text"
-            bind:value={spotifyClientId}
-            placeholder={t('onboarding.clientIdPlaceholder')}
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </div>
-        <div class="form-group">
-          <label for="client-secret">{t('settings.clientSecret')}</label>
-          <input
-            id="client-secret"
-            type="password"
-            bind:value={spotifyClientSecret}
-            placeholder={t('onboarding.clientSecretPlaceholder')}
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </div>
+        <!-- #552-style radiogroup: a real fieldset/legend with native radios,
+             so arrow-key navigation, roving focus and the group's accessible
+             name all come from the platform rather than a hand-rolled walk. -->
+        <fieldset class="source-group">
+          <legend>{t('onboarding.sourceLegend')}</legend>
+
+          <label class="source-option" class:selected={sourceChoice === 'system'} class:disabled={systemUnsupported}>
+            <input
+              type="radio"
+              name="playback-source"
+              value="system"
+              checked={sourceChoice === 'system'}
+              disabled={systemUnsupported}
+              onchange={() => chooseSource('system')}
+            />
+            <span class="source-copy">
+              <span class="source-title">
+                {t('onboarding.sourceSystemTitle')}
+                <span class="source-badge">{t('onboarding.sourceSystemRecommended')}</span>
+              </span>
+              <span class="source-hint">{t('onboarding.sourceSystemHint')}</span>
+              <span
+                class="source-state"
+                class:ok={health?.system.state === 'ready'}
+                class:warn={health?.system.state === 'error'}
+                data-testid="source-health-system"
+                >{systemHealthLabel()}</span
+              >
+            </span>
+          </label>
+
+          <label class="source-option" class:selected={sourceChoice === 'spotify'}>
+            <input
+              type="radio"
+              name="playback-source"
+              value="spotify"
+              checked={sourceChoice === 'spotify'}
+              onchange={() => chooseSource('spotify')}
+            />
+            <span class="source-copy">
+              <span class="source-title">
+                {t('onboarding.sourceSpotifyTitle')}
+                <span class="source-badge subtle">{t('onboarding.sourceSpotifyOptional')}</span>
+              </span>
+              <span class="source-hint">{t('onboarding.sourceSpotifyHint')}</span>
+              <span
+                class="source-state"
+                class:ok={spotifyReady}
+                data-testid="source-health-spotify"
+                >{spotifyHealthLabel()}</span
+              >
+            </span>
+          </label>
+        </fieldset>
+
+        {#if sourceChoice === 'spotify'}
+          <!-- The existing Spotify connect flow, unchanged: developer-app
+               instructions, client id + secret, then the PKCE sign-in with the
+               manual-URL fallback for a webview that cannot receive the
+               deep link. Only this branch requires a Spotify session. -->
+          <div class="instructions-box">
+            <h3>{t('onboarding.getCredentials')}</h3>
+            <ol>
+              <li>{t('onboarding.instruction1')} (<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>)</li>
+              <li>{t('onboarding.instruction2')} (<code>presencejam://callback</code>)</li>
+              <li>{t('onboarding.instruction3')}</li>
+            </ol>
+          </div>
+
+          <div class="form-group">
+            <label for="client-id">{t('settings.clientId')}</label>
+            <input
+              id="client-id"
+              type="text"
+              bind:value={spotifyClientId}
+              placeholder={t('onboarding.clientIdPlaceholder')}
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="form-group">
+            <label for="client-secret">{t('settings.clientSecret')}</label>
+            <input
+              id="client-secret"
+              type="password"
+              bind:value={spotifyClientSecret}
+              placeholder={t('onboarding.clientSecretPlaceholder')}
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+
+          {#if spotifyAuthError}
+            <p class="error-message" role="alert">{spotifyAuthError}</p>
+          {/if}
+
+          {#if !spotifyConnected && !spotifyWaiting}
+            <button class="btn-secondary source-connect" onclick={connectSpotify}
+              disabled={!spotifyClientId || !spotifyClientSecret || spotifyConnecting}>
+              {t('onboarding.connectSpotify')}
+            </button>
+          {:else if spotifyWaiting}
+            <div class="waiting-box">
+              <div class="spinner" aria-hidden="true"></div>
+              <p>{t('onboarding.signInWaiting')}</p>
+              <p class="hint" id="manual-url-hint">{t('onboarding.manualUrlHint')}</p>
+              <label class="sr-only" for="manual-url">{t('onboarding.manualUrlLabel')}</label>
+              <input
+                id="manual-url"
+                type="text"
+                bind:value={spotifyManualUrl}
+                placeholder={t('onboarding.manualUrlPlaceholder')}
+                aria-describedby="manual-url-hint"
+                onkeydown={(e) => e.key === 'Enter' && handleManualUrlPaste()}
+              />
+              <button class="btn-secondary" onclick={handleManualUrlPaste} disabled={manualSubmitBusy}>
+                {manualSubmitBusy ? t('onboarding.submitting') : t('onboarding.submitCode')}
+              </button>
+            </div>
+          {:else}
+            <div class="success-badge">
+              <span aria-hidden="true">✓</span> {t('onboarding.connectedToSpotify')}
+            </div>
+          {/if}
+        {/if}
 
         {#if validationError}
           <p class="error-message" role="alert">{validationError}</p>
         {/if}
-        {#if spotifyAuthError}
-          <p class="error-message" role="alert">{spotifyAuthError}</p>
-        {/if}
 
-        {#if !spotifyConnected && !spotifyWaiting}
-          <button class="btn-full" onclick={connectSpotify}
-            disabled={!spotifyClientId || !spotifyClientSecret || spotifyConnecting}>
-            {t('onboarding.connectSpotify')}
-          </button>
-        {:else if spotifyWaiting}
-          <div class="waiting-box">
-            <div class="spinner" aria-hidden="true"></div>
-            <p>{t('onboarding.signInWaiting')}</p>
-            <p class="hint" id="manual-url-hint">{t('onboarding.manualUrlHint')}</p>
-            <label class="sr-only" for="manual-url">{t('onboarding.manualUrlLabel')}</label>
-            <input
-              id="manual-url"
-              type="text"
-              bind:value={spotifyManualUrl}
-              placeholder={t('onboarding.manualUrlPlaceholder')}
-              aria-describedby="manual-url-hint"
-              onkeydown={(e) => e.key === 'Enter' && handleManualUrlPaste()}
-            />
-            <button class="btn-secondary" onclick={handleManualUrlPaste} disabled={manualSubmitBusy}>
-              {manualSubmitBusy ? t('onboarding.submitting') : t('onboarding.submitCode')}
-            </button>
-          </div>
-        {:else}
-          <div class="success-badge">
-            <span aria-hidden="true">✓</span> {t('onboarding.connectedToSpotify')}
-          </div>
-          <button class="btn-full" onclick={() => { step = 2; devLog('[ONBOARDING] step changed to 2'); focusStepHeading(); }}>{t('onboarding.continue')}</button>
-        {/if}
+        <button
+          class="btn-full"
+          data-action="continue"
+          onclick={continueToTeams}
+          disabled={!canContinue}
+        >
+          {t('onboarding.continue')}
+        </button>
       </div>
-    {:else if step === 2}
+    {:else}
       <div class="card pane-card wizard-card">
         <!-- #739: `data-view-heading` is what the `+page.svelte` navigation effect
              focuses when a view switch lands on the wizard; the step-change effect
              below focuses the same node. -->
         <h2 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step2Title')}</h2>
-        <p>
-          {t('onboarding.step2Intro')}
-        </p>
+        <p>{t('onboarding.step2Intro')}</p>
 
         {#if !teamsConnected && !teamsPolling}
-          <button class="btn-full" onclick={connectTeams} disabled={teamsConnecting}>{t('onboarding.startMicrosoftSignIn')}</button>
+          <button class="btn-full" data-action="connect-teams" onclick={connectTeams} disabled={teamsConnecting}>
+            {t('onboarding.startMicrosoftSignIn')}
+          </button>
         {:else if teamsPolling}
           <!-- #952: the device-code block is shared with Settings and
                Reconnect, so all three panes render the same box. -->
@@ -596,72 +848,68 @@
             onCheckNow={() => void pollTeamsAuth()}
             onNewCode={connectTeams}
           />
+          <button class="btn-secondary" data-action="copy-code" onclick={copyUserCode}>
+            {t('onboarding.copyCode')}
+          </button>
+          <p class="hint copy-status" role="status" aria-live="polite" data-testid="copy-status">
+            {#if copyState === 'ok'}{t('onboarding.copyCodeCopied')}{:else if copyState === 'failed'}{t('onboarding.copyCodeFailed')}{/if}
+          </p>
         {:else}
           <div class="success-badge">
             <span aria-hidden="true">✓</span> {t('onboarding.connectedToTeams')}
           </div>
-          <button class="btn-full" onclick={() => { step = 3; devLog('[ONBOARDING] step changed to 3'); focusStepHeading(); }}>{t('onboarding.continue')}</button>
+
+          <button
+            class="btn-secondary"
+            data-action="test-status"
+            onclick={runStatusTest}
+            disabled={testing}
+          >
+            {testing ? t('onboarding.testingStatus') : t('onboarding.testStatus')}
+          </button>
+
+          {#if testResult}
+            <div class="test-result" data-testid="test-status-result" aria-live="polite">
+              {#if testResult.code === 'ok'}
+                <p>{t('onboarding.testOkTitle')}</p>
+                <blockquote class="status-quote">{testResult.status_text}</blockquote>
+              {:else if testResult.code === 'no_track'}
+                <p>{t('onboarding.testNoTrack')}</p>
+              {:else if testResult.code === 'paused'}
+                {#if testResult.status_text}
+                  <p>{t('onboarding.testPausedTitle')}</p>
+                  <blockquote class="status-quote">{testResult.status_text}</blockquote>
+                {:else}
+                  <p>{t('onboarding.testPausedNothing')}</p>
+                {/if}
+              {:else if testResult.code === 'suppressed'}
+                <p>{t('onboarding.testSuppressed', { reason: suppressionReason(testResult.gate_reason) })}</p>
+              {:else if testResult.code === 'source_unavailable'}
+                <p>{t('onboarding.testSourceUnavailable')}</p>
+              {:else if testResult.code === 'teams_not_connected'}
+                <p>{t('onboarding.testTeamsNotConnected')}</p>
+              {:else}
+                <p>{t('onboarding.testError', { detail: boundedDetail(testResult.message ?? '') })}</p>
+              {/if}
+            </div>
+          {/if}
+          {#if testFailure}
+            <p class="error-message" role="alert">{t('onboarding.testError', { detail: testFailure })}</p>
+          {/if}
+          <p class="hint">{t('onboarding.testReadOnlyNote')}</p>
+
+          {#if validationError}
+            <p class="error-message" role="alert">{validationError}</p>
+          {/if}
+
+          <button class="btn-full" data-action="finish" onclick={finish} disabled={isFinishing}>
+            {isFinishing ? t('onboarding.settingUp') : t('onboarding.finishSetup')}
+          </button>
         {/if}
 
         {#if teamsAuthError}
           <p class="error-message" role="alert">{teamsAuthError}</p>
         {/if}
-      </div>
-    {:else}
-      <div class="card pane-card wizard-card">
-        <!-- #739: `data-view-heading` is what the `+page.svelte` navigation effect
-             focuses when a view switch lands on the wizard; the step-change effect
-             below focuses the same node. -->
-        <h2 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step3Title')}</h2>
-        <p>
-          {t('onboarding.step3Intro')}
-        </p>
-
-        <div class="form-group">
-          <label for="status-format-onb">{t('onboarding.statusTemplate')}</label>
-          <input
-            id="status-format-onb"
-            type="text"
-            bind:value={statusFormat}
-            placeholder={t('settings.formatTemplatePlaceholder')}
-          />
-          <p class="hint">
-            {t('onboarding.placeholdersHint')}
-          </p>
-        </div>
-
-        <div class="form-group">
-          <label for="poll-interval-onb">{t('onboarding.pollInterval', { seconds: pollingInterval })}</label>
-          <input id="poll-interval-onb" type="range" min="10" max="60" step="5" bind:value={pollingInterval} />
-          <!-- Issue #983: the label and thumb now agree (both reflect the
-               clamped prefill), but the stored value is still wrong on
-               disk — surface that with the same clamp-hint affordance
-               Settings uses, so the user sees the discrepancy before
-               `finish()` rewrites it into the slider's band. -->
-          {#if pollIntervalStoredOutOfBand}
-            <p class="clamp-hint" role="status" data-testid="poll-interval-clamp-hint">
-              {t('onboarding.pollIntervalClamped', {
-                stored: pollIntervalRawStored,
-                min: POLL_SLIDER_MIN,
-                max: POLL_SLIDER_MAX,
-                seconds: pollingInterval
-              })}
-            </p>
-          {/if}
-        </div>
-
-        <div class="toggle-row">
-          <label for="launch-at-login-onb">{t('common.launchAtLogin')}</label>
-          <input id="launch-at-login-onb" type="checkbox" bind:checked={launchAtLogin} />
-        </div>
-
-        {#if validationError}
-          <p class="error-message" role="alert">{validationError}</p>
-        {/if}
-
-        <button class="btn-full" onclick={finish} disabled={isFinishing}>
-          {isFinishing ? t('onboarding.settingUp') : t('onboarding.finishSetup')}
-        </button>
       </div>
     {/if}
   </div>
@@ -765,6 +1013,93 @@
     letter-spacing: -0.02em;
   }
 
+  /* ---------- V6-07b source choice ---------- */
+  .source-group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .source-group legend {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--fg-muted);
+    padding: 0 0 var(--sp-2);
+  }
+  .source-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-3);
+    /* 24px floor on the hit target: --sp-3 padding + the 18px control. */
+    padding: var(--sp-3);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease-out),
+                background-color var(--dur-fast) var(--ease-out);
+  }
+  .source-option:hover { border-color: var(--border-strong); }
+  .source-option.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .source-option.disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .source-option input[type='radio'] {
+    margin-top: 2px;
+    flex: none;
+  }
+  .source-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .source-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .source-badge {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 1px 6px;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border: 1px solid var(--accent);
+  }
+  .source-badge.subtle {
+    background: var(--bg-base);
+    color: var(--fg-subtle);
+    border-color: var(--border);
+  }
+  .source-hint {
+    font-size: var(--fs-sm);
+    color: var(--fg-muted);
+    line-height: var(--lh-normal);
+  }
+  .source-state {
+    font-size: var(--fs-xs);
+    color: var(--fg-subtle);
+    line-height: var(--lh-normal);
+    overflow-wrap: anywhere;
+  }
+  .source-state.ok { color: var(--success); }
+  .source-state.warn { color: var(--warning); }
+
+  .source-connect { width: 100%; }
+
   .instructions-box {
     background: var(--bg-elevated);
     border: 1px solid var(--border);
@@ -794,9 +1129,9 @@
   }
 
   /* Issue #862: macOS playback-source limitation note. Same shape as
-     the existing `.instructions-box` panel — elevated background, soft
-     border, modest padding — so the user reads it as wizard guidance
-     rather than an error banner. */
+     the `.instructions-box` panel — elevated background, soft border,
+     modest padding — so the user reads it as wizard guidance rather than
+     an error banner. */
   .platform-note {
     background: var(--bg-elevated);
     border: 1px solid var(--border);
@@ -833,14 +1168,45 @@
   }
   .success-badge span[aria-hidden] { font-size: var(--fs-lg); }
 
-
-  .toggle-row {
+  /* V6-07b: the read-only Test-my-status result. The quote is the exact
+     string the poll loop would post, so it is rendered verbatim in the mono
+     face rather than paraphrased. */
+  .test-result {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--sp-2) 0;
+    flex-direction: column;
+    gap: var(--sp-2);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--sp-4);
+    font-size: var(--fs-sm);
+    color: var(--fg-muted);
+    line-height: var(--lh-normal);
   }
-  .toggle-row label { color: var(--fg); font-size: var(--fs-base); }
+  .test-result p { margin: 0; }
+  .status-quote {
+    margin: 0;
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--bg-base);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--r-sm);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+  }
+  .copy-status { margin: 0; min-height: 1em; }
 
   .btn-secondary { width: 100%; }
+
+  /* WCAG 2.3.3: the choice card and progress bar only ever change colour
+     state, so dropping their transitions loses nothing. */
+  @media (prefers-reduced-motion: reduce) {
+    .source-option,
+    .progress-fill,
+    .dot {
+      transition: none;
+    }
+    .dot.active { transform: none; }
+  }
 </style>

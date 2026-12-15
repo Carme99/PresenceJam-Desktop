@@ -561,7 +561,7 @@ where
     let spawned = std::thread::Builder::new()
         .name("source-probe".to_string())
         .spawn(move || {
-            let _done = done;
+            let done_guard = done;
             let outcome =
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.poll())) {
                     Ok(Ok(Some(_))) => SystemProbeOutcome {
@@ -599,6 +599,13 @@ where
                 }
                 SystemProbeState::Unsupported | SystemProbeState::Error => outcome,
             };
+            // Release the in-flight flag BEFORE the answer is delivered. The
+            // flag is a single-flight guard, so a caller that already holds an
+            // outcome must never be rejected by a flag that is still set for
+            // the width of this closure's epilogue — that window is invisible
+            // in production but observable, and flaky, from a test (or any
+            // caller) that probes twice back to back.
+            drop(done_guard);
             let _ = tx.send(outcome);
         });
     if spawned.is_err() {

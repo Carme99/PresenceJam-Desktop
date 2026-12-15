@@ -326,10 +326,9 @@ export const en = {
   'update.packageManagerInstallRpm': 'sudo dnf install ./{file}',
 
   // ── onboarding ────────────────────────────────────────────────────
-  'onboarding.stepOf': 'Step {step} of 3',
-  'onboarding.step1Title': 'Connect Spotify',
-  'onboarding.step1Intro':
-    "Paste your Spotify Client ID and Client Secret below, then choose Connect Spotify — we'll open the Spotify sign-in page.",
+  'onboarding.stepOf': 'Step {step} of 2',
+  'onboarding.step1Title': 'Where should we listen?',
+  'onboarding.step1Intro': 'PresenceJam reads what\'s playing and mirrors it into your Microsoft Teams status. Pick where it should listen — you can change this later in Settings.',
   'onboarding.getCredentials': 'Get your Spotify credentials',
   'onboarding.instruction1':
     'Open the Spotify developer dashboard and create an app.',
@@ -352,15 +351,40 @@ export const en = {
     "We use Microsoft's device-code flow — a one-time code you enter at a Microsoft page. No extra setup required.",
   'onboarding.startMicrosoftSignIn': 'Connect Microsoft Teams',
   'onboarding.connectedToTeams': 'Connected to Microsoft Teams',
-  'onboarding.step3Title': 'Finishing touches',
-  'onboarding.step3Intro':
-    'Choose how your status message should look and whether PresenceJam should launch when you sign in.',
-  'onboarding.statusTemplate': 'Status template',
-  'onboarding.placeholdersHint':
-    'Placeholders: {artist}, {track}, {album}, {emoji}, {device}, {playlist} (or {context}), {progress}, {shuffle}, {repeat}',
-  'onboarding.pollInterval': 'How often to check Spotify: {seconds}s',
   'onboarding.settingUp': 'Setting up…',
   'onboarding.finishSetup': 'Finish setup',
+  'onboarding.sourceLegend': 'Playback source',
+  'onboarding.sourceSystemTitle': 'This computer',
+  'onboarding.sourceSystemRecommended': 'Recommended',
+  'onboarding.sourceSystemHint': 'Reads the media session your system already tracks (Windows SMTC or Linux MPRIS). No Spotify account needed.',
+  'onboarding.sourceSpotifyTitle': 'Spotify account',
+  'onboarding.sourceSpotifyOptional': 'Optional',
+  'onboarding.sourceSpotifyHint': 'Uses your Spotify account through a Spotify Developer app you register yourself. Needs one sign-in.',
+  'onboarding.sourceHealthChecking': 'Checking this computer…',
+  'onboarding.sourceHealthReady': 'Ready — a media session is available.',
+  'onboarding.sourceHealthNoSession': 'No player is open right now. That\'s fine — we\'ll keep checking.',
+  'onboarding.sourceHealthUnsupported': 'This computer can\'t be used as a playback source here: the system media session is only available on Windows and Linux.',
+  'onboarding.sourceHealthError': 'We couldn\'t read the system media session: {detail}',
+  'onboarding.sourceHealthUnavailable': 'We couldn\'t check this computer\'s media session.',
+  'onboarding.spotifySourceReady': 'Spotify is set up and connected.',
+  'onboarding.spotifySourceNotConfigured': 'Spotify is not set up yet — add your credentials below.',
+  'onboarding.copyCode': 'Copy code',
+  'onboarding.copyCodeCopied': 'Code copied to the clipboard',
+  'onboarding.copyCodeFailed': 'Could not copy the code — select it above and copy it manually.',
+  'onboarding.testStatus': 'Test my status',
+  'onboarding.testingStatus': 'Testing…',
+  'onboarding.testReadOnlyNote': 'A preview only — nothing is posted to Teams and nothing is saved.',
+  'onboarding.testOkTitle': 'PresenceJam would post this status:',
+  'onboarding.testNoTrack': 'Nothing is playing right now, so no status would be posted.',
+  'onboarding.testPausedTitle': 'Playback is paused. PresenceJam would post:',
+  'onboarding.testPausedNothing': 'Playback is paused and clear-on-pause is off, so nothing would be posted.',
+  'onboarding.testSuppressed': 'A status rule suppresses your status right now ({reason}) — nothing would be posted.',
+  'onboarding.testReasonQuietHours': 'quiet hours',
+  'onboarding.testReasonTrackRule': 'a track rule',
+  'onboarding.testReasonOther': 'a local rule',
+  'onboarding.testSourceUnavailable': 'The chosen playback source is not available. Connect or configure it, or change the playback source in Settings.',
+  'onboarding.testTeamsNotConnected': 'Connect Microsoft Teams above, then test again.',
+  'onboarding.testError': 'The status test failed: {detail}',
 
   // ── validation / errors ───────────────────────────────────────────
   'validation.clientIdRequired': 'Spotify Client ID is required.',
@@ -373,6 +397,9 @@ export const en = {
     "That URL has no sign-in code in it — paste the full address from your browser's address bar after Spotify redirects you.",
   'validation.connectBothFirst':
     'Please connect both Spotify and Teams before finishing setup.',
+  'validation.teamsRequired': 'Connect Microsoft Teams to finish setup.',
+  'validation.spotifyRequired': 'Connect Spotify first, or change the playback source.',
+  'validation.sourceUnavailable': 'The system media session is not available on this platform. Choose Spotify account instead.',
   'validation.setupFailed': 'Setup failed: {error}',
 
   // ── routes / chrome ───────────────────────────────────────────────
@@ -621,8 +648,6 @@ export const en = {
   // --- 5.0 wave1 i18n-lib ---
   // Key requests routed through this slice's dictionaries (the owning slice
   // cannot edit them).
-  'onboarding.pollIntervalClamped':
-    'Your saved interval is {stored}s, outside this step’s {min}–{max}s range — {seconds}s will be used.',
   'update.stagingProgressLabel': 'Update preparing',
   'rules.presenceAvailable': 'Available',
   'rules.presenceBusyCall': 'Busy — In a call',
