@@ -403,7 +403,7 @@ export const fr: Dict = {
   'onboarding.testReasonQuietHours': 'heures calmes',
   'onboarding.testReasonTrackRule': 'une règle de titre',
   'onboarding.testReasonOther': 'une règle locale',
-  'onboarding.testSourceUnavailable': 'Aucune source de lecture n’a répondu. Ouvrez un lecteur ou changez la source de lecture dans les réglages.',
+  'onboarding.testSourceUnavailable': 'La source de lecture choisie n’est pas disponible. Connectez-la ou configurez-la, ou changez la source de lecture dans les réglages.',
   'onboarding.testTeamsNotConnected': 'Connectez Microsoft Teams ci-dessus, puis relancez le test.',
   'onboarding.testError': 'Le test du statut a échoué : {detail}',
 

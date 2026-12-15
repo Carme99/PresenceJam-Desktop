@@ -374,7 +374,7 @@ export const it: Dict = {
   'onboarding.testReasonQuietHours': 'ore di silenzio',
   'onboarding.testReasonTrackRule': 'una regola del brano',
   'onboarding.testReasonOther': 'una regola locale',
-  'onboarding.testSourceUnavailable': 'Nessuna sorgente di riproduzione ha risposto. Apri un lettore o cambia la sorgente di riproduzione nelle Impostazioni.',
+  'onboarding.testSourceUnavailable': 'La sorgente di riproduzione scelta non è disponibile. Connettila o configurala, oppure cambia la sorgente di riproduzione nelle Impostazioni.',
   'onboarding.testTeamsNotConnected': 'Connetti Microsoft Teams qui sopra, poi riprova.',
   'onboarding.testError': 'La prova dello stato non è riuscita: {detail}',
 

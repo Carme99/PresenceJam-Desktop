@@ -374,7 +374,7 @@ export const pl: Dict = {
   'onboarding.testReasonQuietHours': 'godziny ciszy',
   'onboarding.testReasonTrackRule': 'reguła utworu',
   'onboarding.testReasonOther': 'reguła lokalna',
-  'onboarding.testSourceUnavailable': 'Żadne źródło odtwarzania nie odpowiedziało. Otwórz odtwarzacz lub zmień źródło odtwarzania w Ustawieniach.',
+  'onboarding.testSourceUnavailable': 'Wybrane źródło odtwarzania jest niedostępne. Podłącz lub skonfiguruj je albo zmień źródło odtwarzania w Ustawieniach.',
   'onboarding.testTeamsNotConnected': 'Połącz Microsoft Teams powyżej i spróbuj ponownie.',
   'onboarding.testError': 'Test statusu nie powiódł się: {detail}',
 

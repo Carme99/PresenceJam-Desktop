@@ -372,7 +372,7 @@ export const pt: Dict = {
   'onboarding.testReasonQuietHours': 'horário de silêncio',
   'onboarding.testReasonTrackRule': 'uma regra de faixa',
   'onboarding.testReasonOther': 'uma regra local',
-  'onboarding.testSourceUnavailable': 'Nenhuma fonte de reprodução respondeu. Abra um player ou altere a fonte de reprodução nas Configurações.',
+  'onboarding.testSourceUnavailable': 'A fonte de reprodução escolhida não está disponível. Ligue-a ou configure-a, ou altere a fonte de reprodução nas Configurações.',
   'onboarding.testTeamsNotConnected': 'Conecte o Microsoft Teams acima e teste de novo.',
   'onboarding.testError': 'O teste do status falhou: {detail}',
 

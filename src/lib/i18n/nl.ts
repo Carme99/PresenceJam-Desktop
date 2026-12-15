@@ -374,7 +374,7 @@ export const nl: Dict = {
   'onboarding.testReasonQuietHours': 'stille uren',
   'onboarding.testReasonTrackRule': 'een nummerregel',
   'onboarding.testReasonOther': 'een lokale regel',
-  'onboarding.testSourceUnavailable': 'Geen enkele afspeelbron antwoordde. Open een speler of wijzig de afspeelbron in Instellingen.',
+  'onboarding.testSourceUnavailable': 'De gekozen afspeelbron is niet beschikbaar. Verbind of stel deze in, of wijzig de afspeelbron in Instellingen.',
   'onboarding.testTeamsNotConnected': 'Verbind hierboven Microsoft Teams en test daarna opnieuw.',
   'onboarding.testError': 'De statustest is mislukt: {detail}',
 

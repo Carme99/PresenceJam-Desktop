@@ -494,10 +494,12 @@
     }
   }
 
-  /** Bounded, single-line diagnostic text — never a raw error dump. */
+  /** Bounded, single-line diagnostic text (at most 160 chars) — never a raw error dump. */
   function boundedDetail(raw: unknown): string {
-    const text = typeof raw === 'string' ? raw : (raw as Error)?.message ?? String(raw);
-    return text.replace(/\s+/g, ' ').trim().slice(0, 160);
+    const text = (typeof raw === 'string' ? raw : (raw as Error)?.message ?? String(raw))
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.length > 160 ? `${text.slice(0, 159)}…` : text;
   }
 
   async function runStatusTest() {
@@ -887,7 +889,7 @@
               {:else if testResult.code === 'teams_not_connected'}
                 <p>{t('onboarding.testTeamsNotConnected')}</p>
               {:else}
-                <p>{t('onboarding.testError', { detail: testResult.message ?? '' })}</p>
+                <p>{t('onboarding.testError', { detail: boundedDetail(testResult.message ?? '') })}</p>
               {/if}
             </div>
           {/if}

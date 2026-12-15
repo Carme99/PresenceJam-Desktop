@@ -384,7 +384,7 @@ export const en = {
   'onboarding.testReasonQuietHours': 'quiet hours',
   'onboarding.testReasonTrackRule': 'a track rule',
   'onboarding.testReasonOther': 'a local rule',
-  'onboarding.testSourceUnavailable': 'No playback source answered. Open a player, or change the playback source in Settings.',
+  'onboarding.testSourceUnavailable': 'The chosen playback source is not available. Connect or configure it, or change the playback source in Settings.',
   'onboarding.testTeamsNotConnected': 'Connect Microsoft Teams above, then test again.',
   'onboarding.testError': 'The status test failed: {detail}',
 

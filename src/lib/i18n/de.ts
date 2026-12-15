@@ -395,7 +395,7 @@ export const de: Dict = {
   'onboarding.testReasonQuietHours': 'Ruhezeiten',
   'onboarding.testReasonTrackRule': 'eine Titelregel',
   'onboarding.testReasonOther': 'eine lokale Regel',
-  'onboarding.testSourceUnavailable': 'Keine Wiedergabequelle hat geantwortet. Öffnen Sie einen Player oder ändern Sie die Wiedergabequelle in den Einstellungen.',
+  'onboarding.testSourceUnavailable': 'Die gewählte Wiedergabequelle ist nicht verfügbar. Verbinden oder konfigurieren Sie sie oder ändern Sie die Wiedergabequelle in den Einstellungen.',
   'onboarding.testTeamsNotConnected': 'Verbinden Sie oben Microsoft Teams und testen Sie dann erneut.',
   'onboarding.testError': 'Der Statustest ist fehlgeschlagen: {detail}',
 

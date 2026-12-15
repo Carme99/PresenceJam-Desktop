@@ -608,7 +608,7 @@ const STATUS_CASES: {
       gate_reason: null,
       message: null
     },
-    expected: ['No playback source answered']
+    expected: ['The chosen playback source is not available']
   },
   {
     label: 'teams_not_connected — points back at the connect button',

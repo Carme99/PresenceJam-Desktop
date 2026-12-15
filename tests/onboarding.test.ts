@@ -829,7 +829,11 @@ describe('Test my status (V6-07b)', () => {
     await settle();
 
     const result = container.querySelector('[data-testid="test-status-result"]');
-    expect(result?.textContent).toContain(t('onboarding.testError', { detail }));
+    // The helper caps the rendered detail at 160 characters including the ellipsis.
+    const bounded = `${'x'.repeat(159)}…`;
+    expect(bounded).toHaveLength(160);
+    expect(result?.textContent).toContain(t('onboarding.testError', { detail: bounded }));
+    expect(result?.textContent).not.toContain(detail);
   });
 
   it('reports a rejected test_status as a bounded failure, not a raw object', async () => {
