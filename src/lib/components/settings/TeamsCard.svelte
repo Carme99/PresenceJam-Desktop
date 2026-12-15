@@ -63,26 +63,43 @@
     }
   });
 
+  const phase = $derived(authFlow.teams.phase);
   const health = $derived(authFlow.teams.health);
-  const failureCode = $derived(authFlow.teams.failureCode ?? health?.lastFailureCode ?? null);
+  // While a fresh sign-in is waiting or has just succeeded, an older health
+  // snapshot must not resurrect the previous failed session: the flow's own
+  // phase (and the post-success health refresh) owns the verdict.
+  const healthStale = $derived(phase === 'waiting' || phase === 'done');
+  const failureCode = $derived(
+    phase === 'waiting'
+      ? null
+      : authFlow.teams.failureCode ??
+        (healthStale ? null : health?.lastFailureCode ?? null)
+  );
   const failureCopy = $derived(failureCode ? TEAMS_FAILURE_COPY[failureCode] : null);
   const adminFailure = $derived(failureCode ? TEAMS_ADMIN_FAILURE_CODES.has(failureCode) : false);
 
   /**
-   * The health snapshot wins over the parent's cached flag: a token the
-   * backend has classified as expired/revoked must never render as
-   * Connected. Without a snapshot (first paint, older backend) fall back to
-   * the parent flag.
+   * The health snapshot wins over the parent's cached flag for an established
+   * session: a token the backend has classified as expired/revoked must never
+   * render as Connected. While a fresh sign-in is waiting or done, the stale
+   * snapshot is ignored so the card cannot keep showing the old failed state.
+   * Without a snapshot (first paint, older backend) fall back to the flag.
    */
   const sessionState: TeamsSessionState | 'unknown' = $derived(
-    health?.sessionState ?? (waiting ? 'unknown' : teamsConnected ? 'connected' : 'disconnected')
+    healthStale
+      ? waiting
+        ? 'unknown'
+        : teamsConnected
+          ? 'connected'
+          : 'disconnected'
+      : health?.sessionState ?? (teamsConnected ? 'connected' : 'disconnected')
   );
-  const needsReconnect = $derived(
+  const deadSession = $derived(
     sessionState === 'reauth_required' ||
       sessionState === 'action_required' ||
-      sessionState === 'expired' ||
-      sessionState === 'disconnected'
+      sessionState === 'expired'
   );
+  const needsReconnect = $derived(deadSession || sessionState === 'disconnected');
 
   const statusLabel: TKey = $derived(
     sessionState === 'connected'
@@ -164,27 +181,29 @@
       {/if}
     </div>
 
-    {#if needsReconnect && !waiting}
-      <p class="reconnect-hint">{t('teams.reconnectHint')}</p>
+    {#if !waiting}
+      {#if deadSession}
+        <p class="reconnect-hint">{t('teams.reconnectHint')}</p>
+      {:else if sessionState === 'disconnected'}
+        <p class="reconnect-hint">{t('teams.connectHint')}</p>
+      {/if}
     {/if}
 
     <!-- #816: the failure belongs to the card, not to the waiting branch.
          Classified guidance is localised from the stable code; an
-         unclassified/older-backend message remains the fallback. -->
-    {#if failureCopy}
+         unclassified/older-backend message remains the fallback. A classified
+         failure never renders the raw backend English sentence beside the
+         localised copy. -->
+    {#if failureCopy && !waiting}
       <section class="failure-guidance" role="alert" aria-labelledby="teams-failure-title">
         <h4 id="teams-failure-title" class="failure-heading">{t('teams.failureHeading')}</h4>
         <p class="failure-title">{t(failureCopy.title)}</p>
         <p class="failure-body">{t(failureCopy.body)}</p>
         {#if adminFailure}
           <p class="failure-admin">{t('teams.failureActionAdmin')}</p>
-        {:else if authFlow.teams.error}
-          <details class="failure-detail">
-            <summary>{t('teams.failureUnknownDetail', { message: authFlow.teams.error })}</summary>
-          </details>
         {/if}
       </section>
-    {:else if authFlow.teams.error}
+    {:else if authFlow.teams.error && !waiting}
       <section class="failure-guidance" role="alert">
         <p class="failure-body">{authFlow.teams.error}</p>
       </section>
@@ -325,12 +344,6 @@
     margin: 0;
     font-size: var(--fs-sm);
     color: var(--warning);
-  }
-  .failure-detail summary {
-    cursor: pointer;
-    color: var(--fg-muted);
-    font-size: var(--fs-sm);
-    overflow-wrap: anywhere;
   }
   .teams-details {
     border-top: 1px solid var(--border);

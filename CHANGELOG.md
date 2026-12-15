@@ -83,10 +83,14 @@ renamed to the released version and a fresh empty one is opened on top (see
   required, Conditional Access/MFA, expired or declined code, network/throttle,
   expired/revoked refresh token, missing Teams scope, permission/licence) and
   the Settings card renders actionable localised copy from that code in all
-  eight locales instead of a bare error string. Classification reads only
-  signals a token response actually carries (the OAuth `error` code, its
-  description, `suberror` and `error_codes`) and interprets no exact `AADSTS`
-  number, so a future Microsoft change cannot silently produce a wrong message.
+  eight locales instead of a bare error string. Classification reads the
+  signals a token response actually carries: the OAuth `error` code, its
+  description, `suberror`, and the numeric `error_codes` array. Only the three
+  known Conditional Access/MFA `AADSTS` numbers (50076, 50079, 50158) are
+  matched, numerically and as corroborating signals when the text is generic;
+  arbitrary `AADSTS` numbers are not interpreted, so a future Microsoft change
+  cannot silently produce a wrong message. A verified successful Graph read or
+  write clears the recorded failure instead of leaving stale card guidance.
   The card now shows a truthful `TeamsSessionState` — a token Microsoft has
   rejected never renders as Connected — behind one reconnect action, plus a
   scope rationale section, and `get_teams_connection_health` exposes the same

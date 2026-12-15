@@ -86,6 +86,11 @@ export function applyTeamsHealth(health: TeamsConnectionHealth | null) {
     return;
   }
   authFlow.teams.health = health;
+  // Reconnect guidance must not come back from a stale health snapshot while
+  // a fresh sign-in is running or has just succeeded (`done`). The fresh
+  // flow's own verdict arrives through poll success / failure.
+  const phase = authFlow.teams.phase;
+  if (phase === 'waiting' || phase === 'done') return;
   if (
     health.lastFailureCode &&
     (health.sessionState === 'reauth_required' ||
@@ -173,6 +178,11 @@ export function resetTeamsAuthFlow() {
   authFlow.teams.phase = 'idle';
   authFlow.teams.error = null;
   authFlow.teams.failureCode = null;
+  // Drop the previous session's health snapshot too: the card must not keep
+  // rendering a dead-session/reauth state while a fresh sign-in is starting.
+  // The next health read (mount, failure, or the successful poll below)
+  // repopulates it.
+  authFlow.teams.health = null;
   authFlow.teams.userCode = '';
   authFlow.teams.verificationUrl = '';
   authFlow.teams.deviceCode = '';
@@ -295,6 +305,10 @@ export async function pollTeamsAuth(onDone?: () => void): Promise<void> {
       return;
     }
     setTeamsPhase('done');
+    // A successful poll is the proof the old failed session is gone: refresh
+    // health before declaring completion so the card leaves its stale failed
+    // state without needing a remount or a manual health refresh.
+    await refreshTeamsHealth();
     onDone?.();
   } catch (e) {
     console.error('[AUTHFLOW] pollTeamsAuth failed:', e);

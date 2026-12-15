@@ -1186,7 +1186,7 @@ export const de: Dict = {
   'teams.failure.unknown.title': 'Anmeldung fehlgeschlagen',
   'teams.failureActionAdmin': 'An deine Administration senden',
   'teams.failureHeading': 'Was schiefgelaufen ist',
-  'teams.failureUnknownDetail': 'Details: {message}',
+  'teams.connectHint': 'Verbinde dein Microsoft-Konto, um deinen Status mit Teams zu synchronisieren.',
   'teams.reconnectHint': 'Neuverbinden verwirft die tote Sitzung und startet eine neue Microsoft-Anmeldung.',
   'teams.refreshHealth': 'Verbindungsdetails aktualisieren',
   'teams.scope.asks': 'Deine Teams-Präsenz lesen und Statusnachricht sowie Präsenzsitzung aktualisieren.',

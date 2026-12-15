@@ -561,11 +561,11 @@ struct TokenErrorResponse {
     #[serde(default)]
     error_description: Option<String>,
     /// AADSTS error codes Microsoft attaches to many token-endpoint
-    /// failures. Kept only as a robust corroborating signal; no exact code
-    /// is interpreted as a specific failure, because the numbering is not a
-    /// stable public contract.
+    /// failures. A small known set (50076, 50079, 50158 — Conditional
+    /// Access / MFA) is matched numerically as a corroborating signal when
+    /// the textual fields are generic; no other number is interpreted,
+    /// because the numbering is not a complete stable public contract.
     #[serde(default)]
-    #[allow(dead_code)]
     error_codes: Vec<i64>,
     /// Some tenants surface the actionable part of a Conditional Access or
     /// consent rejection in `subError`/`suberror` rather than the description.
@@ -577,11 +577,14 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| haystack.contains(needle))
 }
 
-/// Classify a Microsoft OAuth error envelope using only signals the response
-/// can actually carry: the OAuth `error` code, its description, `subError`
-/// and (for corroboration) the `error_codes` array. Deliberately no exact
-/// AADSTS numbers: the numbering is not a documented stable contract and
-/// inventing one would turn a future Microsoft change into a wrong message.
+/// Classify a Microsoft OAuth error envelope using signals the response can
+/// actually carry: the OAuth `error` code, its description, `subError` and
+/// the numeric `error_codes` array. Only the three known Conditional
+/// Access / MFA AADSTS numbers (50076, 50079, 50158) are interpreted, as a
+/// corroborating signal when the textual fields are generic; arbitrary
+/// AADSTS numbers are not, because the numbering is not a complete stable
+/// public contract and pinning meaning to an unknown number would turn a
+/// future Microsoft change into a confidently wrong message.
 fn classify_oauth_failure(
     error: &str,
     description: &str,
@@ -589,17 +592,23 @@ fn classify_oauth_failure(
     sub_error: Option<&str>,
 ) -> TeamsFailureCode {
     let error_lc = error.trim().to_ascii_lowercase();
-    let mut text = format!(
+    let text = format!(
         "{} {} {}",
         error_lc,
         description,
         sub_error.unwrap_or_default()
+    )
+    .to_ascii_lowercase();
+    // Match numeric codes as space-padded tokens so 500760 or 150076 can never
+    // substring-match 50076/50079/50158.
+    let error_codes_padded = format!(
+        " {} ",
+        error_codes
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
     );
-    for code in error_codes {
-        text.push(' ');
-        text.push_str(&code.to_string());
-    }
-    let text = text.to_ascii_lowercase();
 
     let mentions_device_code = contains_any(
         &text,
@@ -653,7 +662,7 @@ fn classify_oauth_failure(
             "aadsts50079",
             "aadsts50158",
         ],
-    );
+    ) || contains_any(&error_codes_padded, &[" 50076 ", " 50079 ", " 50158 "]);
     let scope = contains_any(
         &text,
         &[
@@ -1316,8 +1325,26 @@ fn post_status_message_with(
     body: &StatusMessageRequest,
     action: &str,
 ) -> Result<(), TeamsApiError> {
+    post_status_message_to(
+        client,
+        "https://graph.microsoft.com/v1.0/me/presence/setStatusMessage",
+        access_token,
+        body,
+        action,
+    )
+}
+
+/// The POST itself, with the Graph URL injected so tests can exercise the
+/// success/failure classification against a loopback listener.
+fn post_status_message_to(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+    body: &StatusMessageRequest,
+    action: &str,
+) -> Result<(), TeamsApiError> {
     let response = client
-        .post("https://graph.microsoft.com/v1.0/me/presence/setStatusMessage")
+        .post(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .json(body)
@@ -1345,6 +1372,9 @@ fn post_status_message_with(
         return Err(error);
     }
 
+    // A verified Graph write proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
     Ok(())
 }
 
@@ -1754,6 +1784,9 @@ fn post_presence<T: Serialize>(
         return Err(error);
     }
 
+    // A verified Graph write proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
     Ok(())
 }
 
@@ -1862,7 +1895,10 @@ fn clear_teams_presence_with(
             ) {
                 Ok(()) => Ok(()),
                 // 404 = the session is already gone — documented success.
-                Err(TeamsApiError::Other(404, _)) => Ok(()),
+                Err(TeamsApiError::Other(404, _)) => {
+                    clear_teams_failure();
+                    Ok(())
+                }
                 Err(e) => Err(e),
             }
         }
@@ -1874,9 +1910,22 @@ fn clear_teams_presence_with(
 /// (issue #3.0-P2). Requires `Presence.Read` (now in the scope string).
 pub fn get_teams_presence(access_token: &str) -> Result<PresenceInfo, TeamsApiError> {
     let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    get_teams_presence_from(
+        &client,
+        "https://graph.microsoft.com/v1.0/me/presence",
+        access_token,
+    )
+}
 
+/// The presence GET with its URL injected so tests can exercise the
+/// success path against a loopback listener.
+fn get_teams_presence_from(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+) -> Result<PresenceInfo, TeamsApiError> {
     let response = client
-        .get("https://graph.microsoft.com/v1.0/me/presence")
+        .get(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
         .map_err(|e| TeamsApiError::Transient(format!("Failed to get Teams presence: {}", e)))?;
@@ -1899,8 +1948,12 @@ pub fn get_teams_presence(access_token: &str) -> Result<PresenceInfo, TeamsApiEr
         return Err(error);
     }
 
-    parse_presence_body(&body_text)
-        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse presence: {}", e)))
+    let presence = parse_presence_body(&body_text)
+        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse presence: {}", e)))?;
+    // A verified Graph read proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
+    Ok(presence)
 }
 
 /// Issue #876: the user's mailbox working hours, as defined by Outlook /
@@ -3771,7 +3824,8 @@ mod tests {
     fn classifies_device_code_disabled_for_new_tenant_policy() {
         // A tenant that turns the device-code flow off typically reports
         // `unauthorized_client`/`invalid_client` plus a description naming
-        // the flow and that it is disabled. No exact AADSTS code is needed.
+        // the flow and that it is disabled. The description alone is enough;
+        // no AADSTS number is required for this classification.
         for (error, description) in [
             (
                 "unauthorized_client",
@@ -3836,13 +3890,30 @@ mod tests {
             ),
             super::TeamsFailureCode::ConditionalAccessRequired
         );
-        // A Conditional Access signal carried only in error_codes still
-        // classifies, because the description may be generic.
-        let body = r#"{"error":"interaction_required","error_codes":[50079],"error_description":"authentication required"}"#;
-        assert_eq!(
-            super::classify_oauth_error_body(body),
-            Some(super::TeamsFailureCode::ConditionalAccessRequired)
-        );
+        // A Conditional Access signal carried only in the numeric error_codes
+        // array still classifies when error and description are generic.
+        for code in [50076, 50079, 50158] {
+            let body = format!(
+                r#"{{"error":"invalid_request","error_codes":[{code}],"error_description":"sign-in could not be completed"}}"#
+            );
+            assert_eq!(
+                super::classify_oauth_error_body(&body),
+                Some(super::TeamsFailureCode::ConditionalAccessRequired),
+                "error_codes [{code}] must classify as Conditional Access even with a generic description"
+            );
+        }
+        // Unknown numbers are not interpreted and near-miss values must not
+        // substring-match the three known codes.
+        for code in [500760, 150076, 700082] {
+            let body = format!(
+                r#"{{"error":"invalid_request","error_codes":[{code}],"error_description":"sign-in could not be completed"}}"#
+            );
+            assert_eq!(
+                super::classify_oauth_error_body(&body),
+                Some(super::TeamsFailureCode::Unknown),
+                "error_codes [{code}] must stay unclassified"
+            );
+        }
     }
 
     #[test]
@@ -4014,5 +4085,90 @@ mod tests {
         assert!(!json.contains(SECRET_REFRESH));
         // …but it does carry the presence flag the card reads.
         assert!(json.contains("\"refreshTokenPresent\":true"));
+    }
+
+    /// Serve one HTTP response on loopback and return (url, server handle).
+    fn loopback_responder(
+        status_line: &'static str,
+        body: &'static str,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port must be available");
+        let port = listener
+            .local_addr()
+            .expect("a bound listener has an address")
+            .port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("the client must connect");
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let response = format!(
+                "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("the loopback response must write");
+            stream.flush().ok();
+        });
+        (format!("http://127.0.0.1:{port}/test"), server)
+    }
+
+    /// A verified Graph read or write clears a previously recorded transient
+    /// failure, so one offline poll cannot leave "Microsoft could not be
+    /// reached" guidance on the card after the session is working again.
+    #[test]
+    fn successful_graph_calls_clear_a_recorded_transient_failure() {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        let failure = || {
+            super::record_teams_failure(
+                super::TeamsFailureCode::NetworkError,
+                "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+            );
+            assert!(super::failure_snapshot().is_some());
+        };
+
+        failure();
+        let (url, server) = loopback_responder("200 OK", "");
+        let body = super::status_message_request("track", None);
+        assert!(
+            super::post_status_message_to(&client, &url, "token", &body, "set").is_ok(),
+            "a 200 status-message write is a verified success"
+        );
+        server.join().expect("loopback thread must not panic");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful status-message POST must clear the prior failure"
+        );
+
+        failure();
+        let (url, server) = loopback_responder("200 OK", "");
+        let presence_body = serde_json::json!({});
+        super::post_presence(&client, "token", &url, &presence_body, "set presence")
+            .expect("a 200 presence write is a verified success");
+        server.join().expect("loopback thread must not panic");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful presence POST must clear the prior failure"
+        );
+
+        failure();
+        let (url, server) = loopback_responder(
+            "200 OK",
+            r#"{"availability":"Available","activity":"Available"}"#,
+        );
+        let presence = super::get_teams_presence_from(&client, &url, "token")
+            .expect("a 200 presence read with a valid body succeeds");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(presence.availability, "available");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful presence GET must clear the prior failure"
+        );
     }
 }

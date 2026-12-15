@@ -1159,7 +1159,7 @@ export const pl: Dict = {
   'teams.failure.unknown.title': 'Logowanie nie powiodło się',
   'teams.failureActionAdmin': 'Wyślij administratorowi',
   'teams.failureHeading': 'Co poszło nie tak',
-  'teams.failureUnknownDetail': 'Szczegóły: {message}',
+  'teams.connectHint': 'Połącz swoje konto Microsoft, aby synchronizować status z Teams.',
   'teams.reconnectHint': 'Ponowne połączenie usuwa martwą sesję i rozpoczyna nowe logowanie Microsoft.',
   'teams.refreshHealth': 'Odśwież szczegóły połączenia',
   'teams.scope.asks': 'Odczyt obecności w Teams oraz aktualizacja komunikatu statusu i sesji obecności.',

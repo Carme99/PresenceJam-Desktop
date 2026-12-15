@@ -113,12 +113,15 @@ directions of the mapping). The eleven codes are
 `refresh_token_invalid`, `session_expired`, `missing_teams_scope`,
 `permission_or_licence` and `unknown`.
 
-`classify_oauth_failure` reads only signals a response can actually carry: the
+`classify_oauth_failure` reads the signals a response can actually carry: the
 OAuth `error` code, its `error_description`, the `subError`/`suberror` field and
-the `error_codes` array. It deliberately interprets **no exact `AADSTS` number**
-as a specific failure — the numbering is not a documented stable contract, and
-pinning a meaning to one would turn a future Microsoft change into a
-confidently wrong message. Device-code policy blocks are matched before consent
+the numeric `error_codes` array. Only the three known Conditional Access/MFA
+`AADSTS` numbers (50076, 50079, 50158) are interpreted, matched numerically and
+used as corroborating signals when the textual fields are generic; arbitrary
+`AADSTS` numbers are deliberately not interpreted — the numbering is not a
+complete documented stable contract, and pinning meaning to an unknown number
+would turn a future Microsoft change into a confidently wrong message.
+Device-code policy blocks are matched before consent
 problems, because a tenant that disables the flow commonly reports
 `invalid_client`/`unauthorized_client`, and treating that as a consent problem
 sends the user to an administrator who cannot help.

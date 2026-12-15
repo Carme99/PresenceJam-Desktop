@@ -1169,7 +1169,7 @@ export const en = {
   'teams.failure.unknown.title': 'Sign-in failed',
   'teams.failureActionAdmin': 'Send this to your administrator',
   'teams.failureHeading': 'What went wrong',
-  'teams.failureUnknownDetail': 'Details: {message}',
+  'teams.connectHint': 'Connect your Microsoft account to start syncing your status to Teams.',
   'teams.reconnectHint': 'Reconnect clears the dead session and starts a fresh Microsoft sign-in.',
   'teams.refreshHealth': 'Refresh connection details',
   'teams.scope.asks': 'Read your Teams presence and update your status message and presence session.',

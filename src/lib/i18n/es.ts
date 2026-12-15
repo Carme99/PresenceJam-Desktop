@@ -1158,7 +1158,7 @@ export const es: Dict = {
   'teams.failure.unknown.title': 'Error de inicio de sesión',
   'teams.failureActionAdmin': 'Enviar a tu administrador',
   'teams.failureHeading': 'Qué ha fallado',
-  'teams.failureUnknownDetail': 'Detalles: {message}',
+  'teams.connectHint': 'Conecta tu cuenta de Microsoft para sincronizar tu estado con Teams.',
   'teams.reconnectHint': 'Reconectar borra la sesión muerta e inicia un nuevo inicio de sesión de Microsoft.',
   'teams.refreshHealth': 'Actualizar detalles de conexión',
   'teams.scope.asks': 'Leer tu presencia de Teams y actualizar tu mensaje de estado y tu sesión de presencia.',

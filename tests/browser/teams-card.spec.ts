@@ -117,18 +117,25 @@ interface OpenOptions {
   /** The authoritative health snapshot. */
   health?: Record<string, unknown>;
   locale?: string;
+  /** Drive the real reconnect listener and resolve the poll successfully. */
+  reconnect?: boolean;
+  /** Health returned after that reconnect succeeds. */
+  reconnectHealth?: Record<string, unknown>;
 }
 
 async function openConnections(page: Page, options: OpenOptions = {}): Promise<void> {
   const reportedConnected = options.reportedConnected ?? true;
   const locale = options.locale ?? 'en';
   const healthPayload = options.health ?? health();
+  const reconnect = options.reconnect ?? false;
+  const reconnectHealthPayload = options.reconnectHealth ?? health();
   await page.addInitScript(
-    ({ config, isConnected, selectedLocale, healthSnapshot }) => {
+    ({ config, isConnected, selectedLocale, healthSnapshot, reconnectFlow, connectedSnapshot }) => {
       localStorage.setItem('presencejam:locale', selectedLocale);
       let callbackId = 0;
       const callbacks = new Map<number, (...args: unknown[]) => void>();
       const listeners = new Map<string, (...args: unknown[]) => void>();
+      let currentHealth = structuredClone(healthSnapshot);
       const internals = {
         metadata: { currentWindow: { label: 'main' } },
         transformCallback(callback: (...args: unknown[]) => void): number {
@@ -164,7 +171,45 @@ async function openConnections(page: Page, options: OpenOptions = {}): Promise<v
           if (command === 'get_teams_granted_scopes') {
             return isConnected ? ['Presence.Read', 'Presence.ReadWrite'] : [];
           }
-          if (command === 'get_teams_connection_health') return structuredClone(healthSnapshot);
+          if (command === 'reconnect_teams') {
+            if (reconnectFlow) {
+              const listener = listeners.get('teams-reconnect-required');
+              if (listener) {
+                listener({
+                  event: 'teams-reconnect-required',
+                  id: 1,
+                  payload: { user_initiated: true }
+                });
+              }
+            }
+            return null;
+          }
+          if (command === 'start_teams_auth_device_code') {
+            return {
+              user_code: 'ABCD-EFGH',
+              verification_url: 'https://microsoft.com/devicelogin',
+              device_code: 'device-code',
+              interval: 5,
+              expires_in: 900
+            };
+          }
+          if (command === 'open_external_url') return null;
+          if (command === 'cancel_teams_auth_poll') return null;
+          if (command === 'poll_teams_auth') {
+            if (reconnectFlow) {
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              currentHealth = structuredClone(connectedSnapshot);
+              // Mirror the backend command's completion event, which the
+              // Settings listener uses to adopt the connected flag.
+              listeners.get('teams-auth-complete')?.({
+                event: 'teams-auth-complete',
+                id: 2,
+                payload: null
+              });
+            }
+            return null;
+          }
+          if (command === 'get_teams_connection_health') return structuredClone(currentHealth);
           if (command === 'preview_status') {
             const format = String(args?.format ?? '');
             return format.replaceAll('{artist}', 'The Artist').replaceAll('{track}', 'The Track');
@@ -189,7 +234,9 @@ async function openConnections(page: Page, options: OpenOptions = {}): Promise<v
       config: { ...CONFIG, locale },
       isConnected: reportedConnected,
       selectedLocale: locale,
-      healthSnapshot: healthPayload
+      healthSnapshot: healthPayload,
+      reconnectFlow: reconnect,
+      connectedSnapshot: reconnectHealthPayload
     }
   );
 
@@ -362,6 +409,82 @@ test('the failure copy is translated, not the English fallback', async ({ browse
     // No raw key and no English sentence leaked into the German card.
     await expect(card.getByText('teams.failure.admin_consent_required.title')).toHaveCount(0);
     await expect(card.getByText('An administrator must approve access')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a successful reconnect leaves the failed state and shows connected', async ({
+  browser
+}) => {
+  const context = await browser.newContext({
+    baseURL: baseUrl(),
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openConnections(page, {
+      reportedConnected: false,
+      reconnect: true,
+      health: health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid',
+        lastFailureMessage: 'refresh token revoked'
+      }),
+      reconnectHealth: health({ sessionState: 'connected' })
+    });
+
+    const card = teamsCard(page);
+    await expect(card.getByText('Your sign-in is no longer valid')).toBeVisible();
+    await expect(card.getByText('Reconnect needed', { exact: true })).toBeVisible();
+
+    await card.getByRole('button', { name: 'Reconnect Teams' }).click();
+
+    // While the fresh sign-in waits, the old failure guidance must be gone
+    // rather than lingering beside the device code.
+    await expect(card.getByText('ABCD-EFGH')).toBeVisible();
+    await expect(card.locator('.failure-guidance')).toHaveCount(0);
+
+    // After the poll succeeds, health is refreshed and the card leaves the
+    // failed state without a manual refresh or remount.
+    await expect(card.getByText('Connected', { exact: true })).toBeVisible({
+      timeout: 10_000
+    });
+    await expect(card.locator('.failure-guidance')).toHaveCount(0);
+    await expect(card.getByText('Your sign-in is no longer valid')).toHaveCount(0);
+    await expect(card.getByText('Reconnect needed', { exact: true })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a first-time connection shows the connect hint, not the dead-session hint', async ({
+  browser
+}) => {
+  const context = await browser.newContext({
+    baseURL: baseUrl(),
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openConnections(page, {
+      reportedConnected: false,
+      health: health({
+        sessionState: 'disconnected',
+        tokenPresent: false,
+        refreshTokenPresent: false,
+        expiresAt: null
+      })
+    });
+
+    const card = teamsCard(page);
+    await expect(card.getByText('Not connected', { exact: true })).toBeVisible();
+    await expect(
+      card.getByText('Connect your Microsoft account to start syncing your status to Teams.')
+    ).toBeVisible();
+    await expect(
+      card.getByText('Reconnect clears the dead session and starts a fresh Microsoft sign-in.')
+    ).toHaveCount(0);
   } finally {
     await context.close();
   }

@@ -1158,7 +1158,7 @@ export const it: Dict = {
   'teams.failure.unknown.title': 'Accesso non riuscito',
   'teams.failureActionAdmin': 'Invia al tuo amministratore',
   'teams.failureHeading': 'Cosa è andato storto',
-  'teams.failureUnknownDetail': 'Dettagli: {message}',
+  'teams.connectHint': 'Connetti il tuo account Microsoft per sincronizzare lo stato con Teams.',
   'teams.reconnectHint': 'La riconnessione elimina la sessione morta e avvia un nuovo accesso Microsoft.',
   'teams.refreshHealth': 'Aggiorna dettagli connessione',
   'teams.scope.asks': 'Leggere la tua presenza Teams e aggiornare il messaggio di stato e la sessione di presenza.',

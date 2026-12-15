@@ -224,10 +224,12 @@ describe('pollTeamsAuth (#785)', () => {
     storeCode();
     let settlePoll: () => void = () => {};
     invoke.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          settlePoll = resolve;
-        })
+      (cmd: string) =>
+        cmd === 'get_teams_connection_health'
+          ? Promise.resolve(null)
+          : new Promise<void>((resolve) => {
+              settlePoll = resolve;
+            })
     );
 
     const firstDone = vi.fn();
@@ -448,10 +450,70 @@ describe('teams failure classification and health (V6-14)', () => {
 
   it('drops the code on every flow reset', () => {
     setTeamsFailure('network_error');
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
     resetTeamsAuthFlow();
 
     expect(authFlow.teams.failureCode).toBeNull();
     expect(authFlow.teams.error).toBeNull();
     expect(authFlow.teams.phase).toBe('idle');
+    // The old session's health snapshot must not survive into the fresh flow.
+    expect(authFlow.teams.health).toBeNull();
+  });
+
+  it('refreshes health after a successful poll so the card leaves its failed state', async () => {
+    // The stale failed session the user is reconnecting from.
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBe('refresh_token_invalid');
+
+    // Reconnect starts: the reset clears both the code and the old health.
+    resetTeamsAuthFlow();
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.health).toBeNull();
+
+    // A stale unhealthy health payload arriving while waiting must not
+    // resurrect the old failure on the card.
+    setTeamsPhase('waiting');
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBeNull();
+
+    // Restart the device-code flow and let the poll succeed.
+    setTeamsDeviceCode({
+      userCode: 'ABCD-EFGH',
+      verificationUrl: 'https://microsoft.com/devicelogin',
+      deviceCode: 'device-code',
+      interval: 5,
+      expiresAt: Date.now() + 60_000
+    });
+    invoke
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(health({ sessionState: 'connected' }));
+
+    const onDone = vi.fn();
+    await pollTeamsAuth(onDone);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, 'poll_teams_auth', {
+      deviceCode: 'device-code',
+      interval: 5
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'get_teams_connection_health');
+    expect(authFlow.teams.phase).toBe('done');
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.health?.sessionState).toBe('connected');
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

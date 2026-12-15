@@ -1156,7 +1156,7 @@ export const nl: Dict = {
   'teams.failure.unknown.title': 'Aanmelden mislukt',
   'teams.failureActionAdmin': 'Naar je beheerder sturen',
   'teams.failureHeading': 'Wat er misging',
-  'teams.failureUnknownDetail': 'Details: {message}',
+  'teams.connectHint': 'Verbind je Microsoft-account om je status met Teams te synchroniseren.',
   'teams.reconnectHint': 'Opnieuw verbinden wist de dode sessie en start een nieuwe Microsoft-aanmelding.',
   'teams.refreshHealth': 'Verbindingsdetails vernieuwen',
   'teams.scope.asks': 'Je Teams-aanwezigheid lezen en je statusbericht en aanwezigheidssessie bijwerken.',
