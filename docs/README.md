@@ -15,6 +15,7 @@ describes; if a page contradicts the tree, the tree wins — open an issue.
 | Know which features are shipped and verified, row by row | [`STATE-OF-FEATURES.md`](./STATE-OF-FEATURES.md) |
 | Understand how it works under the hood | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) (index) |
 | Contribute code — dev setup, conventions, PR process | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
+| Follow the V6 "Studio" design contract — tokens, components, screen IA | [`../DESIGN.md`](../DESIGN.md) |
 | Cut a release | [`RELEASING.md`](./RELEASING.md) |
 | Review the privacy, token-storage and network posture | [`../SECURITY.md`](../SECURITY.md) |
 | See what changed in which version | [`../CHANGELOG.md`](../CHANGELOG.md) |

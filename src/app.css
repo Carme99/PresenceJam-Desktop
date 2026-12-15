@@ -21,10 +21,10 @@
   --sp-9: 56px;
   --sp-10: 72px;
 
-  /* Radii */
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
+  /* Radii: controls are sharp, panels softly squared (DESIGN.md §Space) */
+  --r-sm: 2px;
+  --r-md: 3px;
+  --r-lg: 6px;
   --r-pill: 999px;
 
   /* Motion */
@@ -38,29 +38,30 @@
   --shadow-2: 0 4px 16px rgba(0, 0, 0, 0.35);
   --shadow-update-banner: 0 4px 16px rgba(0, 0, 0, 0.25);
 
-  /* Typography */
-  --font-sans: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system,
-    BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', ui-monospace, monospace;
+  /* Typography: platform stack plus mono data (DESIGN.md §Type) */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Noto Sans',
+    sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Consolas, monospace;
   --fs-xs: 11px;
   --fs-sm: 12px;
-  --fs-base: 14px;
-  --fs-md: 15px;
-  --fs-lg: 17px;
-  --fs-xl: 20px;
-  --fs-2xl: 26px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
   /* #fs-3xl is not referenced by any component today, but it is a rung of
      the declared type-scale ladder: `tests/theme-density.test.ts`
      enumerates every `--fs-*` token and asserts each one shrinks under
      compact density. Deleting the token makes that guard read NaN and
      fail, so it stays as part of the scale contract. */
-  --fs-3xl: 32px;
+  --fs-3xl: 28px;
   --lh-tight: 1.25;
   --lh-normal: 1.5;
 
   /* Z-stack */
   --z-tooltip: 100;
   --z-update-banner: 1000;
+  --z-sheet: 1100;
 
   /* Theme-preview swatches (#904). These are PREVIEW-ONLY constants, and
      deliberately NOT --bg-base / --bg-elevated: the appearance picker paints
@@ -68,10 +69,10 @@
      theme-scoped surface tokens would advertise the wrong colours half the
      time. Seeded from the dark/light palettes below — a palette revision
      moves them here and the swatches follow. */
-  --preview-dark-1: #0F1226;
-  --preview-dark-2: #232852;
-  --preview-light-1: #F6F7FB;
-  --preview-light-2: #FFFFFF;
+  --preview-dark-1: #0a0c0b;
+  --preview-dark-2: #161a18;
+  --preview-light-1: #f3f2ef;
+  --preview-light-2: #ffffff;
   /* Height of a preview swatch. Density-scaled below like the other sizes. */
   --swatch-h: 64px;
   /* Fixed control and artwork sizes (#960). The interactive heights stay put
@@ -104,12 +105,12 @@
   --sp-10: 54px;
   --fs-xs: 10px;
   --fs-sm: 11px;
-  --fs-base: 13px;
-  --fs-md: 14px;
+  --fs-base: 12px;
+  --fs-md: 13px;
   --fs-lg: 15px;
-  --fs-xl: 18px;
-  --fs-2xl: 23px;
-  --fs-3xl: 28px;
+  --fs-xl: 16px;
+  --fs-2xl: 20px;
+  --fs-3xl: 24px;
   --lh-tight: 1.2;
   --lh-normal: 1.4;
   /* #904: the appearance picker's swatch shrinks with the rest of the card. */
@@ -128,46 +129,48 @@
   /* Native form controls / scrollbars follow the painted theme (#959). */
   color-scheme: dark;
 
-  /* Surfaces */
-  --bg-base: #0F1226;          /* page bg, deepest */
-  --bg-surface: #181B36;       /* card */
-  --bg-elevated: #232852;      /* nested card / input */
+  /* Surfaces (Studio dark) */
+  --bg-base: #0a0c0b;          /* page bg, deepest */
+  --bg-surface: #111413;       /* card */
+  --bg-elevated: #161a18;      /* nested card / input */
 
   /* Text */
-  --fg: #F5F6FF;
-  --fg-muted: #B4BAE0;
-  --fg-subtle: #8B92C7;
-  --fg-on-accent: #0F1226;     /* WCAG: white on Spotify green is only 2.59:1; dark navy is 7.16:1 */
+  --fg: #e8ece9;
+  --fg-muted: #939e97;
+  --fg-subtle: #87938b;
+  --fg-on-accent: #07110b;     /* WCAG: dark ink on accent clears 9.81:1 */
 
   /* Borders */
-  --border: #2A2F5A;
-  --border-strong: #3A4180;
+  --border: #252b28;
+  --border-strong: #36403a;
   /* #740: the boundary a form control is identified BY (WCAG 1.4.11 needs
-     3:1). `--border` sits at 1.32:1 on --bg-surface / 1.10:1 on the
+     3:1). `--border` sits at 1.28:1 on --bg-surface / 1.22:1 on the
      --bg-elevated field fill, so a field drawn with it has no visible edge.
-     Decorative dividers keep `--border`; only the field border moves. */
-  --border-input: #6B75C0;       /* 3.95:1 on --bg-surface, 3.29:1 on --bg-elevated */
+     Decorative dividers keep `--border`; only the field border moves.
+     DESIGN.md's #4d5a52 measures 2.56:1 / 2.43:1, so the dark field boundary
+     is one step lighter (#5b6a60) to clear the 3:1 contract. */
+  --border-input: #5b6a60;       /* 3.24:1 on --bg-surface, 3.08:1 on --bg-elevated */
 
   /* Brand */
-  --accent: #1DB954;            /* Spotify green */
-  --accent-hover: #1ED760;
-  --accent-press: #169C46;
-  --accent-soft: rgba(29, 185, 84, 0.16);
-  --accent-text: #6FE89A;
+  --accent: #44d18a;
+  --accent-hover: #5be39b;
+  --accent-press: #34b878;
+  --accent-soft: rgba(68, 209, 138, 0.16);
+  --accent-text: #7be8ad;
 
   /* Status */
-  --success: #22C55E;
-  --success-soft: rgba(34, 197, 94, 0.16);
-  --warning: #F4B740;
-  --warning-soft: rgba(244, 183, 64, 0.16);
-  --danger:  #FB8A8A;          /* WCAG: lifted from #EF4444, which hit 3.24:1 on danger-soft over elevated */
-  --danger-soft: rgba(239, 68, 68, 0.16);
-  --info:    #38BDF8;
-  --info-soft: rgba(56, 189, 248, 0.16);
+  --success: #44d18a;
+  --success-soft: rgba(68, 209, 138, 0.14);
+  --warning: #e0b34c;
+  --warning-soft: rgba(224, 179, 76, 0.14);
+  --danger:  #ff7a72;
+  --danger-soft: rgba(255, 122, 114, 0.14);
+  --info:    #a9c1cc;
+  --info-soft: rgba(169, 193, 204, 0.12);
 
   /* Selection */
-  --selection-bg: rgba(29, 185, 84, 0.35);
-  --selection-fg: #FFFFFF;
+  --selection-bg: rgba(68, 209, 138, 0.35);
+  --selection-fg: #ffffff;
 }
 
 /* ---------- Theme: light ---------- */
@@ -175,42 +178,41 @@
   /* Native form controls / scrollbars follow the painted theme (#959). */
   color-scheme: light;
 
-  --bg-base: #F6F7FB;
-  --bg-surface: #FFFFFF;
-  --bg-elevated: #EFF1F8;
+  --bg-base: #f3f2ef;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8f7f4;
 
-  --fg: #0F1226;
-  --fg-muted: #4B5285;
-  --fg-subtle: #5A618F;        /* WCAG: #6A719E measured 4.39:1 on bg-base / 4.16:1 on bg-elevated */
-  --fg-on-accent: #FFFFFF;
+  --fg: #1b1a19;
+  --fg-muted: #5c5955;
+  --fg-subtle: #6b6864;
+  --fg-on-accent: #ffffff;
 
-  --border: #DFE2F0;
-  --border-strong: #B7BEDB;
-  /* #740: 3.48:1 on --bg-surface, 3.08:1 on the --bg-elevated field fill.
+  --border: #e4e1dc;
+  --border-strong: #cfcbc5;
+  /* #740: 3.66:1 on --bg-surface, 3.42:1 on the --bg-elevated field fill.
      See the dark-theme note above for why this is a separate token. */
-  --border-input: #7E88B0;
+  --border-input: #8a857e;
 
-  --accent: #118238;           /* WCAG: trio darkened so --fg-on-accent white clears 4.5:1 (4.91 on accent) */
-  --accent-hover: #0E6D2E;
-  --accent-press: #0A5724;
-  --accent-soft: rgba(17, 130, 56, 0.12);
-  --accent-text: #0E6B2B;       /* WCAG: darkened — 4.31:1 on accent-soft over bg-elevated */
+  --accent: #0f6b3f;           /* WCAG: --fg-on-accent white clears 6.57:1 on accent */
+  --accent-hover: #0c5b35;
+  --accent-press: #094b2b;
+  --accent-soft: rgba(15, 107, 63, 0.12);
+  --accent-text: #0b5a33;
 
-  /* WCAG: status text darkened — every variant was <4.5:1 on its own soft bg */
-  --success: #166534;
-  --success-soft: rgba(22, 101, 52, 0.12);
-  --warning: #92400E;
-  --warning-soft: rgba(146, 64, 14, 0.12);
-  --danger:  #991B1B;
-  --danger-soft: rgba(153, 27, 27, 0.10);
-  --info:    #075985;
-  --info-soft: rgba(7, 89, 133, 0.10);
+  --success: #0f6b3f;
+  --success-soft: rgba(15, 107, 63, 0.12);
+  --warning: #8a5d00;
+  --warning-soft: rgba(138, 93, 0, 0.12);
+  --danger:  #a4262c;
+  --danger-soft: rgba(164, 38, 44, 0.14);
+  --info:    #3d5b66;
+  --info-soft: rgba(61, 91, 102, 0.14);
 
-  --selection-bg: rgba(22, 156, 70, 0.22);
-  --selection-fg: #0F1226;
+  --selection-bg: rgba(15, 107, 63, 0.20);
+  --selection-fg: #1b1a19;
 
-  --shadow-1: 0 1px 2px rgba(15, 18, 38, 0.06);
-  --shadow-2: 0 4px 16px rgba(15, 18, 38, 0.10);
+  --shadow-1: 0 1px 2px rgba(27, 26, 25, 0.06);
+  --shadow-2: 0 4px 16px rgba(27, 26, 25, 0.10);
 }
 
 /* ---------- Base reset ---------- */
@@ -251,6 +253,16 @@ body {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
   border-radius: var(--r-sm);
+}
+
+/* Programmatically focused view headings (#739, DESIGN.md §Space) remain
+ * focusable with tabindex="-1" for screen readers, but they are not
+ * interactive controls: focusing a heading on navigation must never paint a
+ * focus ring. The idempotent/browser focus-visible heuristic can still match
+ * a scripted focus, so opt out explicitly. */
+[data-view-heading]:focus,
+[data-view-heading]:focus-visible {
+  outline: none;
 }
 
 /* ---------- Skip link ---------- */
