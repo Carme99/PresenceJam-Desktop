@@ -19,6 +19,12 @@ renamed to the released version and a fresh empty one is opened on top (see
   removes `svelte.config.js` (adapter config now lives in `vite.config.js`) and the `$lib`
   alias (imports now use the `#lib/*` package subpath). Tauri JS packages stay pinned to the
   locked Rust crate versions so `npm run tauri build` still succeeds.
+- **Studio window defaults, geometry persistence and tray “Open Now”.** The main
+  window opens at 760×860 (minimum 600×700), remembers size and position in
+  `window-state.json` (atomic 0600 write, off-monitor positions discarded), and starts
+  hidden until saved geometry is applied. Windows and Linux drop the native
+  File/Edit/View/Help menu bar; the tray gains **Open Now** and the app menu is
+  macOS-only.
 
 ### Documentation
 
