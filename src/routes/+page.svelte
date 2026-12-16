@@ -14,6 +14,7 @@
   import About from '#lib/components/About.svelte';
   import AppShell from '#lib/components/AppShell.svelte';
   import History from '#lib/components/History.svelte';
+  import Stats from '#lib/components/Stats.svelte';
   import { resetDashboardHydration } from '#lib/stores/dashboardHydration';
   import Reconnect from '#lib/components/Reconnect.svelte';
   import { bootView } from '#lib/utils/boot';
@@ -263,6 +264,7 @@
     // V6-04: the Now page names itself, like History and Settings.
     dashboard: 'shell.now',
     history: 'history.title',
+    stats: 'stats.title',
     settings: 'settings.title',
     logs: 'logs.title',
     diagnostics: 'diagnostics.title',
@@ -307,6 +309,8 @@
       <AppShell view={$currentView} onnavigate={navigateTo}><Dashboard /></AppShell>
     {:else if $currentView === 'history'}
       <AppShell view={$currentView} onnavigate={navigateTo}><History onnavigate={navigateTo} /></AppShell>
+    {:else if $currentView === 'stats'}
+      <AppShell view={$currentView} onnavigate={navigateTo}><Stats onnavigate={navigateTo} /></AppShell>
     {:else if $currentView === 'settings'}
       <AppShell view={$currentView} onnavigate={navigateTo}><Settings inShell /></AppShell>
     {:else if $currentView === 'logs'}

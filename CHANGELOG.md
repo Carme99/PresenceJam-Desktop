@@ -64,6 +64,19 @@ renamed to the released version and a fresh empty one is opened on top (see
   two-step confirmation (`clear_listening_history`) and export
   (`export_listening_history` JSON/CSV), plus the opt-in, empty, error and
   capture-off states. Strings added in all eight locales at `Dict` parity.
+- **Local Stats page and Wrapped recap (V6-12).** New **Stats** destination in
+  the primary nav that aggregates the opt-in on-device listening history
+  client-side (no new command, no network, no telemetry): 7 / 30 / 90 day and
+  all-time ranges, plays, distinct artists/tracks, listening time that sums
+  only the plays with a known track length and prints the coverage next to it,
+  top artists and tracks (count desc, name asc tie-break), a 24-hour listening
+  clock, the last 8 weeks, and a source split only when plays carry one. The
+  disabled, empty, out-of-range and load-error states are explicit, and a
+  history already on disk stays readable while capture is off. **Wrapped** is a
+  keyboard-navigable modal recap of the selected range with a local **Save as
+  PNG** (canvas, no dependency) and **Share text** action. Settings > Advanced
+  adds a **Listening history** card with the capture toggle and retention
+  field. New strings in all eight locales.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured

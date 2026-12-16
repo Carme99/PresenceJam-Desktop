@@ -10,6 +10,7 @@ export const ICON_PATHS = {
     'M3 3v5h5',
     'M12 7v5l3 2'
   ],
+  stats: ['M4 20V10', 'M10 20V4', 'M16 20v-6', 'M22 20H2'],
   settings: ['M4 6h16', 'M4 12h16', 'M4 18h16', 'M8 4v4', 'M16 10v4', 'M10 16v4'],
   logs: ['M6 4h9l4 4v12H6z', 'M15 4v4h4', 'M9 12h6', 'M9 16h6'],
   diagnostics: ['M4 13h4l2-5 4 10 2-5h4'],
@@ -78,7 +79,8 @@ export const ICON_PATHS = {
   ],
   logout: ['M10 4H5v16h5', 'M14 8l4 4-4 4', 'M18 12H9'],
   'arrow-up': ['M12 19V5', 'M6 11l6-6 6 6'],
-  'arrow-down': ['M12 5v14', 'M6 13l6 6 6-6']
+  'arrow-down': ['M12 5v14', 'M6 13l6 6 6-6'],
+  download: ['M12 4v10', 'M7 9l5 5 5-5', 'M5 20h14']
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
