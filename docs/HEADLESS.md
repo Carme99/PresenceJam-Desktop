@@ -281,4 +281,4 @@ Look for `[DAEMON]` lines. The common failures in order of likelihood:
 - [`USAGE.md`](../USAGE.md) § Command-line flags — the operator-facing flag table
 - [`SECURITY.md`](../SECURITY.md) — token storage, keychain slots and the disclosure policy
 - [`docs/RELEASING.md`](./RELEASING.md) — what ships in a release
-- [`packaging/`](../packaging/) — the three service unit files
+- [`packaging/`](../packaging/) — the two service unit files (systemd for Linux, Task Scheduler for Windows)
