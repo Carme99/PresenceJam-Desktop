@@ -22,9 +22,9 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.12.4",
+    "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-global-shortcut": "2.4.1",
-    "@tauri-apps/plugin-notification": "2.8.0",
+    "@tauri-apps/plugin-notification": "2.8.1",
     "@tauri-apps/plugin-updater": "2.14.1"
   },
   "devDependencies": {
@@ -32,17 +32,17 @@
     "@csstools/css-parser-algorithms": "^3.0.5",
     "@csstools/css-tokenizer": "^3.0.4",
     "@opentelemetry/api": "^1.10.0",
-    "@playwright/test": "1.64.1",
+    "@playwright/test": "1.66.0",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tauri-apps/cli": "2.12.4",
+    "@tauri-apps/cli": "2.13.1",
     "@testing-library/svelte": "^5.4.2",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^26.1.0",
     "postcss": "^8.5.26",
-    "svelte": "5.57.3",
+    "svelte": "5.61.0",
     "svelte-check": "^4.8.0",
     "typescript": "~6.0.3",
     "vite": "^8.4.3",
