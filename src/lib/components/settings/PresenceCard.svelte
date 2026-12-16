@@ -22,7 +22,7 @@
   );
 </script>
 
-<Card title={t('settings.sectionPresence')}>
+<Card title={t('settings.sectionPresence')} headingLevel={2}>
   {#snippet actions()}
     <Button variant="ghost" size="sm" onclick={onreset}>{t('common.resetToDefault')}</Button>
   {/snippet}

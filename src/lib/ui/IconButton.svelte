@@ -77,12 +77,12 @@
     color: var(--fg);
   }
   .ui-icon-btn--outline {
-    border-color: var(--border-strong);
+    border-color: var(--border-input);
   }
   .ui-icon-btn--outline:hover:not(:disabled) {
     background: var(--bg-elevated);
     color: var(--fg);
-    border-color: var(--fg-subtle);
+    border-color: var(--border-input-hover);
   }
   .ui-icon-btn--primary {
     background: var(--accent);

@@ -503,7 +503,12 @@
     </Banner>
   {/if}
 
-  <div class="log-wrap" id={detached ? undefined : 'main-content'} tabindex="-1">
+  <svelte:element
+    this={detached ? 'div' : 'main'}
+    class="log-wrap"
+    id={detached ? undefined : 'main-content'}
+    tabindex="-1"
+  >
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="log-list" bind:this={logContainer} onscroll={handleScroll}
       tabindex="0" role="region" aria-label={t('logs.title')}>
@@ -549,7 +554,7 @@
     {#if !atBottom && filteredLogs.length > 0}
       <button class="jump-latest" onclick={jumpToLatest}>{t('logs.jumpToLatest')}</button>
     {/if}
-  </div>
+  </svelte:element>
 </div>
 
 <style>

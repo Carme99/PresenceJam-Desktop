@@ -95,7 +95,7 @@
   .ui-segmented__group {
     display: inline-flex;
     align-items: stretch;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-input);
     border-radius: var(--r-md);
     background: var(--bg-elevated);
     overflow: hidden;

@@ -16,7 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 import History from '#lib/components/History.svelte';
 import { configStore, defaultConfig } from '#lib/stores/config';
-import { i18n, t, type TKey } from '#lib/i18n';
+import { i18n, t, tCount, type TKey } from '#lib/i18n';
 import { localDayKey, startOfLocalWeek } from '#lib/utils/historyInsights';
 import type { AppConfig } from '#lib/types';
 import type { ListeningEntry } from '#lib/types-generated/ListeningEntry';
@@ -540,7 +540,7 @@ describe('History page export and clear', () => {
     );
     await waitFor(() => expect(container.textContent).toContain(t('history.clearConfirmTitle')));
     expect(container.textContent).toContain(
-      t('history.clearConfirmBody').replace('{count}', '4')
+      tCount('history.clearConfirmBody', 4)
     );
     expect(invoke).not.toHaveBeenCalledWith('clear_listening_history');
 

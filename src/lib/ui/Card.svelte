@@ -6,6 +6,8 @@
     description?: string;
     padding?: 'sm' | 'md';
     tone?: 'default' | 'inset';
+    /** Heading level for the title; top-level cards under an h1 pass 2. */
+    headingLevel?: 2 | 3 | 4 | 5 | 6;
     children?: Snippet;
     actions?: Snippet;
   }
@@ -15,6 +17,7 @@
     description,
     padding = 'md',
     tone = 'default',
+    headingLevel = 3,
     children,
     actions
   }: Props = $props();
@@ -25,7 +28,7 @@
     <header class="ui-card__header">
       <div class="ui-card__heading">
         {#if title}
-          <h3 class="ui-card__title">{title}</h3>
+          <svelte:element this={`h${headingLevel}`} class="ui-card__title">{title}</svelte:element>
         {/if}
         {#if description}
           <p class="ui-card__description">{description}</p>

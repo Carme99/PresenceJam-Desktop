@@ -12,6 +12,13 @@ export const de: Dict = {
   'common.checkNow': 'Anmeldestatus prüfen',
   'common.connected': 'Verbunden',
   'common.dismiss': 'Ausblenden',
+  'common.moreDetails': 'Weitere Details',
+  'onboarding.macNoteMore': 'Mehr zur Wiedergabequelle unter macOS',
+  'reconnect.keychainUnavailableMore': 'Mehr zum nicht verfügbaren Schlüsselbund',
+  'rules.quietHoursMore': 'Mehr zu Ruhezeiten',
+  'rules.trackRulesMore': 'Mehr zu Track-Regeln',
+  'settings.logRotationMore': 'Mehr zur Protokollrotation',
+  'settings.languageFollowSystemMore': 'Mehr zur Systemsprache',
   'common.openSignInPage': 'Öffnen Sie die Microsoft-Anmeldeseite:',
   'common.enterCodeWhenAsked': 'Geben Sie diesen Code ein, wenn Sie dazu aufgefordert werden:',
   'common.moreActions': 'Weitere Aktionen',
@@ -64,8 +71,7 @@ export const de: Dict = {
   'dashboard.nothingPlaying': 'Keine Wiedergabe',
   'dashboard.nothingPlayingHint':
     'Spielen Sie etwas auf Spotify ab — es erscheint in Ihrem Teams-Status.',
-  'dashboard.syncCrashed':
-    'Die Synchronisierung wurde unerwartet beendet. Drücken Sie Fortsetzen (▶), um sie neu zu starten.',
+  'dashboard.syncCrashed': 'Die Synchronisierung wurde unerwartet beendet. Wählen Sie „Synchronisierung fortsetzen“, um sie neu zu starten.',
   'dashboard.credentialCheckFailed':
     'Ihre Anmeldedaten konnten nicht geprüft werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
   'dashboard.syncToggleFailed':
@@ -343,9 +349,9 @@ export const de: Dict = {
   'onboarding.step1Intro': 'PresenceJam liest, was gerade läuft, und spiegelt es in Ihren Microsoft Teams-Status. Wählen Sie, wo zugehört werden soll – später in den Einstellungen änderbar.',
   'onboarding.getCredentials': 'Ihre Spotify-Anmeldedaten abrufen',
   'onboarding.instruction1':
-    'Öffnen Sie das Spotify-Entwickler-Dashboard und erstellen Sie eine App.',
+    'Öffnen Sie das Spotify-Entwickler-Dashboard und erstellen Sie eine App für PresenceJam.',
   'onboarding.instruction2':
-    'Fügen Sie unter „Redirect URIs“ http://127.0.0.1:8899/callback hinzu (damit weiß Spotify, wohin Sie zurückkehren).',
+    'Fügen Sie im Feld „Redirect URI“ diese Adresse ein — so schickt Spotify Sie zu PresenceJam zurück.',
   'onboarding.instruction3':
     'Kopieren Sie die Client-ID aus den App-Einstellungen. Ein Client-Secret wird nicht benötigt.',
   'onboarding.clientIdPlaceholder': '32-stellige Spotify-Client-ID',
@@ -359,8 +365,7 @@ export const de: Dict = {
   'onboarding.connectedToSpotify': 'Mit Spotify verbunden',
   'onboarding.continue': 'Weiter →',
   'onboarding.step2Title': 'Microsoft Teams verbinden',
-  'onboarding.step2Intro':
-    'Wir verwenden den Gerätecode-Flow von Microsoft — einen einmaligen Code, den Sie auf einer Microsoft-Seite eingeben. Keine zusätzliche Einrichtung nötig.',
+  'onboarding.step2Intro': 'Sie erhalten einen kurzen Code, den Sie auf microsoft.com/devicelogin eingeben. Nichts zu installieren.',
   'onboarding.startMicrosoftSignIn': 'Microsoft Teams verbinden',
   'onboarding.connectedToTeams': 'Mit Microsoft Teams verbunden',
   'onboarding.settingUp': 'Einrichtung läuft…',
@@ -368,7 +373,7 @@ export const de: Dict = {
   'onboarding.sourceLegend': 'Wiedergabequelle',
   'onboarding.sourceSystemTitle': 'Dieser Computer',
   'onboarding.sourceSystemRecommended': 'Empfohlen',
-  'onboarding.sourceSystemHint': 'Liest die Mediensitzung, die Ihr System bereits verwaltet (Windows SMTC oder Linux MPRIS). Kein Spotify-Konto nötig.',
+  'onboarding.sourceSystemHint': 'Nutzt die Mediensteuerung, die dieser Computer bereits anzeigt (nur Windows und Linux). Kein Spotify-Konto nötig.',
   'onboarding.sourceSpotifyTitle': 'Spotify-Konto',
   'onboarding.sourceSpotifyOptional': 'Optional',
   'onboarding.sourceSpotifyHint': 'Nutzt Ihr Spotify-Konto über eine selbst registrierte Spotify-Entwickler-App. Eine Anmeldung ist nötig.',
@@ -464,8 +469,8 @@ export const de: Dict = {
     'Podcasts und Hörbücher nutzen eine eigene Vorlage – 🎙️ {show} - {episode} – Ihre Musikvorlage oben wird dafür nicht verwendet.',
   'reconnect.keychainUnavailableBadge':
     'Schlüsselbund nicht verfügbar',
-  'reconnect.keychainUnavailableHint':
-    'PresenceJam konnte Ihr gespeichertes Spotify-Client-Geheimnis nicht lesen: Der Systemschlüsselbund ist gesperrt oder fehlt. Entsperren Sie ihn (oder installieren Sie einen Secret-Service-Anbieter wie gnome-keyring) und versuchen Sie es erneut — das Geheimnis ist weiterhin gespeichert, Sie müssen Spotify also nicht erneut einrichten.',
+  'reconnect.keychainUnavailableHint': 'PresenceJam konnte Ihr gespeichertes Spotify-Client-Geheimnis nicht lesen: Der Systemschlüsselbund ist gesperrt oder fehlt.',
+  'reconnect.keychainUnavailableHintMore': 'Entsperren Sie ihn (oder installieren Sie einen Secret-Service-Anbieter wie gnome-keyring) und versuchen Sie es erneut — das Geheimnis ist weiterhin gespeichert, Sie müssen Spotify also nicht erneut einrichten.',
   'settings.secretKeychainUnavailable':
     'Systemschlüsselbund nicht verfügbar — er ist möglicherweise gesperrt oder fehlt. Entsperren Sie ihn (oder installieren Sie einen Secret-Service-Anbieter), um Ihr gespeichertes Geheimnis zu verwenden; es ist weiterhin gespeichert.',
   'diagnostics.quarantineTitle': 'Einstellungen wurden zurückgesetzt',
@@ -527,8 +532,8 @@ export const de: Dict = {
     'Gilt auch für das Tray-Menü und das native Anwendungsmenü.',
   // Best-effort translation (no native review yet) — see #984.
   'settings.languageFollowSystemLabel': 'Systemsprache folgen',
-  'settings.languageFollowSystemHint':
-    'Wenn aktiviert, wird die Sprachauswahl oben ignoriert: Die App übernimmt bei jedem Start die Sprache Ihres Betriebssystems. Nicht unterstützte Systemsprachen fallen weiterhin auf Englisch zurück.',
+  'settings.languageFollowSystemHint': 'Wenn aktiviert, wird die Sprachauswahl oben ignoriert: Die App übernimmt bei jedem Start die Sprache Ihres Betriebssystems.',
+  'settings.languageFollowSystemHintMore': 'Nicht unterstützte Systemsprachen fallen weiterhin auf Englisch zurück.',
 
   // Issue #932: das Banner war bisher nur für Teams
   // (`settings.teamsPersistWarning`, mit #562 hinzugefügt). Der neue
@@ -547,13 +552,13 @@ export const de: Dict = {
     'Angemeldet, aber dieses Gerät konnte die Sitzung von {provider} nicht speichern — sie funktioniert bis zum Beenden. {provider} erneut verbinden, um das Speichern zu wiederholen.',
 
   // 4.7.0 — S4 (rules engine)
-  'rules.quietWindowHint':
-    'Ruhezeiten laufen über Mitternacht — 22:00–07:00 gilt durch die Nacht. Jede Hälfte gehört zu der Nacht, in der sie beginnt: Ist nur Montag ausgewählt, gilt der Zeitraum von Montagnacht bis Dienstagmorgen. Eine Endzeit von 00:00 bedeutet Mitternacht (Tagesende), und gleicher Beginn und Schluss passen nie.',
+  'rules.quietWindowHint': 'Ruhezeiten laufen über Mitternacht — 22:00–07:00 gilt durch die Nacht.',
+  'rules.quietWindowHintMore': 'Jede Hälfte gehört zu der Nacht, in der sie beginnt: Ist nur Montag ausgewählt, gilt der Zeitraum von Montagnacht bis Dienstagmorgen. Eine Endzeit von 00:00 bedeutet Mitternacht (Tagesende), und gleicher Beginn und Schluss passen nie.',
   'rules.pausePollingLabel': 'Abfrage in diesem Zeitraum anhalten',
   'rules.pausePollingHint':
     'Während dieses Zeitraums wird Spotify gar nicht abgefragt — kein Status, kein Teams-Aufruf. Die Abfrage läuft automatisch weiter, sobald der Zeitraum endet.',
-  'rules.trackRulesOrderHint':
-    'Regeln werden von oben nach unten geprüft — die erste passende gewinnt. Ohne Wochentage gilt eine Regel jeden Tag; eine Endzeit von 00:00 bedeutet Tagesende, und gleicher Beginn und Schluss passen nie. Ein Zeitraum über Mitternacht gehört zu der Nacht, in der er beginnt: Ist nur Montag ausgewählt, gilt 22:00–07:00 von Montagnacht bis Dienstagmorgen.',
+  'rules.trackRulesOrderHint': 'Regeln werden von oben nach unten geprüft — die erste passende gewinnt.',
+  'rules.trackRulesOrderHintMore': 'Ohne Wochentage gilt eine Regel jeden Tag; eine Endzeit von 00:00 bedeutet Tagesende, und gleicher Beginn und Schluss passen nie. Ein Zeitraum über Mitternacht gehört zu der Nacht, in der er beginnt: Ist nur Montag ausgewählt, gilt 22:00–07:00 von Montagnacht bis Dienstagmorgen.',
   'rules.ruleStart': 'Beginn des Regelzeitraums',
   'rules.ruleEnd': 'Ende des Regelzeitraums',
   'rules.ruleDays': 'Aktive Tage dieser Regel (keine Auswahl = jeden Tag)',
@@ -571,8 +576,8 @@ export const de: Dict = {
   'settings.logLevelLabel': 'Protokollstufe',
   'settings.logMaxSizeLabel': 'Maximale Protokolldateigröße (MB)',
   'settings.logKeepFilesLabel': 'Aufzubewahrende archivierte Protokolldateien',
-  'settings.logRotationHint':
-    'Größenlimit und Anzahl der archivierten Dateien gelten ab dem nächsten Start von PresenceJam. Die gerade geschriebene Datei zählt nicht dazu: Der Protokollordner enthält höchstens eine Datei mehr als die hier eingestellte Anzahl. Das Ausschalten der Protokollierung oder eine andere Stufe wirkt sofort.',
+  'settings.logRotationHint': 'Größenlimit und Anzahl der archivierten Dateien gelten ab dem nächsten Start von PresenceJam.',
+  'settings.logRotationHintMore': 'Die gerade geschriebene Datei zählt nicht dazu: Der Protokollordner enthält höchstens eine Datei mehr als die hier eingestellte Anzahl. Das Ausschalten der Protokollierung oder eine andere Stufe wirkt sofort.',
   'settings.sectionBackup': 'Sicherung',
   'settings.backupHint':
     'Exportieren schreibt eine Kopie dieser Einstellungen, die Sie aufbewahren oder auf einen anderen Rechner übertragen können. Ihr Spotify-Client-Geheimnis bleibt im Systemschlüsselbund und ist nie enthalten — eine Datei, die eines enthält, wird beim Import abgelehnt.',
@@ -687,7 +692,7 @@ export const de: Dict = {
   'dashboard.manualStatusRecentEmpty': 'Noch keine letzten Status',
   'dashboard.manualStatusFiltered': 'Status wurde durch deinen Profanity-Filter umgeschrieben',
   'dashboard.activityTitle': 'Aktivität',
-  'dashboard.activityEmpty': 'Noch keine Entscheidungen — starte die Synchronisierung, um zu sehen, was deine App gewählt hat',
+  'dashboard.activityEmpty': 'Noch nichts an Teams gesendet — starte die Synchronisierung, um zu sehen, was gepostet würde.',
   'dashboard.volumeLabel': 'Lautstärke',
   'dashboard.volumeAria': 'Spotify-Lautstärkeregler',
   'dashboard.seekAria': 'Zum Springen klicken',
@@ -788,8 +793,8 @@ export const de: Dict = {
   'settings.shortcutToggleProfile': 'Präsenzprofile wechseln',
 
   // --- 5.0 wave3 playback-source ---
-  'onboarding.playbackSourceMacNote':
-    'Sie verwenden macOS — hier ist nur die Spotify-Wiedergabequelle verfügbar. Die System-Mediensitzungsquelle (Windows SMTC / Linux MPRIS) ist auf macOS nicht verfügbar, daher fällt PresenceJam automatisch auf Spotify zurück. Wechseln Sie zu Spotify, falls der Einrichtungsassistent jemals „kein Titel" meldet, obwohl in einer anderen App Musik abgespielt wird.',
+  'onboarding.playbackSourceMacNote': 'Sie verwenden macOS — hier ist nur die Spotify-Wiedergabequelle verfügbar.',
+  'onboarding.playbackSourceMacNoteMore': 'Die System-Mediensitzungsquelle (Windows SMTC / Linux MPRIS) ist auf macOS nicht verfügbar, daher fällt PresenceJam automatisch auf Spotify zurück. Wechseln Sie zu Spotify, falls der Einrichtungsassistent jemals „kein Titel" meldet, obwohl in einer anderen App Musik abgespielt wird.',
   // --- #1120: der Einstiegstext der Stummschaltung ist zählabhängig. Eine
   // einminütige Stummschaltung meldete bislang "Sync für 1 Minuten
   // pausiert"; im Singular heißt es "Minute".
@@ -864,7 +869,9 @@ export const de: Dict = {
   'history.statsArtists': 'Interpreten',
   'history.statsArtistsDetail': 'verschiedene',
   'history.statsTime': 'Hörzeit',
-  'history.statsTimeDetail': 'aus {count} Titeln summiert',
+  'history.statsTimeDetail_one': 'aus {count} Titel summiert',
+  'history.statsTimeDetail_other': 'aus {count} Titeln summiert',
+  'history.statsTimeDetail_few': 'aus {count} Titeln summiert',
   'history.statsTimeUnknown': 'keine Dauern gemeldet',
   'history.statsBusiestDay': 'Aktivster Tag',
   'history.statsBusiestDayNone': 'noch keine Wiedergaben',
@@ -905,7 +912,9 @@ export const de: Dict = {
   'history.clearBody': 'Löscht jede aufgezeichnete Wiedergabe von diesem Computer. Die Aufzeichnung stoppt nur, wenn du sie oben ausschaltest.',
   'history.clearAction': 'Verlauf löschen',
   'history.clearConfirmTitle': 'Gesamten Verlauf löschen?',
-  'history.clearConfirmBody': 'Das entfernt {count} aufgezeichnete Wiedergaben und kann nicht rückgängig gemacht werden.',
+  'history.clearConfirmBody_one': 'Das entfernt {count} aufgezeichnete Wiedergabe und kann nicht rückgängig gemacht werden.',
+  'history.clearConfirmBody_other': 'Das entfernt {count} aufgezeichnete Wiedergaben und kann nicht rückgängig gemacht werden.',
+  'history.clearConfirmBody_few': 'Das entfernt {count} aufgezeichnete Wiedergaben und kann nicht rückgängig gemacht werden.',
   'history.clearConfirmAction': 'Alles löschen',
   'history.clearCancel': 'Verlauf behalten',
   'history.cleared': 'Verlauf gelöscht.',
@@ -1110,11 +1119,17 @@ export const de: Dict = {
   'stats.noNamedTracks': 'Keine Titelnamen in diesem Zeitraum.',
   'stats.listeningClock': 'Höruhr',
   'stats.listeningClockHint': 'Wiedergaben nach Tagesstunde, in deiner Ortszeit.',
-  'stats.clockPeak': 'Stärkste Stunde: {hour} mit {count} Wiedergaben',
-  'stats.hourAria': '{hour}: {count} Wiedergaben',
+  'stats.clockPeak_one': 'Stärkste Stunde: {hour} mit {count} Wiedergabe',
+  'stats.clockPeak_other': 'Stärkste Stunde: {hour} mit {count} Wiedergaben',
+  'stats.clockPeak_few': 'Stärkste Stunde: {hour} mit {count} Wiedergaben',
+  'stats.hourAria_one': '{hour}: {count} Wiedergabe',
+  'stats.hourAria_other': '{hour}: {count} Wiedergaben',
+  'stats.hourAria_few': '{hour}: {count} Wiedergaben',
   'stats.weekly': 'Letzte 8 Wochen',
   'stats.weeklyHint': 'Wiedergaben pro Woche, älteste zuerst.',
-  'stats.weekTip': 'Woche ab {week}: {count} Wiedergaben',
+  'stats.weekTip_one': 'Woche ab {week}: {count} Wiedergabe',
+  'stats.weekTip_other': 'Woche ab {week}: {count} Wiedergaben',
+  'stats.weekTip_few': 'Woche ab {week}: {count} Wiedergaben',
   'stats.sources': 'Quellen',
   'stats.sourceUnknown': 'Nicht gemeldet',
   'stats.wrappedOpen': 'Wrapped öffnen',
@@ -1186,9 +1201,12 @@ export const de: Dict = {
   'teams.connectHint': 'Verbinde dein Microsoft-Konto, um deinen Status mit Teams zu synchronisieren.',
   'teams.reconnectHint': 'Neuverbinden verwirft die tote Sitzung und startet eine neue Microsoft-Anmeldung.',
   'teams.refreshHealth': 'Verbindungsdetails aktualisieren',
-  'teams.scope.asks': 'Presence.ReadWrite und Presence.Read lesen deine Teams-Präsenz und aktualisieren deine Statusnachricht und Präsenzsitzung. Calendars.ReadBasic liest einfache Eigenschaften bevorstehender Kalendertermine (Betreff, Start- und Endzeit, Anzeige-Status sowie Ganztägig-/Abgesagt-Kennzeichen) für die Besprechungssperre — nicht Termintexte oder Anhänge. MailboxSettings.Read liest deine Arbeitszeiten für den Arbeitszeiten-Import.',
+  'teams.scope.asks': 'Liest deine Teams-Präsenz, um deinen Status zu setzen, sowie deine Arbeitszeiten und Kalender-Frei/Gebucht nur, wenn du es erlaubst.',
+  'teams.scope.permissions': 'Presence.ReadWrite und Presence.Read lesen deine Teams-Präsenz und aktualisieren deine Statusnachricht und Präsenzsitzung. Calendars.ReadBasic liest einfache Eigenschaften bevorstehender Kalendertermine (Betreff, Start- und Endzeit, Anzeige-Status sowie Ganztägig-/Abgesagt-Kennzeichen) für die Besprechungssperre — nicht Termintexte oder Anhänge. MailboxSettings.Read liest deine Arbeitszeiten für den Arbeitszeiten-Import.',
+  'teams.scope.permissionsTitle': 'Einzelne Berechtigungen ansehen',
   'teams.scope.current': 'Erteilte Berechtigungen',
-  'teams.scope.intro': 'PresenceJam meldet sich über die App „Microsoft Graph-Befehlszeilentools“ an und fordert diese Microsoft-Graph-Berechtigungen an. Die Teams-Präsenzberechtigungen sind erforderlich; die Kalender- und Postfachberechtigungen sind optional und bleiben einfach aus, wenn deine Organisation sie verweigert.',
+  'teams.scope.intro': 'PresenceJam meldet sich über die App „Microsoft Graph-Befehlszeilentools“ an und fordert diese Microsoft-Graph-Berechtigungen an.',
+  'teams.scope.introMore': 'Die Teams-Präsenzberechtigungen sind erforderlich; die Kalender- und Postfachberechtigungen sind optional und bleiben einfach aus, wenn deine Organisation sie verweigert.',
   'teams.scope.none': 'Es ist kein Microsoft-Teams-Token gespeichert.',
   'teams.scope.notDoing': 'Es liest keine Chats, Kanäle, Dateien, E-Mails, Kontakte oder Kalendertermintexte und veröffentlicht nie in deinem Namen.',
   'teams.scope.title': 'Was PresenceJam anfordert',

@@ -95,6 +95,10 @@
     </Field>
   </div>
   <p class="hint">{t('settings.logRotationHint')}</p>
+  <details class="hint-more">
+    <summary>{t('settings.logRotationMore')}</summary>
+    <p>{t('settings.logRotationHintMore')}</p>
+  </details>
   <div class="actions-row">
     <Button variant="outline" icon="logs" onclick={openLogs}>
       {t('settings.openLogsFolder')}

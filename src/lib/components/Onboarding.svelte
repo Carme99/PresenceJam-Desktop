@@ -657,13 +657,13 @@
        chrome rather than landing on it. `tabindex="-1"` keeps it focusable
        programmatically without adding a tab stop, and only one view mounts
        at a time so the id stays unique per document. -->
-  <div class="step" id="main-content" tabindex="-1">
+  <main class="step" id="main-content" tabindex="-1">
     {#if step === 1}
       <div class="card pane-card wizard-card">
         <!-- #739: `data-view-heading` is what the `+page.svelte` navigation effect
              focuses when a view switch lands on the wizard; the step-change effect
              below focuses the same node. -->
-        <h2 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step1Title')}</h2>
+        <h1 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step1Title')}</h1>
         <p>{t('onboarding.step1Intro')}</p>
 
         {#if isMacPlatform}
@@ -672,6 +672,10 @@
                Step 1 is where that matters, so the note lives there. -->
           <div class="platform-note" role="note">
             <p>{t('onboarding.playbackSourceMacNote')}</p>
+            <details class="hint-more">
+              <summary>{t('onboarding.macNoteMore')}</summary>
+              <p>{t('onboarding.playbackSourceMacNoteMore')}</p>
+            </details>
           </div>
         {/if}
 
@@ -737,7 +741,7 @@
                cannot receive the deep link. Only this branch requires a
                Spotify session. -->
           <div class="instructions-box">
-            <h3>{t('onboarding.getCredentials')}</h3>
+            <h2>{t('onboarding.getCredentials')}</h2>
             <ol>
               <li>{t('onboarding.instruction1')} (<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>)</li>
               <li>{t('onboarding.instruction2')} (<code>{redirectUriFor($configStore)}</code>)</li>
@@ -809,7 +813,7 @@
         <!-- #739: `data-view-heading` is what the `+page.svelte` navigation effect
              focuses when a view switch lands on the wizard; the step-change effect
              below focuses the same node. -->
-        <h2 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step2Title')}</h2>
+        <h1 id="onboarding-step-heading" data-view-heading tabindex="-1">{t('onboarding.step2Title')}</h1>
         <p>{t('onboarding.step2Intro')}</p>
 
         {#if !teamsConnected && !teamsPolling}
@@ -892,7 +896,7 @@
         {/if}
       </div>
     {/if}
-  </div>
+  </main>
 </div>
 <style>
   .onboarding {
@@ -1086,7 +1090,7 @@
     border-radius: var(--r-md);
     padding: var(--sp-4);
   }
-  .instructions-box h3 {
+  .instructions-box h2 {
     font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--fg);
@@ -1101,11 +1105,15 @@
   }
   .instructions-box li { margin-bottom: var(--sp-2); }
   .instructions-box li:last-child { margin-bottom: 0; }
+  /* #V6-10: the redirect-URI chip sits on the elevated instructions panel,
+     where the global `code` fill (`--bg-elevated`) would blend in. Paint it
+     with the deeper base surface and the 3:1 input-boundary token instead. */
   .instructions-box code {
     background: var(--bg-base);
-    padding: 1px 6px;
+    border: 1px solid var(--border-input);
     border-radius: var(--r-sm);
-    font-size: 0.9em;
+    padding: 1px 6px;
+    color: var(--fg);
   }
 
   /* Issue #862: macOS playback-source limitation note. Same shape as

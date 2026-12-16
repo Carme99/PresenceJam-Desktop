@@ -92,7 +92,7 @@
     height: 20px;
     padding: 2px;
     border-radius: var(--r-pill);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border-input);
     background: var(--bg-elevated);
     transition: background-color var(--dur-fast) var(--ease-out),
       border-color var(--dur-fast) var(--ease-out);

@@ -13,9 +13,11 @@
  * CLDR plural category for `count` via `Intl.PluralRules` and interpolates
  * `{count}` itself (#616).
  *
- * Known limitation (per scope doc §C6): Rust-side error strings
- * surfaced through `invoke()` rejections and event payloads remain
- * English — see src/lib/i18n/en.ts.
+ * Known limitation (per scope doc §C6, re-confirmed by the V6-10 audit):
+ * Rust-side error strings surfaced through `invoke()` rejections and event
+ * payloads are interpolated verbatim (`{detail}`, `{error}`, `{bootError}`)
+ * and remain English inside non-English views; classifying them would need
+ * a stable error-code contract from the backend. See src/lib/i18n/en.ts.
  */
 
 import { en } from './i18n/en';

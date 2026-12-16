@@ -116,6 +116,10 @@ loading, error, empty. Use inline SVG icons only — one monoline family, 16px d
   Destructive is red text or red outline, never green.
 - Every control has a visible label; icon-only buttons have `aria-label` and `title`.
 - Minimum 32px hit target in compact, 36px comfortable; 44px where the platform allows.
+  Exception: desktop-dense rows keep the 32px/36px `--ctl-h-sm`/`--ctl-h` scale rather
+  than 44px. Every interactive target still clears the 24px WCAG 2.5.8 AA floor
+  (icon buttons 36px, small buttons 32px, text links 24px); the 44px AAA target is not
+  adopted because it would break the Studio density contract and 600px layouts.
 
 ### State matrix
 

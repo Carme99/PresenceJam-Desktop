@@ -104,6 +104,27 @@ function fieldBorderDeclaration(): string {
     .trim();
 }
 
+/** The colour half of a `border` / `border-color` declaration for a selector in a stylesheet. */
+function borderDeclarationFor(cssText: string, selector: string, fileLabel: string): string {
+  const wanted = selector.replace(/\s+/g, '');
+  let found: string | undefined;
+
+  postcss.parse(cssText).walkRules((rule) => {
+    if (found !== undefined) return;
+    const actual = rule.selectors.map((s) => s.trim()).join(',').replace(/\s+/g, '');
+    if (actual !== wanted) return;
+    rule.walkDecls(/^border(-color)?$/, (decl) => {
+      found ??= decl.value;
+    });
+  });
+
+  if (found === undefined) throw new Error(`No \`${selector}\` rule in ${fileLabel}`);
+  return found
+    .replace(/\b(solid|dashed|dotted|double|none|hidden)\b/g, '')
+    .replace(/[\d.]+px/g, '')
+    .trim();
+}
+
 /** Resolve `var(--token)` against one theme's token table. */
 function resolve(value: string, theme: Record<string, string>): string {
   const reference = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
@@ -148,6 +169,78 @@ describe('#740 form-control boundaries clear the 3:1 non-text minimum', () => {
     // ratios — so surface them in the run output rather than leaving a
     // reviewer to recompute them from the palette.
     console.log(`#740 measured field-boundary contrast — ${measured.join('; ')}`);
+  });
+
+  it('declares a hover boundary token in both themes', () => {
+    const tokens = themeTokens();
+    for (const theme of THEMES) {
+      expect(tokens[theme]?.['--border-input-hover'], `${theme} --border-input-hover`).toMatch(
+        /^#[0-9A-Fa-f]{6}$/
+      );
+    }
+  });
+
+  it('paints every control boundary with a >=3:1 token, including hover', () => {
+    const tokens = themeTokens();
+    const styleOf = (path: string) => {
+      const source = readFileSync(path, 'utf8');
+      const match = /<style>([\s\S]*?)<\/style>/.exec(source);
+      if (!match) throw new Error(`No <style> block in ${path}`);
+      return match[1];
+    };
+    const switchCss = styleOf('src/lib/ui/Switch.svelte');
+    const segmentedCss = styleOf('src/lib/ui/SegmentedControl.svelte');
+    const iconButtonCss = styleOf('src/lib/ui/IconButton.svelte');
+    const buttonCss = styleOf('src/lib/ui/Button.svelte');
+    const selectCss = styleOf('src/lib/ui/Select.svelte');
+    const appearanceCss = styleOf('src/lib/components/settings/AppearanceCard.svelte');
+
+    const controls: { name: string; css: string; selector: string; file: string }[] = [
+      { name: 'input:hover', css: appCss, selector: 'input:hover,textarea:hover,select:hover', file: 'src/app.css' },
+      { name: '.btn-secondary', css: appCss, selector: '.btn-secondary', file: 'src/app.css' },
+      { name: '.btn-secondary:hover', css: appCss, selector: '.btn-secondary:hover:not(:disabled)', file: 'src/app.css' },
+      { name: '.btn-quiet', css: appCss, selector: '.btn-quiet', file: 'src/app.css' },
+      { name: '.btn-quiet:hover', css: appCss, selector: '.btn-quiet:hover:not(:disabled)', file: 'src/app.css' },
+      { name: '.icon-btn', css: appCss, selector: '.icon-btn', file: 'src/app.css' },
+      { name: '.icon-btn:hover', css: appCss, selector: '.icon-btn:hover:not(:disabled)', file: 'src/app.css' },
+      { name: '.ui-btn--outline', css: buttonCss, selector: '.ui-btn--outline', file: 'src/lib/ui/Button.svelte' },
+      { name: '.ui-btn--outline:hover', css: buttonCss, selector: '.ui-btn--outline:hover:not(:disabled)', file: 'src/lib/ui/Button.svelte' },
+      { name: '.ui-btn--destructive', css: buttonCss, selector: '.ui-btn--destructive', file: 'src/lib/ui/Button.svelte' },
+      { name: '.ui-icon-btn--outline', css: iconButtonCss, selector: '.ui-icon-btn--outline', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--outline:hover', css: iconButtonCss, selector: '.ui-icon-btn--outline:hover:not(:disabled)', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--destructive', css: iconButtonCss, selector: '.ui-icon-btn--destructive', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--pressed', css: iconButtonCss, selector: '.ui-icon-btn--pressed', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-select__control', css: selectCss, selector: '.ui-select__control', file: 'src/lib/ui/Select.svelte' },
+      { name: '.ui-select__control:hover', css: selectCss, selector: '.ui-select__control:hover:not(:disabled)', file: 'src/lib/ui/Select.svelte' },
+      { name: '.ui-switch__track', css: switchCss, selector: '.ui-switch__track', file: 'src/lib/ui/Switch.svelte' },
+      {
+        name: '.ui-switch__track:checked',
+        css: switchCss,
+        selector: '.ui-switch__input:checked+.ui-switch__control .ui-switch__track',
+        file: 'src/lib/ui/Switch.svelte'
+      },
+      { name: '.ui-segmented__group', css: segmentedCss, selector: '.ui-segmented__group', file: 'src/lib/ui/SegmentedControl.svelte' },
+      { name: '.theme-card', css: appearanceCss, selector: '.theme-card', file: 'src/lib/components/settings/AppearanceCard.svelte' },
+      { name: '.theme-card:hover', css: appearanceCss, selector: '.theme-card:hover', file: 'src/lib/components/settings/AppearanceCard.svelte' }
+    ];
+
+    const failures: string[] = [];
+    for (const control of controls) {
+      const declaration = borderDeclarationFor(control.css, control.selector, control.file);
+      for (const theme of THEMES) {
+        const block = tokens[theme];
+        const border = toRgb(resolve(declaration, block));
+        for (const surface of ['--bg-surface', '--bg-elevated'] as const) {
+          const ratio = contrast(border, toRgb(resolve(block[surface], block)));
+          if (ratio < NON_TEXT_MINIMUM) {
+            failures.push(
+              `${control.name} ${theme} vs ${surface}: ${ratio.toFixed(2)}:1 (${declaration})`
+            );
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 
   it('leaves the decorative divider colour alone, and too weak to pass as a boundary', () => {

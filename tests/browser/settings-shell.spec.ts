@@ -433,7 +433,7 @@ test('Connections renders the disconnected states and Presence renders its switc
   }
 });
 
-for (const locale of ['de', 'fr'] as const) {
+for (const locale of ['de', 'fr', 'pl', 'pt'] as const) {
   test(`Settings shell has no horizontal overflow in ${locale} at 760x860`, async ({ browser }) => {
     const context = await browser.newContext({
       baseURL: 'http://127.0.0.1:4173',
@@ -447,6 +447,20 @@ for (const locale of ['de', 'fr'] as const) {
       expect(geometry.settingsScrollWidth).toBeLessThanOrEqual(geometry.settingsClientWidth);
       expect(geometry.navScrollWidth).toBeLessThanOrEqual(geometry.navClientWidth + 1);
       expect(geometry.mainTargetCount).toBe(1);
+
+      // Expansion hot-spots at the declared 600x700 minimum: no horizontal
+      // overflow and no clipped label/control in the longest dictionaries.
+      await page.setViewportSize({ width: 600, height: 700 });
+      const minGeometry = await measureGeometry(page);
+      expect(minGeometry.documentScrollWidth).toBeLessThanOrEqual(minGeometry.documentClientWidth);
+      expect(minGeometry.settingsScrollWidth).toBeLessThanOrEqual(minGeometry.settingsClientWidth);
+      expect(minGeometry.navScrollWidth).toBeLessThanOrEqual(minGeometry.navClientWidth + 1);
+      const clipped = await page.evaluate(() =>
+        [...document.querySelectorAll('button, label, .ui-setting-row__label, .settings-tab')]
+          .filter((el) => (el as HTMLElement).offsetParent !== null)
+          .filter((el) => el.scrollWidth > el.clientWidth + 1).length
+      );
+      expect(clipped, `${locale} at 600x700: clipped controls`).toBe(0);
     } finally {
       await context.close();
     }

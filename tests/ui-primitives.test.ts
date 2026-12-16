@@ -12,6 +12,7 @@ import { createRawSnippet } from 'svelte';
 import { readFileSync, readdirSync } from 'node:fs';
 import TooltipFixture from './fixtures/TooltipFixture.svelte';
 import FieldFixture from './fixtures/FieldFixture.svelte';
+import FieldSelectFixture from './fixtures/FieldSelectFixture.svelte';
 import Icon from '#lib/ui/Icon.svelte';
 import Button from '#lib/ui/Button.svelte';
 import IconButton from '#lib/ui/IconButton.svelte';
@@ -338,6 +339,14 @@ describe('Select', () => {
     expect(select.getAttribute('aria-invalid')).toBe('true');
     expect(select.disabled).toBe(true);
     expect(container.querySelector('.ui-select__error')?.getAttribute('role')).toBe('alert');
+  });
+
+  it('consumes Field context for aria-describedby and invalid state', () => {
+    const { container } = render(FieldSelectFixture);
+    const select = container.querySelector('select') as HTMLSelectElement;
+    expect(select.getAttribute('aria-describedby')).toBe('ctx-presence-hint ctx-presence-error');
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('.ui-field__hint')?.id).toBe('ctx-presence-hint');
   });
 });
 

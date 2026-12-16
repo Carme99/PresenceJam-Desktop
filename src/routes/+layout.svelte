@@ -17,6 +17,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { currentView, settingsDirty, pendingMenuNav } from '#lib/stores/app';
   import { t } from '#lib/i18n';
+  import IconButton from '#lib/ui/IconButton.svelte';
   import { reconcileDetachedPanes } from '#lib/stores/detach';
   import { loadConfig, redirectUriFor } from '#lib/stores/config';
   import { ensureDashboardHydration } from '#lib/stores/dashboardHydration';
@@ -603,7 +604,18 @@
 {#if playbackError}
   <div class="playback-toast" role="alert">
     <span class="toast-msg">{playbackError}</span>
-    <button class="toast-dismiss" onclick={() => { playbackError = ''; if (playbackErrorTimeout) { clearTimeout(playbackErrorTimeout); playbackErrorTimeout = null; } }} aria-label={t('common.dismiss')}>×</button>
+    <IconButton
+      icon="close"
+      label={t('common.dismiss')}
+      size="sm"
+      onclick={() => {
+        playbackError = '';
+        if (playbackErrorTimeout) {
+          clearTimeout(playbackErrorTimeout);
+          playbackErrorTimeout = null;
+        }
+      }}
+    />
   </div>
 {/if}
 {#if isMainWindow}<UpdatePrompt onStageStart={reserveUpdateStage} onStageCancellation={setUpdateStageCancellation} />{/if}
@@ -614,10 +626,10 @@
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%);
-    background: var(--bg-surface, #1e1e1e);
-    color: var(--fg, #eee);
-    border: 1px solid var(--border, #333);
-    border-radius: 8px;
+    background: var(--bg-surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
     padding: 12px 16px;
     display: flex;
     align-items: center;
@@ -627,15 +639,5 @@
     z-index: 9999;
   }
   .toast-msg { font-size: 14px; line-height: 1.4; }
-  .toast-dismiss {
-    background: transparent;
-    border: none;
-    color: inherit;
-    font-size: 18px;
-    cursor: pointer;
-    padding: 2px 6px;
-    opacity: 0.7;
-  }
-  .toast-dismiss:hover { opacity: 1; }
 
 </style>

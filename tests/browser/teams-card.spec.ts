@@ -350,6 +350,16 @@ test('a classified failure renders localised, actionable copy', async ({ browser
     // A revoked token is a user remedy: no administrator hint.
     await expect(card.getByText('Send this to your administrator')).toHaveCount(0);
     await expect(card.getByText('Reconnect needed', { exact: true })).toBeVisible();
+
+    // Card title is h2; the failure heading beneath it must be h3, not h4
+    // (which skipped a heading level in the failure state).
+    const levels = await card.evaluate((el) =>
+      [...el.querySelectorAll('h1,h2,h3,h4,h5,h6')]
+        .filter((h) => (h as HTMLElement).offsetParent !== null)
+        .map((h) => Number(h.tagName[1]))
+    );
+    expect(levels).toEqual([2, 3]);
+    expect(levels[1] - levels[0]).toBeLessThanOrEqual(1);
   } finally {
     await context.close();
   }

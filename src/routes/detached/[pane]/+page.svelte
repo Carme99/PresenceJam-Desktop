@@ -16,7 +16,7 @@
      stop with nothing to jump to. Giving the pane body the id (and a
      -1 tabindex so it can actually hold focus, matching the main window's
      `.app-container`) gives the link a real target in every pane. -->
-<div class="pane" id="main-content" tabindex="-1">
+<main class="pane" id="main-content" tabindex="-1">
   {#if page.params.pane === 'logs'}
     <LogViewer detached />
   {:else if page.params.pane === 'settings'}
@@ -24,7 +24,7 @@
   {:else}
     <div class="unknown">{t('routes.unknownPane', { pane: page.params.pane ?? '' })}</div>
   {/if}
-</div>
+</main>
 
 <style>
   /* The wrapped panes fill their container (and the shell content column in

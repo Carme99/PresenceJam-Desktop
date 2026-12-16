@@ -14,6 +14,13 @@ export const es: Dict = {
   'common.checkNow': 'Comprobar el estado de inicio de sesión',
   'common.connected': 'Conectado',
   'common.dismiss': 'Descartar',
+  'common.moreDetails': 'Más detalles',
+  'onboarding.macNoteMore': 'Más sobre la fuente de reproducción en macOS',
+  'reconnect.keychainUnavailableMore': 'Más sobre el llavero no disponible',
+  'rules.quietHoursMore': 'Más sobre las horas de silencio',
+  'rules.trackRulesMore': 'Más sobre las reglas de pista',
+  'settings.logRotationMore': 'Más sobre la rotación de registros',
+  'settings.languageFollowSystemMore': 'Más sobre seguir el idioma del sistema',
   'common.openSignInPage': 'Abra la página de inicio de sesión de Microsoft:',
   'common.enterCodeWhenAsked': 'Introduzca este código cuando se le pida:',
   'common.moreActions': 'Más acciones',
@@ -65,7 +72,7 @@ export const es: Dict = {
   'dashboard.nothingPlaying': 'Nada en reproducción',
   'dashboard.nothingPlayingHint':
     'Reproduzca algo en Spotify y aparecerá en su estado de Teams.',
-  'dashboard.syncCrashed': 'La sincronización se detuvo inesperadamente. Pulse reanudar (▶) para reiniciarla.',
+  'dashboard.syncCrashed': 'La sincronización se detuvo inesperadamente. Elija «Reanudar la sincronización» para reiniciarla.',
   'dashboard.credentialCheckFailed': 'No se pudieron comprobar sus credenciales. Compruebe su conexión e inténtelo de nuevo.',
   'dashboard.syncToggleFailed': 'No se pudo iniciar ni detener la sincronización. Inténtelo de nuevo; si persiste, abra Diagnóstico desde el encabezado del panel.',
   'dashboard.statusNotConfigured': 'Sin configurar',
@@ -322,9 +329,8 @@ export const es: Dict = {
   'onboarding.step1Title': '¿Dónde escuchamos?',
   'onboarding.step1Intro': 'PresenceJam lee lo que se está reproduciendo y lo refleja en tu estado de Microsoft Teams. Elige dónde escuchar; puedes cambiarlo más tarde en Ajustes.',
   'onboarding.getCredentials': 'Obtenga sus credenciales de Spotify',
-  'onboarding.instruction1':
-    'Abra el panel para desarrolladores de Spotify y cree una aplicación.',
-  'onboarding.instruction2': 'En URI de redirección, añada http://127.0.0.1:8899/callback (esto indica a Spotify adónde devolverle).',
+  'onboarding.instruction1': 'Abra el panel para desarrolladores de Spotify y cree una aplicación para PresenceJam.',
+  'onboarding.instruction2': 'En el campo URI de redirección, pegue esta dirección — así es como Spotify le envía de vuelta a PresenceJam.',
   'onboarding.instruction3':
     'Copie el ID de cliente desde los ajustes de la aplicación. No se necesita ningún secreto de cliente.',
   'onboarding.clientIdPlaceholder': 'ID de cliente de Spotify de 32 caracteres',
@@ -338,8 +344,7 @@ export const es: Dict = {
   'onboarding.connectedToSpotify': 'Conectado a Spotify',
   'onboarding.continue': 'Continuar →',
   'onboarding.step2Title': 'Conectar Microsoft Teams',
-  'onboarding.step2Intro':
-    'Utilizamos el flujo de código de dispositivo de Microsoft — un código único que introduce en una página de Microsoft. No se necesita configuración adicional.',
+  'onboarding.step2Intro': 'Recibirá un código corto para escribir en microsoft.com/devicelogin. Nada que instalar.',
   'onboarding.startMicrosoftSignIn': 'Conectar Microsoft Teams',
   'onboarding.connectedToTeams': 'Conectado a Microsoft Teams',
   'onboarding.settingUp': 'Configurando…',
@@ -347,7 +352,7 @@ export const es: Dict = {
   'onboarding.sourceLegend': 'Fuente de reproducción',
   'onboarding.sourceSystemTitle': 'Este equipo',
   'onboarding.sourceSystemRecommended': 'Recomendado',
-  'onboarding.sourceSystemHint': 'Lee la sesión multimedia que ya gestiona tu sistema (SMTC en Windows o MPRIS en Linux). No requiere cuenta de Spotify.',
+  'onboarding.sourceSystemHint': 'Usa los controles de medios que este equipo ya muestra (solo Windows y Linux). No requiere cuenta de Spotify.',
   'onboarding.sourceSpotifyTitle': 'Cuenta de Spotify',
   'onboarding.sourceSpotifyOptional': 'Opcional',
   'onboarding.sourceSpotifyHint': 'Usa tu cuenta de Spotify mediante una app de desarrollador de Spotify que registras tú. Requiere un inicio de sesión.',
@@ -443,8 +448,8 @@ export const es: Dict = {
     'Los pódcasts y audiolibros usan su propia plantilla — 🎙️ {show} - {episode} — por lo que la plantilla de música anterior no se aplica a ellos.',
   'reconnect.keychainUnavailableBadge':
     'Llavero no disponible',
-  'reconnect.keychainUnavailableHint':
-    'PresenceJam no pudo leer su secreto de cliente de Spotify guardado: el llavero del sistema está bloqueado o falta. Desbloquéelo (o instale un proveedor de Secret Service como gnome-keyring) e inténtelo de nuevo — su secreto sigue guardado, así que no necesita configurar Spotify otra vez.',
+  'reconnect.keychainUnavailableHint': 'PresenceJam no pudo leer su secreto de cliente de Spotify guardado: el llavero del sistema está bloqueado o falta.',
+  'reconnect.keychainUnavailableHintMore': 'Desbloquéelo (o instale un proveedor de Secret Service como gnome-keyring) e inténtelo de nuevo — su secreto sigue guardado, así que no necesita configurar Spotify otra vez.',
   'settings.secretKeychainUnavailable':
     'Llavero del sistema no disponible — puede estar bloqueado o faltar. Desbloquéelo (o instale un proveedor de Secret Service) para usar su secreto guardado; sigue guardado.',
   'diagnostics.quarantineTitle': 'Se restablecieron los ajustes',
@@ -510,8 +515,8 @@ export const es: Dict = {
   // re-resolves from the OS language on every boot (and on change) and
   // persists the resolution, so the tray and the native menu follow too.
   'settings.languageFollowSystemLabel': 'Seguir el idioma del sistema',
-  'settings.languageFollowSystemHint':
-    'Al activarlo, el selector de idioma anterior se ignora: la aplicación vuelve a determinar el idioma desde el idioma de su sistema operativo en cada inicio. Los idiomas del sistema no compatibles siguen recurriendo al inglés.',
+  'settings.languageFollowSystemHint': 'Al activarlo, el selector de idioma anterior se ignora: la aplicación vuelve a determinar el idioma desde el idioma de su sistema operativo en cada inicio.',
+  'settings.languageFollowSystemHintMore': 'Los idiomas del sistema no compatibles siguen recurriendo al inglés.',
 
   // Issue #932: the banner used to be Teams-only
   // (`settings.teamsPersistWarning`, added with #562). The new
@@ -522,13 +527,13 @@ export const es: Dict = {
     'Sesión iniciada, pero este dispositivo no pudo guardar la sesión de {provider} — funciona hasta que salga. Reconecte {provider} para intentar guardarla de nuevo.',
 
   // 4.7.0 — S4 (rules engine)
-  'rules.quietWindowHint':
-    'Las horas de silencio cruzan la medianoche — 22:00–07:00 abarca toda la noche. Cada mitad pertenece a la noche en que comienza: solo con el lunes seleccionado, la ventana cubre la noche del lunes hasta la mañana del martes. Una hora de fin de 00:00 significa la medianoche (el fin del día), y un inicio igual al fin nunca coincide.',
+  'rules.quietWindowHint': 'Las horas de silencio cruzan la medianoche — 22:00–07:00 abarca toda la noche.',
+  'rules.quietWindowHintMore': 'Cada mitad pertenece a la noche en que comienza: solo con el lunes seleccionado, la ventana cubre la noche del lunes hasta la mañana del martes. Una hora de fin de 00:00 significa la medianoche (el fin del día), y un inicio igual al fin nunca coincide.',
   'rules.pausePollingLabel': 'Dejar de sondear durante esta ventana',
   'rules.pausePollingHint':
     'Mientras esta ventana está activa no se consulta Spotify en absoluto — ni actualización de estado ni llamada a Teams. El sondeo se reanuda solo cuando termina la ventana.',
-  'rules.trackRulesOrderHint':
-    'Las reglas se evalúan de arriba abajo — gana la primera coincidencia. Una regla sin días laborables se aplica todos los días, una hora de fin de 00:00 significa el fin del día y un inicio igual al fin nunca coincide. Una ventana que cruza la medianoche pertenece a la noche en que comienza: solo con el lunes seleccionado, 22:00–07:00 cubre la noche del lunes hasta la mañana del martes.',
+  'rules.trackRulesOrderHint': 'Las reglas se evalúan de arriba abajo — gana la primera coincidencia.',
+  'rules.trackRulesOrderHintMore': 'Una regla sin días laborables se aplica todos los días, una hora de fin de 00:00 significa el fin del día y un inicio igual al fin nunca coincide. Una ventana que cruza la medianoche pertenece a la noche en que comienza: solo con el lunes seleccionado, 22:00–07:00 cubre la noche del lunes hasta la mañana del martes.',
   'rules.ruleStart': 'Inicio de la ventana de la regla',
   'rules.ruleEnd': 'Fin de la ventana de la regla',
   'rules.ruleDays': 'Días activos de esta regla (ninguno seleccionado = todos los días)',
@@ -546,8 +551,8 @@ export const es: Dict = {
   'settings.logLevelLabel': 'Nivel de registro',
   'settings.logMaxSizeLabel': 'Tamaño máximo del archivo de registro (MB)',
   'settings.logKeepFilesLabel': 'Archivos de registro archivados por conservar',
-  'settings.logRotationHint':
-    'El límite de tamaño y el número de archivos archivados se aplican la próxima vez que se inicie PresenceJam. El registro que se está escribiendo ahora no cuenta: la carpeta de registros contiene como máximo un archivo más que el número fijado. Desactivar el registro o cambiar el nivel surte efecto de inmediato.',
+  'settings.logRotationHint': 'El límite de tamaño y el número de archivos archivados se aplican la próxima vez que se inicie PresenceJam.',
+  'settings.logRotationHintMore': 'El registro que se está escribiendo ahora no cuenta: la carpeta de registros contiene como máximo un archivo más que el número fijado. Desactivar el registro o cambiar el nivel surte efecto de inmediato.',
   'settings.sectionBackup': 'Copia de seguridad',
   'settings.backupHint':
     'La exportación escribe una copia de estos ajustes que puede conservar o trasladar a otro equipo. Su secreto de cliente de Spotify permanece en el llavero del sistema y nunca se incluye — y un archivo que contenga uno se rechaza al importar.',
@@ -658,7 +663,7 @@ export const es: Dict = {
   'dashboard.manualStatusRecentEmpty': 'Aún no hay estados recientes',
   'dashboard.manualStatusFiltered': 'El filtro de blasfemias reescribió el estado',
   'dashboard.activityTitle': 'Actividad',
-  'dashboard.activityEmpty': 'Aún no hay decisiones — inicie la sincronización para ver lo que eligió su aplicación',
+  'dashboard.activityEmpty': 'Aún no se ha enviado nada a Teams — inicie la sincronización para ver qué se publicaría.',
   'dashboard.volumeLabel': 'Volumen',
   'dashboard.volumeAria': 'Deslizador de volumen de Spotify',
   'dashboard.seekAria': 'Haga clic para buscar',
@@ -759,8 +764,8 @@ export const es: Dict = {
   'settings.shortcutToggleProfile': 'Rotar los perfiles de presencia',
 
   // --- 5.0 wave3 playback-source ---
-  'onboarding.playbackSourceMacNote':
-    'Está en macOS — aquí solo está disponible la fuente de reproducción de Spotify. La fuente de sesión multimedia del sistema (SMTC de Windows / MPRIS de Linux) no está disponible en macOS, por lo que PresenceJam recurre a Spotify automáticamente. Cambie a Spotify si el asistente informa «sin pista» mientras suena música en otra aplicación.',
+  'onboarding.playbackSourceMacNote': 'Está en macOS — aquí solo está disponible la fuente de reproducción de Spotify.',
+  'onboarding.playbackSourceMacNoteMore': 'La fuente de sesión multimedia del sistema (SMTC de Windows / MPRIS de Linux) no está disponible en macOS, por lo que PresenceJam recurre a Spotify automáticamente. Cambie a Spotify si el asistente informa «sin pista» mientras suena música en otra aplicación.',
 
   // --- #1120: the snooze entry announcement is count-aware. A one-minute
   // snooze used to announce "Sync paused for 1 minutes"; German needs
@@ -837,7 +842,9 @@ export const es: Dict = {
   'history.statsArtists': 'Artistas',
   'history.statsArtistsDetail': 'distintos',
   'history.statsTime': 'Tiempo de escucha',
-  'history.statsTimeDetail': 'sumado de {count} reproducciones',
+  'history.statsTimeDetail_one': 'sumado de {count} reproducción',
+  'history.statsTimeDetail_other': 'sumado de {count} reproducciones',
+  'history.statsTimeDetail_few': 'sumado de {count} reproducciones',
   'history.statsTimeUnknown': 'sin duraciones informadas',
   'history.statsBusiestDay': 'Día más activo',
   'history.statsBusiestDayNone': 'aún sin reproducciones',
@@ -878,7 +885,9 @@ export const es: Dict = {
   'history.clearBody': 'Borra cada reproducción registrada de este equipo. El registro solo se detiene si lo desactivas arriba.',
   'history.clearAction': 'Borrar historial',
   'history.clearConfirmTitle': '¿Borrar todo el historial?',
-  'history.clearConfirmBody': 'Esto elimina {count} reproducciones registradas y no se puede deshacer.',
+  'history.clearConfirmBody_one': 'Esto elimina {count} reproducción registrada y no se puede deshacer.',
+  'history.clearConfirmBody_other': 'Esto elimina {count} reproducciones registradas y no se puede deshacer.',
+  'history.clearConfirmBody_few': 'Esto elimina {count} reproducciones registradas y no se puede deshacer.',
   'history.clearConfirmAction': 'Borrar todo',
   'history.clearCancel': 'Conservar historial',
   'history.cleared': 'Historial borrado.',
@@ -1083,11 +1092,17 @@ export const es: Dict = {
   'stats.noNamedTracks': 'Sin títulos en este periodo.',
   'stats.listeningClock': 'Reloj de escucha',
   'stats.listeningClockHint': 'Reproducciones por hora del día, en tu hora local.',
-  'stats.clockPeak': 'Hora más activa: {hour} con {count} reproducciones',
-  'stats.hourAria': '{hour}: {count} reproducciones',
+  'stats.clockPeak_one': 'Hora más activa: {hour} con {count} reproducción',
+  'stats.clockPeak_other': 'Hora más activa: {hour} con {count} reproducciones',
+  'stats.clockPeak_few': 'Hora más activa: {hour} con {count} reproducciones',
+  'stats.hourAria_one': '{hour}: {count} reproducción',
+  'stats.hourAria_other': '{hour}: {count} reproducciones',
+  'stats.hourAria_few': '{hour}: {count} reproducciones',
   'stats.weekly': 'Últimas 8 semanas',
   'stats.weeklyHint': 'Reproducciones por semana, de la más antigua a la más reciente.',
-  'stats.weekTip': 'Semana del {week}: {count} reproducciones',
+  'stats.weekTip_one': 'Semana del {week}: {count} reproducción',
+  'stats.weekTip_other': 'Semana del {week}: {count} reproducciones',
+  'stats.weekTip_few': 'Semana del {week}: {count} reproducciones',
   'stats.sources': 'Fuentes',
   'stats.sourceUnknown': 'Sin indicar',
   'stats.wrappedOpen': 'Abrir el resumen',
@@ -1159,9 +1174,12 @@ export const es: Dict = {
   'teams.connectHint': 'Conecta tu cuenta de Microsoft para sincronizar tu estado con Teams.',
   'teams.reconnectHint': 'Reconectar borra la sesión muerta e inicia un nuevo inicio de sesión de Microsoft.',
   'teams.refreshHealth': 'Actualizar detalles de conexión',
-  'teams.scope.asks': 'Presence.ReadWrite y Presence.Read leen tu presencia de Teams y actualizan tu mensaje de estado y tu sesión de presencia. Calendars.ReadBasic lee propiedades básicas de los próximos eventos del calendario (asunto, hora de inicio y fin, estado de disponibilidad y marcas de todo el día/cancelado) para el bloqueo por reunión — no lee el cuerpo de los eventos ni los adjuntos. MailboxSettings.Read lee tu horario de trabajo para la importación del horario laboral.',
+  'teams.scope.asks': 'Lee tu presencia de Teams para definir tu estado, y tu horario de trabajo y la disponibilidad del calendario solo si lo permites.',
+  'teams.scope.permissions': 'Presence.ReadWrite y Presence.Read leen tu presencia de Teams y actualizan tu mensaje de estado y tu sesión de presencia. Calendars.ReadBasic lee propiedades básicas de los próximos eventos del calendario (asunto, hora de inicio y fin, estado de disponibilidad y marcas de todo el día/cancelado) para el bloqueo por reunión — no lee el cuerpo de los eventos ni los adjuntos. MailboxSettings.Read lee tu horario de trabajo para la importación del horario laboral.',
+  'teams.scope.permissionsTitle': 'Ver cada permiso',
   'teams.scope.current': 'Permisos concedidos',
-  'teams.scope.intro': 'PresenceJam inicia sesión con la aplicación Microsoft Graph Command Line Tools y solicita estos permisos de Microsoft Graph. Los permisos de presencia de Teams son obligatorios; los de calendario y buzón son opcionales y simplemente no se usan si tu organización los deniega.',
+  'teams.scope.intro': 'PresenceJam inicia sesión con la aplicación Microsoft Graph Command Line Tools y solicita estos permisos de Microsoft Graph.',
+  'teams.scope.introMore': 'Los permisos de presencia de Teams son obligatorios; los de calendario y buzón son opcionales y simplemente no se usan si tu organización los deniega.',
   'teams.scope.none': 'No hay ningún token de Microsoft Teams guardado.',
   'teams.scope.notDoing': 'No lee tus chats, canales, archivos, correo, contactos ni el cuerpo de los eventos del calendario, y nunca publica en tu nombre.',
   'teams.scope.title': 'Qué solicita PresenceJam',
