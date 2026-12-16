@@ -44,11 +44,11 @@ not.
   percent-encoding is `400`.
 
 Both of the latter two emit `config-changed` on the app-wide event bus. **The
-webview does not currently listen for that event** — an open Dashboard learns
+webview does not currently listen for that event** — an open Now page learns
 about the change when it next mounts and calls `loadConfig()`, not by being
 pushed. `emit_config_changed` had no call site before these routes; they are its
 only callers today, so the event is observable but not yet consumed. Treat the
-dashboard's freshness as "on next mount", not "live".
+Now page's freshness as "on next mount", not "live".
 
 **Precision on "runtime-only".** No route *writes* `config.json` — that part is
 true and is enforced by a source guard in `serve.rs`. But the value does live in
@@ -162,7 +162,7 @@ hangs up or the server stops; there is no server-side idle timeout.
 ### `POST /pause` and `POST /resume`
 
 `/pause` calls `stop_syncing`; `/resume` calls `start_syncing` and returns
-`409` when the session is missing — the same code the Dashboard's pause and
+`409` when the session is missing — the same code the Now page's pause and
 resume buttons go through. Both are runtime-only: they do not touch
 `config.json`.
 

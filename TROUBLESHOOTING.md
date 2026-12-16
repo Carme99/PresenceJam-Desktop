@@ -8,8 +8,9 @@ Before diving in, check these basics:
 
 - The app is minimized to **system tray**, not closed — right-click tray icon to quit
 - Your user profile has **write access** to the config folder — `%APPDATA%\PresenceJam\` (Windows), `$XDG_CONFIG_HOME/PresenceJam/` (Linux)
-- You're connected to the **same network** (no corporate proxy blocking Spotify/Teams APIs)
-- Both **Spotify Premium** and **Microsoft 365 Teams** accounts are active
+- You're connected to the **same network** (no corporate proxy blocking Microsoft Graph/Entra, or Spotify if you use the optional Spotify source)
+- Your **Microsoft 365 Teams** account is active (required); a **Spotify Premium** account is only needed for the optional Spotify source and tray playback controls
+- On Windows/Linux, a media player is open and playing if you use the default **This computer** source
 
 ## First run on Linux
 
@@ -23,16 +24,18 @@ Before diving in, check these basics:
 
 ## Spotify
 
+> Spotify is **optional** in V6. If you use the default **This computer** source you do not need a Spotify account or a Spotify Developer app; the entries below apply only when you choose the Spotify account source or use tray playback controls.
+
 ### "Spotify not connected" after entering credentials
 
-**Cause:** The Redirect URI in your Spotify app isn't configured correctly.
+**Cause:** The Redirect URI in your Spotify app isn't configured correctly, or a legacy confidential session's stored client secret is missing/revoked. New V6 sign-ins use public-client PKCE and send no client secret.
 
 **Fix:**
 1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Select your app → **Edit Settings**
-3. Under **Redirect URIs**, add: `http://127.0.0.1:8899/callback` (add `presencejam://callback` too only if you use the legacy deep-link fallback)
+3. Under **Redirect URIs**, add: `http://127.0.0.1:8899/callback` (the PKCE loopback default; add `presencejam://callback` too only if you use the legacy deep-link fallback)
 4. Save settings
-5. Restart the app and try again
+5. Restart the app and try again. If the browser redirects to `127.0.0.1` and shows a connection error, the loopback listener could not bind (another process may own port 8899); retry and PresenceJam tries an ephemeral loopback port, or copy the full redirect URL into the manual paste field.
 
 ### Authorization browser doesn't open
 
@@ -55,9 +58,15 @@ Before diving in, check these basics:
 
 ### Token refresh failures
 
-**Cause:** Spotify credentials expired or changed.
+**Cause:** Spotify credentials expired or changed. Refresh tokens last roughly six months; `get_spotify_auth_status` / the Settings card warns around 5.5 months.
 
-**Fix:** In Settings click **Reconnect** next to Spotify and complete the browser sign-in. You only need to reconnect when the refresh itself fails (invalid grant / revoked credentials); transient network/5xx errors retry automatically.
+**Fix:** In Settings click **Reconnect** next to Spotify and complete the browser sign-in. You only need to reconnect when the refresh itself fails (invalid grant / revoked credentials); transient network/5xx errors retry automatically. A legacy pre-V6-13 session refreshes with its keychain client secret; a PKCE session refreshes with the client ID only. A `403` / `QUOTA_EXCEEDED` from the token endpoint means Spotify is throttling the app — wait and retry rather than re-entering credentials.
+
+### "This computer" shows no media session / source unavailable
+
+**Cause:** The OS media source is only available on Windows (SMTC) and Linux (MPRIS), and a session must be registered by a running player. A paused-only desktop is a valid answer; a stopped or unreadable session is ignored.
+
+**Fix:** 1. Start playback in a media player on this computer (Windows media session or an MPRIS-compatible Linux player) and use **Refresh status** on the Now page. 2. The Now source chip names the state — *No media session* (no registered players) or *No active media session* (players registered but none answerable) — with the backend detail in its tooltip. 3. If you would rather use Spotify, re-run onboarding (Settings → Connections → **Run Onboarding** on the Spotify card) and choose **Spotify account** in step 1 (requires the optional Spotify account), or set `playback.source` to `spotify` in `config.json`.
 
 ### Tray playback controls do nothing ("no active device")
 
@@ -108,16 +117,32 @@ else in your configuration is touched. After the reset, sign in through
 **Reconnect** rather than the onboarding wizard: the wizard's cache is
 invalidated, but the reconnect flow re-probes the keychain on every entry.
 
-**Cause:** The OS keychain could not be read — typically a locked Secret Service keyring on Linux, or a denied credential store. This is **not** the same as "no stored credential": your Spotify Client Secret is still in the keychain, the app just cannot reach it right now. Treating the two alike is what used to push a fully set-up user back through the Spotify wizard.
+**Cause:** The OS keychain could not be read — typically a locked Secret Service keyring on Linux, or a denied credential store. This is **not** the same as "no stored credential": your token encryption key (and, for a legacy pre-V6-13 session, its Spotify Client Secret) is still in the keychain, the app just cannot reach it right now. Treating the two alike is what used to push a fully set-up user back through the Spotify wizard.
 
 **Fix:**
 1. On Linux, unlock your keyring and make sure a Secret Service daemon is running — see [SETUP.md — Linux: System Keyring Required](./SETUP.md#linux-keyring). On Windows an unavailable store usually means the credential manager is locked by policy.
 2. Re-enter the Reconnect view: it re-probes the keychain on every entry.
-3. There is deliberately **no Reconnect button** while this state is showing — the sign-in flow reads the secret from the same keychain that cannot answer, so it would only open a browser window that fails. You do **not** need to re-enter your Client ID/Secret.
+3. There is deliberately **no Reconnect button** while this state is showing — the sign-in flow reads the keychain that cannot answer, so it would only open a browser window that fails. You do **not** need to re-enter your Client ID (or a legacy Client Secret).
 
 Settings shows the same state on the credential row ("System keychain unavailable — it may be locked or missing…"). A genuine *absent* credential is the only case that offers **Run Onboarding**.
 
 ## Microsoft Teams
+
+### Device-code sign-in is disabled or blocked by your organisation
+
+**Cause:** Your Microsoft 365 tenant blocks the device-code sign-in flow PresenceJam uses, or a security policy (Conditional Access, MFA or user-consent restrictions) rejected the sign-in. Settings classifies the failure code and shows the matching guidance.
+
+**Fix:**
+1. **Device-code sign-in is disabled** — ask your Microsoft 365 administrator to allow device code flow for the app, or to approve a supported sign-in policy. Reconnecting will keep failing until they do.
+2. **An administrator must approve access** — your tenant requires admin consent. Send the administrator the request shown on the Settings card ("Please grant tenant-wide admin consent so PresenceJam can read and update my Teams presence"), then reconnect.
+3. **Sign-in blocked by a security policy** — complete the Conditional Access/MFA step in the Microsoft sign-in page, or ask your administrator which policy applies, then reconnect. The app only recognises the known Conditional Access/MFA `AADSTS` codes; other errors fall back to recovered error text or "unknown".
+4. **Teams refused the request** — the account may need a Microsoft 365 licence that includes Teams, or your organisation blocks the access. Reconnecting alone will not fix it.
+
+### "A required permission is missing" or "Your sign-in is no longer valid"
+
+**Cause:** The sign-in was not granted the Teams presence permissions, or Microsoft revoked/expired the saved refresh token. A dead token is never shown as Connected; Settings shows the classified state with one **Reconnect** action.
+
+**Fix:** Click **Reconnect** next to Microsoft Teams and accept the requested permissions. `Presence.ReadWrite` and `Presence.Read` are required; `Calendars.ReadBasic` (meeting gate) and `MailboxSettings.Read` (working-hours import) are optional and simply stay off if your organisation refuses them. If the missing scope persists after reconnecting, an administrator must allow it.
 
 ### "Teams not updating" after connecting
 
@@ -199,7 +224,7 @@ tray is a full quit: re-launch the app to start a fresh session.
 
 **Fix:**
 1. Look for that `[CFG]` line in the log viewer — it names both the original and the backup.
-   The **Diagnostics** page (🩺 in the Dashboard header) shows an amber *Settings were reset* banner for this too — and it keeps showing it on later launches, naming the backup file, because the per-process log line is gone by then.
+   The **Diagnostics** page (rail footer → Diagnostics) shows an amber *Settings were reset* banner for this too — and it keeps showing it on later launches, naming the backup file, because the per-process log line is gone by then.
 2. Your old settings are all still in the `.bak`. Repair the JSON by hand and put it back as `config.json`, or simply re-apply the settings in the app.
 3. Where to look (the backup sits beside the config file):
 
@@ -215,12 +240,12 @@ The banner names the `.bak` when one is still on disk. When the banner appears *
 
 ### No status appears on Teams
 
-1. Check the Dashboard shows both Spotify and Teams as connected (green badges)
-2. Start playing a track on Spotify
+1. Check the **Now** page's connection and health strip shows Microsoft Teams as connected (and, if you use the Spotify account source, Spotify too) and the source chip shows a ready media session
+2. Start playing a track in your chosen source (a media player on this computer, or Spotify)
 3. Wait for the next poll: with a track playing, the status updates within a few seconds; when nothing is playing, the app backs off between polls (30 s → 60 s → 120 s → 300 s), so an idle app can take up to five minutes to react. Failed polls retry after ~30 s (±20%)
 4. If still nothing, check the log viewer for API errors
 
-**Suppressed by status rules or a presence policy?** PresenceJam also skips the write on purpose, and the Dashboard chip now names the cause:
+**Suppressed by status rules or a presence policy?** PresenceJam also skips the write on purpose, and the Now page's status chip names the cause:
 
 | Chip | Cause |
 |------|-------|
@@ -230,7 +255,7 @@ The banner names the `.bak` when one is still on disk. When the banner appears *
 | *you are out of office* | **Pause while I am out of office** is on and Teams reports you out of office |
 | *busy, in a call, or presenting* | the meeting/call/DND gate — busy, Do Not Disturb, focusing, in a meeting, in a call, or presenting |
 
-The log records the same verdicts — `[POLLING] process_track: quiet hours active, skipping status write`, `… track rule matched, …`, and `… presence-gated, skipping status write` for the policies. Nothing is paused *by these rules*: the app keeps polling on its normal cadence and the write resumes by itself once the cause clears (a quiet window ending, your presence going available, or the hand-set message expiring) — the one exception is a quiet-hours row with **Stop polling during this window** ticked, which pauses polling for that window only (see [USAGE.md — Status rules](./USAGE.md#status-rules)). Open **Settings → Status rules** for the first two, **Settings → Presence** for the policies (see [USAGE.md — Status rules](./USAGE.md#status-rules)).
+The log records the same verdicts — `[POLLING] process_track: quiet hours active, skipping status write`, `… track rule matched, …`, and `… presence-gated, skipping status write` for the policies. Nothing is paused *by these rules*: the app keeps polling on its normal cadence and the write resumes by itself once the cause clears (a quiet window ending, your presence going available, or the hand-set message expiring) — the one exception is a quiet-hours row with **Stop polling during this window** ticked, which pauses polling for that window only (see [USAGE.md — Status rules](./USAGE.md#status-rules)). Open **Settings → Rules** for the first two, **Settings → Presence** for the policies (see [USAGE.md — Status rules](./USAGE.md#status-rules)).
 
 ### Status doesn't clear when Spotify is paused
 
@@ -242,7 +267,7 @@ The log records the same verdicts — `[POLLING] process_track: quiet hours acti
 
 ### Status shows but disappears quickly
 
-**Cause:** PresenceJam sets a playing track's status expiry (`expiryDateTime`) to the track's end time plus a buffer (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). When the track ends, pauses, or stops, the app replaces the status on the next poll with the pause/stop placeholder — by default `Paused` and `Nothing playing on Spotify`, both posted with the 🎵 prefix — and that placeholder has its **own fixed 60 s expiry** (`placeholder_expiry_str()`), so it self-removes about a minute after posting. Since 4.7 both texts are yours to edit (`teams.paused_status_format` / `teams.stopped_status_format`, Settings → Status rules → *Pause and stop status text*; clearing a field restores the default). There is no server-side 24-hour cap — the Teams client's "Clear status message after" dropdown (which includes 24 h) affects only messages you set in the Teams UI, not Graph-set messages.
+**Cause:** PresenceJam sets a playing track's status expiry (`expiryDateTime`) to the track's end time plus a buffer (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). When the track ends, pauses, or stops, the app replaces the status on the next poll with the pause/stop placeholder — by default `Paused` and `Nothing playing on Spotify`, both posted with the 🎵 prefix — and that placeholder has its **own fixed 60 s expiry** (`placeholder_expiry_str()`), so it self-removes about a minute after posting. Since 4.7 both texts are yours to edit (`teams.paused_status_format` / `teams.stopped_status_format`, Settings → Rules → *Pause and stop status text*; clearing a field restores the default). There is no server-side 24-hour cap — the Teams client's "Clear status message after" dropdown (which includes 24 h) affects only messages you set in the Teams UI, not Graph-set messages.
 
 **Fix:**
 This is the app's own expiry/clear mechanism, not a Teams limitation. To keep the status visible longer, raise the buffer in `config.json` (`polling.expiry_buffer_seconds`) or set `teams.clear_on_pause` to `false` in `config.json` (there is no Settings toggle for it).
@@ -251,7 +276,7 @@ This is the app's own expiry/clear mechanism, not a Teams limitation. To keep th
 
 ### My custom placeholder isn't showing
 
-1. In **Settings → Teams**, ensure **Profanity Filter** is toggled ON
+1. In **Settings → Presence** (Status format), ensure **Profanity Filter** is toggled ON
 2. Check that **Placeholder** field is non-empty (whitespace-only falls back to default)
 3. If the placeholder contains `{emoji}`, it will be replaced with 🎵 (playing) or ⏸️ (paused)
 
@@ -268,7 +293,7 @@ The list is in `src-tauri/src/profanity.rs` and covers common English profanity.
 - Leetspeak variants: `sh1t`, `$hit`, `d@mn`, `p1ss`, `n1gg3r`
 - Repeated-character variants: `shiiit`, `fuuuuck`
 - "fucking", "fucked", "fucker" variants
-- Any words you add under Settings → Profanity filter → *Custom words to filter*
+- Any words you add under Settings → Presence → Profanity filter → *Custom words to filter*
   (one per line, up to 64 entries of 32 characters). Your words go through the
   same boundary and evasion rules as the list above — adding `spam` does not flag
   `spamalot`, and `s.p.a.m` / `5pam` are still caught — and the status preview
@@ -331,10 +356,14 @@ Tauri apps have a cold-start time of 1-3 seconds on first launch. This is normal
 ### Blocked by corporate proxy
 
 PresenceJam makes HTTPS requests directly to:
-- `accounts.spotify.com`
-- `api.spotify.com`
 - `login.microsoftonline.com`
 - `graph.microsoft.com`
+
+and, only when the optional Spotify account source or tray playback controls are used:
+- `accounts.spotify.com`
+- `api.spotify.com`
+
+Local-first installs (the **This computer** source) make no Spotify requests at all. Spotify callback redirects use a loopback listener on `127.0.0.1` (default port 8899, or an ephemeral port), so no inbound firewall rule is needed.
 
 If you're on a corporate network that blocks these domains, the app won't work. Check with your IT administrator.
 

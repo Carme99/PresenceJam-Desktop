@@ -49,7 +49,7 @@ PresenceJam is a Tauri 2 desktop application:
 ```mermaid
 graph TD
     subgraph Frontend ["Frontend (Svelte 5 SPA)"]
-        UI["+page.svelte + lib/components/<br/>Dashboard / Onboarding / Settings / Reconnect / LogViewer"]
+        UI["+page.svelte + lib/components/<br/>Now page (Dashboard.svelte) / Onboarding / Settings / Reconnect / LogViewer"]
         Stores["lib/stores/<br/>app.ts (view + error)<br/>config.ts (configStore)<br/>authFlow.svelte.ts<br/>detach.ts / theme.ts<br/>presence.ts / notifications.ts"]
         Utils["lib/utils/<br/>boot.ts (boot gate)<br/>reconnect.ts<br/>useAuthListeners.ts<br/>dev.ts (devLog)"]
         Types["lib/types.ts<br/>(re-exports ts-rs codegen)"]

@@ -45,7 +45,7 @@ settings:
   replaced wholesale, not merged. `update_config` uses this; `save_config` is
   still a whole-document replace, which is why the patch API exists.
 - **Wizard merge (#531/#542, V6-07b):** the onboarding wizard is reachable by
-  returning users (Dashboard's setup link, Settings' *Run onboarding*,
+  returning users (Now page's setup link, Settings' *Run onboarding*,
   Reconnect), so `mergeWizardConfig` clones the **stored** config and writes only
   what its two steps actually ask for — the chosen `playback.source` (always),
   plus `spotify.client_id` **only** when the optional Spotify branch was used.

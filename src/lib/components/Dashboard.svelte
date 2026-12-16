@@ -891,6 +891,10 @@
       // configured install back through onboarding.
       const hasClientId = !!$configStore.spotify.client_id
         && $configStore.spotify.client_id.trim() !== '';
+      // V6 local-first: a system/auto install with no Spotify client id has
+      // nothing to reconnect for Spotify, so it goes through onboarding
+      // (which can fix Teams and re-confirm the source). A source-spotify
+      // install with a stored client id reconnects instead.
       const hasSpotifyCredentials = hasClientId;
       devLog('[DASHBOARD] goToSetup: hasSpotifyCredentials=', hasSpotifyCredentials);
 
@@ -945,7 +949,22 @@
   }
 
   // ── V6 Studio Now page derived state ─────────────────────────────────────
-  let setupRequired = $derived(!hydrating && (!spotifyConnected || !teamsConnected));
+  // V6 local-first: Teams is always required, but Spotify is only required
+  // when the configured playback source is Spotify itself. `system` and
+  // `auto` both work without a Spotify session/client id, so a local-first
+  // user must not be bounced to the setup card.
+  let playbackSource = $derived($configStore.playback?.source ?? 'auto');
+  let spotifyRequired = $derived(playbackSource === 'spotify');
+  let spotifyConfigured = $derived(($configStore.spotify?.client_id ?? '').trim() !== '');
+  // `auto` falls back to Spotify when the OS media session is empty, so a
+  // configured-but-disconnected Spotify is a degraded fallback, not merely
+  // "optional"; it gets a warning badge instead of the neutral Optional one.
+  let spotifyExpected = $derived(
+    spotifyRequired || (playbackSource === 'auto' && spotifyConfigured)
+  );
+  let setupRequired = $derived(
+    !hydrating && (!teamsConnected || (spotifyRequired && !spotifyConnected))
+  );
 
   let heroState = $derived.by(
     (): { key: TKey; tone: 'neutral' | 'success' | 'warning' | 'accent' } => {
@@ -1464,10 +1483,23 @@
             <div class="health__row" data-health-provider="spotify">
               <span class="health__label">
                 <Icon name="spotify" size={14} />
-                {spotifyConnected ? 'Spotify' : t('dashboard.spotifyOff')}
+                {spotifyConnected || !spotifyExpected ? 'Spotify' : t('dashboard.spotifyOff')}
               </span>
-              <Badge tone={spotifyConnected ? 'success' : 'danger'} dot>
-                {spotifyConnected ? t('common.connected') : t('common.notConnected')}
+              <Badge
+                tone={spotifyConnected
+                  ? 'success'
+                  : spotifyRequired
+                    ? 'danger'
+                    : spotifyExpected
+                      ? 'warning'
+                      : 'neutral'}
+                dot={spotifyConnected || spotifyExpected}
+              >
+                {spotifyConnected
+                  ? t('common.connected')
+                  : spotifyExpected
+                    ? t('common.notConnected')
+                    : t('onboarding.sourceSpotifyOptional')}
               </Badge>
             </div>
             <div class="health__row" data-health-provider="teams">

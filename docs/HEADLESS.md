@@ -44,7 +44,7 @@ GET    /events              none   text/event-stream of the three presence event
 POST   /pause               bearer  empty — stops the polling thread
 POST   /resume              bearer  empty — starts the polling thread
 POST   /snooze?minutes=N    bearer  query `minutes` (1..=1440) — runtime-only snooze
-POST   /profile?id=<id>     bearer  query `id` (1..=64 chars, [A-Za-z0-9_-])
+POST   /profile?id=<id>     bearer  query `id` (1..=32 chars, [A-Za-z0-9_-])
 ```
 
 The three events streamed on `/events` are `presence-updated`,

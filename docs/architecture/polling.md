@@ -146,7 +146,7 @@ platform signals below:
   the loop calls `get_teams_presence` *before* the status write.
   If `availability ∈ {busy, doNotDisturb, focusing}` or
   `activity ∈ {inAMeeting, inACall, presenting}` it skips the write and
-  emits `presence-gated` once (the Dashboard shows a "suppressed" chip).
+  emits `presence-gated` once (the Now page shows a "suppressed" chip).
   While gated, the loop re-reads presence at most every 240 s on its own
   `last_gate_check` clock — never touching the debounce/keepalive write
   clocks — and posts late if the gate cleared mid-track (#380).
@@ -309,7 +309,7 @@ fields, so a pre-#868 config keeps its rule text.
 
 `TrackInfo` also carries the active device's `volume_percent`,
 `supports_volume` and `actions` (a typed `DeviceActions` mirroring Spotify's
-documented `device.actions` object) — the flags that gate the Dashboard's volume
+documented `device.actions` object) — the flags that gate the Now page's volume
 slider and click-to-seek bar. See `USAGE.md` § Volume, seek and playback
 capabilities.
 
@@ -386,7 +386,7 @@ holes (#74, #580).
   render 🔁; the three-valued mode matters only to the tray.
 - **Episodes (#581):** `map_media_item` reads the item's own `type` against the
   documented `oneOf(track, episode)` union. An episode's `show.name` takes the
-  `artist` slot and `show.publisher` the `album` slot, so the Dashboard, the
+  `artist` slot and `show.publisher` the `album` slot, so the Now page, the
   desktop notification and the tray keep rendering one shape; `EpisodeInfo`
   carries `show_name` + `publisher`, and the `Option` itself is the episode
   marker (there is no `is_episode` field). `{show}`/`{episode}`/`{publisher}`

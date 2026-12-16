@@ -67,6 +67,18 @@
   <content_rating type="oars-1.1"/>
   <releases>
     <!-- Newest first. release.yml asserts the top entry matches the tag. -->
+    <release version="6.0.0" date="2026-12-16">
+      <description>
+        <p>
+          V6.0.0 "Studio" rebuilds the interface on the dark-first Studio design
+          system with a light theme, and makes basic sync local-first: read the
+          OS media session (Windows SMTC or Linux MPRIS) and connect Microsoft
+          Teams, with optional Spotify enrichment via public-client PKCE. Adds
+          opt-in local History, Stats and Wrapped, hardened media sources and
+          Teams connection states, and drops macOS from the release matrix.
+        </p>
+      </description>
+    </release>
     <release version="5.1.0" date="2026-12-10">
       <description>
         <p>

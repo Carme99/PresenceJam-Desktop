@@ -7,12 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Every change merged after 5.1.0 lands here. At the next cut this section is
+Every change merged after 6.0.0 lands here. At the next cut this section is
 renamed to the released version and a fresh empty one is opened on top (see
 `docs/RELEASING.md` §2).
 
+## [6.0.0] - 2026-12-16
+
+V6.0.0 is the **Studio** release and the local-first one. PresenceJam now reads
+the operating system's media session — Windows SMTC or Linux MPRIS — so a basic
+install needs no Spotify account, no Spotify Developer app and no client secret;
+two-step onboarding picks **This computer** by default and connects Microsoft
+Teams, which remains the required provider. Spotify is an optional enrichment
+through a public-client PKCE flow with a loopback redirect (no secret for new
+sessions; legacy confidential sessions keep refreshing with their stored
+keychain secret). The front end is rebuilt on the dark-first Studio design
+system with a matching light theme: Now, History, Stats (with a Wrapped recap),
+Logs, Diagnostics, About, Reconnect, the update banner and a five-section
+Settings shell. Local listening History, Stats and Wrapped are opt-in and stay
+on the device. The OS media sources and Teams connection states are hardened,
+macOS is dropped from the V6 release matrix (Windows and Linux only), and the
+quality gates are calibrated (coverage floor, pinned advisory inventory and a
+PR-time version-consistency gate).
+
 ### Added
 
+- **Studio design system and UI kit (V6-02).** The V6 "Studio" contract lives in
+  `DESIGN.md` and its tokens in `src/app.css`: a dark-first palette with a
+  warm-neutral light theme, preserved semantic roles, the existing space/type
+  scales, sharp controls and soft panels, and the `--z-*`/`--shadow-*` layers.
+  Twenty-one reusable primitives land under `src/lib/ui/` — `Icon`,
+  `Button`, `IconButton`, `Switch`, `SegmentedControl`, `Field`, `Select`,
+  `Card`, `Badge`, `Banner`, `EmptyState`, `Sheet`, `Stepper`, `NavRail`,
+  `SettingRow`, `RuleCard`, `Timeline`, `Stat`, `Toast`, `Tooltip` and
+  `StatusPreview` — built on the shared Studio tokens, with the global
+  focus-visible ring and disabled states on interactive controls, loading
+  states on `Button`/`IconButton`, error states on
+  `Banner`/`Field`/`Select`/`Stepper`, and `EmptyState` as the empty-state
+  primitive, with inline monoline SVG icons and a focus-trapped `Sheet`. Pinned
+  by `tests/design-tokens.test.ts` and
+  `tests/ui-primitives.test.ts`, plus `tests/browser/heading-focus.spec.ts`.
+- **Studio app shell with rail navigation (V6-03a).** `AppShell.svelte` replaces
+  the old page chrome with a left `NavRail` and a top bar carrying the wordmark,
+  a live sync-status badge (idle / syncing / on hold / paused / snoozed, with
+  the gate reason on hover) and a theme toggle. Primary destinations are Now,
+  History, Stats and Settings; Logs, Diagnostics and About sit at the rail foot.
+  The shell adds the History view branch in `+page.svelte` (no separate route
+  file; rebuilt on the local history store in V6-08), a `history-appended`
+  event consumed by the Now page's Today feed so new plays refresh the feed,
+  and one `gateReasonKey` mapping so raw backend gate tokens never reach the UI.
+  Covered by `tests/app-shell.test.ts` and
+  `tests/browser/app-shell.spec.ts`.
 - **Quality gates: calibrated Rust coverage floor, pinned advisory inventory, PR-time version gate (V6-17).** `rust-coverage` now enforces an overall line floor of 72.7% (measured baseline 29,461/40,490 = 72.76% on `--lcov` at base dba0ccc, fresh runs 29,459-29,463/40,490 = 72.75-72.77%, rust 1.96.1 / cargo-llvm-cov 0.9.1) plus per-file floors set ~0.3–0.4pp below their measured baselines for `polling/iteration.rs` (36.0), `polling/clocks.rs` (95.9), `config/mod.rs` (96.6) and `token_io.rs` (78.7), with the lcov artifact retained. `dep-audit` now pins the accepted advisory inventory in `src-tauri/tests/fixtures/accepted-advisories.json`, guarded by `src-tauri/tests/advisory_inventory.rs` (count, packages and id+version pin, asserted against `SECURITY.md` and the `ci.yml` comment) and by `scripts/ci/check-advisory-inventory.py`, which compares the live `cargo audit --json` run and writes the generated step summary. The `version-consistency` job now runs `scripts/ci/check-version-consistency.sh` at PR time (all six version literals, newest AppStream release, CHANGELOG invariants, `cut.sh` anchors), with fixture suites for both gates in `release-tooling-checks`.
 - **System media source hardening + the Now page's source chip (V6-15).**
   Both OS media-session sources now enumerate **every** session and pick the
@@ -130,7 +174,8 @@ renamed to the released version and a fresh empty one is opened on top (see
   Token-endpoint 403 / `QUOTA_EXCEEDED` now maps to actionable guidance instead
   of a raw HTTP status, and the local OS media-session source no longer needs a
   Spotify session (Teams-only installs poll normally). Exported ts-rs types
-  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are ready for the V6-13b UI.
+  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are consumed by the V6-13b
+  onboarding/Settings UI.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
@@ -167,7 +212,7 @@ renamed to the released version and a fresh empty one is opened on top (see
   that disagree would bounce a Teams-only install straight back into the wizard,
   so a test walks every (source, platform, session) combination and asserts they
   agree.
-- **macOS removed from the V6 release matrix.** V6 ships **Windows and Linux
+- **macOS removed from the V6 release matrix (V6-16).** V6 ships **Windows and Linux
   only**: `release.yml` no longer builds a `macos-latest` leg or publishes a
   `.dmg`/`.app.tar.gz`, `latest.json` drops the `darwin-aarch64` key, the
   Homebrew tap job and cask template are gone, the `packaging/launchd` unit is
@@ -179,13 +224,13 @@ renamed to the released version and a fresh empty one is opened on top (see
   reinstated, but macOS is unsupported and receives no builds or updates.
 - **Studio Settings Rules, Appearance and Advanced (V6-06).** Rules are rebuilt as compact RuleCard summaries with a focus-trapped editor Sheet for quiet hours and track rules (preserving every field, working-hours import, rule tester, undoable removal and validation), Appearance keeps the theme/density/language controls and follow-system language in Studio rows, and Advanced groups Polling, Notifications, Logging, Backup, Shortcuts and Updates with Logs/Diagnostics links and a confirmed Restore defaults action.
 - **Studio Settings shell + Connections/Presence (V6-05).** Settings is now a keyboard-accessible five-section shell (Connections, Presence, Rules, Appearance, Advanced) with one active panel, preserved unsaved drafts across section switches, and the existing Save/Save-and-leave/Discard/Stay/Revert semantics. Connections rebuilds Teams (required) and Spotify (optional) as Studio cards with live connection state, scope warnings and reconnect/manage flows. Presence rebuilds the status-format editor around an exact, live Teams status preview, one-line presence switches, presence profiles, and Windows-only presentation/idle rows disabled with a visible reason off Windows.
-- **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (#1204).**
+- **Migrated the frontend toolchain to SvelteKit 3 / Vite 8 / TypeScript 6 (V6-01, #1204).**
   `@sveltejs/kit` 3.5, `@sveltejs/adapter-static` 4.0, `@sveltejs/vite-plugin-svelte` 7.3,
   Vite 8.4, TypeScript 6.0, `svelte-check` 4.8 and the `@opentelemetry/api` peer. SvelteKit 3
   removes `svelte.config.js` (adapter config now lives in `vite.config.js`) and the `$lib`
   alias (imports now use the `#lib/*` package subpath). Tauri JS packages stay pinned to the
   locked Rust crate versions so `npm run tauri build` still succeeds.
-- **Studio window defaults, geometry persistence and tray “Open Now”.** The main
+- **Studio window defaults, geometry persistence and tray “Open Now” (V6-03b).** The main
   window opens at 760×860 (minimum 600×700), remembers size and position in
   `window-state.json` (atomic 0600 write, off-monitor positions discarded), and starts
   hidden until saved geometry is applied. Windows and Linux drop the native
@@ -198,8 +243,36 @@ renamed to the released version and a fresh empty one is opened on top (see
   connection/health strip — with loading, paused, gated and error states and copy in all
   8 locales.
 
+### Fixed
+
+- **The Now page no longer demands Spotify from a local-first install.** The
+  Now-page setup gate is source-aware: Teams is always required, but Spotify is
+  required only when `playback.source` is `spotify`; `system` and `auto` render
+  the Now page without a Spotify session or client id. The connection strip
+  shows a disconnected Spotify as a neutral *Optional* badge when the source
+  does not need it, instead of a red *Not connected* failure; a configured
+  Spotify client id under `auto` (which falls back to Spotify when no OS media
+  session is playing) shows a warning *Not connected* for the degraded fallback.
+  **Continue setup** still routes to Reconnect when a Spotify client id is
+  stored and to onboarding otherwise. Regression tests in `tests/now-page.test.ts`
+  cover the `system`, `auto` (configured and unconfigured), `spotify` and
+  Teams-disconnected combinations.
+- **An all-day quiet-hours window now covers 23:59 (#1260).** `quiet_entry_contains`
+  clamped `end_minutes` to 1439 as well as the clock and start minutes, so the
+  documented end-of-day bound `1440` lost its last minute and a `00:00–00:00`
+  all-day window was inactive at 23:59. The start and clock stay clamped to
+  `0..=1439`, `end_minutes` keeps `0..=1440`, and a regression test pins the
+  last minute of the day through both the quiet-hours gate and the pause-polling
+  path.
+
 ### Documentation
 
+- **V6 feature rows verified and headless smoke recorded (V6-18).** The
+  `docs/STATE-OF-FEATURES.md` V6 rows were checked against the merged code and
+  test suites, rows that depended on a live OS keychain, Windows host or live
+  tenant were explicitly marked as not exercised on the headless Linux host
+  (#1234), and the `V6 smoke record` section captures the test counts, CLI
+  smoke results and browser specs actually run at `23115b0`.
 - **`SECURITY.md` no longer says the removed `RustSec/audit-check` action
   "stays".** #1228 deleted that reporting leg from `dep-audit`; the sentence
   describing it as live survived the merge. It now records the removal, why
@@ -2093,7 +2166,8 @@ Closes #60 #61 #62 #63
 [4.7.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.6.0...v4.7.0
 [5.0.1]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.0.0...v5.0.1
 [5.1.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.0.1...v5.1.0
-[Unreleased]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.1.0...HEAD
+[6.0.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v5.1.0...v6.0.0
+[Unreleased]: https://github.com/Carme99/PresenceJam-Desktop/compare/v6.0.0...HEAD
 [4.6.0]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.2...v4.6.0
 [4.5.2]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.1...v4.5.2
 [4.5.1]: https://github.com/Carme99/PresenceJam-Desktop/compare/v4.5.0...v4.5.1

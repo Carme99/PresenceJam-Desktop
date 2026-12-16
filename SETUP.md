@@ -7,9 +7,12 @@ Get PresenceJam running on your machine.
 - **Windows 10/11** (64-bit) or **Linux** (64-bit, glibc) — the full matrix, including what is *not* supported (macOS is **not** shipped in V6), is in [`docs/PLATFORMS.md`](./docs/PLATFORMS.md)
 - On **Linux**, a running Secret Service keyring daemon is required — see
   **Linux: System Keyring Required** below
-- A **Spotify Premium** account (required for the Web API)
 - A **Microsoft 365 Teams** account (work or school — the Graph
-  presence APIs don't support personal Microsoft accounts)
+  presence APIs don't support personal Microsoft accounts; Teams is the
+  required provider)
+- A **Spotify Premium** account **only if** you choose the optional Spotify
+  account source or use the tray playback controls — the default **This
+  computer** media-session source needs no Spotify account
 
 ## Step 1 — Install the App
 
@@ -64,9 +67,9 @@ The installer will create:
 
 ---
 
-## Step 2 — Register a Spotify App
+## Step 2 — (Optional) Register a Spotify App
 
-PresenceJam reads what's playing from either your computer's media session (the default) or, if you choose it, through Spotify's Web API. **Only the Spotify-account source needs a Spotify Developer app**; skip this step if you picked **This computer** in the wizard.
+PresenceJam reads what's playing from either your computer's media session (the default) or, if you choose it, through Spotify's Web API. **Only the optional Spotify-account source needs a Spotify Developer app**; skip this step if you picked **This computer** in the wizard.
 
 ### Create the app
 
@@ -120,7 +123,7 @@ The Microsoft consent screen and any grant or revocation entry may name **Micros
 
 ## Step 4 — Configure Your Status
 
-After connecting both services, you'll land on the **Dashboard**. Before starting sync, you can adjust how your Teams status looks in **Settings**.
+After finishing the wizard (source step, then Microsoft Teams) you'll land on the **Now** page. Before starting sync, you can adjust how your Teams status looks in **Settings → Presence** (V6 Settings has five sections: Connections, Presence, Rules, Appearance, Advanced).
 
 ### Status Format
 
@@ -168,6 +171,8 @@ Upgrading to 3.0 adds new OAuth scopes on both providers, so **both** require a 
 - **Teams** — the current delegated scope set is `Presence.ReadWrite Presence.Read Calendars.ReadBasic MailboxSettings.Read openid profile offline_access`. `Presence.Read` powers meeting/call-aware gating, `Calendars.ReadBasic` supports the calendar gate, `MailboxSettings.Read` supports working-hours import, and `profile` supplies the object-id claim needed by the availability sync. Until you reconnect, Settings warns that presence features need a one-time Teams reconnect; both providers now share one banner (`settings.authPersistWarning`), which names the provider rather than carrying a per-scope string.
 
 Click **Reconnect** in the banner (or Settings → reconnect the service) — you only need to do this once per provider.
+
+**Upgrading from V5 / pre-V6-13 Spotify sessions:** no sign-out is required. An existing `tokens.json` from a confidential-client session deserializes as a **legacy** session and keeps refreshing with the Spotify client secret already held in the OS keychain. A fresh sign-in or **Reconnect** starts the V6 public-client PKCE flow, asks for the **Client ID only**, and never sends or stores a client secret — any stored legacy secret is left in place, not required by the new session.
 
 Your `tokens.json` migrates automatically: on first read, v3.0 detects a ≤2.x plaintext file, encrypts it with AES-256-GCM, and rewrites it. No manual step. For folder-copy backups, copy BOTH directories — they are not co-located (issue #300): `config.json` lives in `%APPDATA%\PresenceJam\` / `$XDG_CONFIG_HOME/PresenceJam/`, while `tokens.json` lives under the bundle-id folder `%APPDATA%\com.presencejam.app\PresenceJam\` / `$XDG_CONFIG_HOME/com.presencejam.app/PresenceJam/`.
 
