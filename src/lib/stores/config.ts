@@ -21,6 +21,16 @@ export const DEFAULT_SHORTCUTS = {
   toggle_sync: 'CmdOrCtrl+Alt+S'
 } as const;
 
+/** Rust `config::schema::default_redirect_uri()` — must stay in lock-step. */
+export const DEFAULT_REDIRECT_URI = 'http://127.0.0.1:8899/callback';
+
+/** The redirect URI the backend will actually use for this config: the stored
+ * `spotify.redirect_uri`, falling back to the Rust loopback default. */
+export function redirectUriFor(cfg: Pick<AppConfig, 'spotify'> | null | undefined): string {
+  const configured = cfg?.spotify?.redirect_uri?.trim();
+  return configured || DEFAULT_REDIRECT_URI;
+}
+
 /**
  * Frontend mirror of the Rust `AppConfig` defaults.
  *
@@ -41,7 +51,7 @@ export const defaultConfig: AppConfig = {
     // by field, so a binding that has not been regenerated yet cannot break
     // type-check. See that helper for why `absent` is the safe default.
     client_secret_state: 'absent',
-    redirect_uri: 'presencejam://callback'
+    redirect_uri: DEFAULT_REDIRECT_URI
   },
   teams: {
     status_format: '🎵 {artist} - {track} 🎧',
@@ -470,9 +480,9 @@ export interface WizardConfigFields {
  * Settings' "Run onboarding", Reconnect), so a replace would silently reset
  * their quiet hours, track rules, profanity filter, polling bounds, logging
  * level and `start_minimized` to the wizard's hardcoded defaults. Only the
- * playback source — and, on the Spotify branch, the client id plus the two
- * keychain-derived flags — are written here; every other field carries over
- * verbatim.
+ * playback source — and, on the Spotify branch, the client id — is written
+ * here; every other field (including the keychain-derived secret flags)
+ * carries over verbatim.
  *
  * V6-07b: `playback_source` is always written, because step 1 is the question
  * the wizard now asks. The Spotify credentials are written only when
@@ -490,14 +500,12 @@ export function mergeWizardConfig(
   cfg.playback.source = fields.playback_source;
   if (fields.spotify_client_id !== undefined) {
     cfg.spotify.client_id = fields.spotify_client_id;
-    // The secret went to the OS keychain during the OAuth flow; both derived
-    // keychain fields are kept truthful for the immediate post-save store
-    // update (#560). They must move together: `clientSecretStateOf` prioritises
-    // the state, so writing only the bool would leave the pair disagreeing and
-    // Settings' credential row reading "Not configured" until the next
-    // `load_config`.
-    cfg.spotify.client_secret_set = true;
-    cfg.spotify.client_secret_state = 'present';
+    // V6-13: the onboarding flow is public-client PKCE — it asks for the
+    // client id only and stores no secret. The keychain-derived pair
+    // (`client_secret_set` / `client_secret_state`) is therefore left as the
+    // stored config reported it; claiming `present` after a fresh PKCE
+    // onboarding would disagree with `is_spotify_client_secret_set` and the
+    // OS keychain until the next `load_config`.
   }
   return cfg;
 }

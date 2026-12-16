@@ -1145,6 +1145,8 @@ mod tests {
             access_token: "at".to_string(),
             refresh_token: "rt".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(3600),
+
+            ..crate::spotify::SpotifyTokens::default()
         }
     }
 
@@ -1277,6 +1279,8 @@ mod tests {
             access_token: "fresh-spotify-access".to_string(),
             refresh_token: "fresh-spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(7200),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         let fresh_teams = TeamsTokens {
             access_token: "fresh-teams-access".to_string(),
@@ -1339,6 +1343,8 @@ mod tests {
             access_token: "fresh-oauth-spotify".to_string(),
             refresh_token: "fresh-oauth-spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(2),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         let fresh_teams = TeamsTokens {
             access_token: "fresh-oauth-teams".to_string(),
@@ -1402,6 +1408,8 @@ mod tests {
             access_token: "fresh-spotify-access".to_string(),
             refresh_token: "fresh-spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::seconds(7200),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         state
             .tokens_load

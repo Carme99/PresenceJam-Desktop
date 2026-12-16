@@ -126,6 +126,8 @@ export const it: Dict = {
   'settings.clientSecret': 'Segreto client',
   'settings.secretStoredHint':
     'Conservato in modo sicuro nel portachiavi del sistema operativo. Per sostituirlo, torna alla dashboard e scegli Continua la configurazione.',
+  'settings.secretPkceHint':
+    'Non salvato: questo accesso a Spotify usa PKCE, quindi non è necessario alcun segreto client.',
   'settings.secretNotConfigured': 'Non configurato.',
   'settings.runOnboarding': 'Avvia la configurazione guidata',
   'settings.toSetUpSpotify': 'per configurare Spotify.',
@@ -322,17 +324,16 @@ export const it: Dict = {
   'onboarding.getCredentials': 'Ottieni le credenziali Spotify',
   'onboarding.instruction1':
     'Apri la dashboard per sviluppatori di Spotify e crea un\u2019app.',
-  'onboarding.instruction2': 'In URI di reindirizzamento, aggiungi presencejam://callback (indica a Spotify dove rimandarti).',
+  'onboarding.instruction2': 'In URI di reindirizzamento, aggiungi http://127.0.0.1:8899/callback (indica a Spotify dove rimandarti).',
   'onboarding.instruction3':
-    'Copia l\u2019ID client e il segreto client dalle impostazioni dell\u2019app.',
+    'Copia l\u2019ID client dalle impostazioni dell\u2019app. Non serve alcun segreto client.',
   'onboarding.clientIdPlaceholder': 'ID client Spotify di 32 caratteri',
-  'onboarding.clientSecretPlaceholder': 'Segreto client di Spotify',
   'onboarding.connectSpotify': 'Collega Spotify',
   'onboarding.signInWaiting': 'Accesso a Spotify in attesa…',
   'onboarding.manualUrlHint':
     'Completa l\u2019accesso con Spotify nel browser, quindi incolla qui sotto l\u2019indirizzo completo dalla barra degli indirizzi.',
   'onboarding.manualUrlLabel': 'URL di reindirizzamento di Spotify',
-  'onboarding.manualUrlPlaceholder': 'presencejam://callback?code=…',
+  'onboarding.manualUrlPlaceholder': 'http://127.0.0.1:8899/callback?code=…',
   'onboarding.submitCode': 'Invia il codice',
   'onboarding.connectedToSpotify': 'Connesso a Spotify',
   'onboarding.continue': 'Continua →',
@@ -380,9 +381,6 @@ export const it: Dict = {
   'validation.clientIdRequired': 'L\u2019ID client di Spotify è obbligatorio.',
   'validation.clientIdFormat':
     'L\u2019ID client di Spotify deve essere esattamente di 32 caratteri esadecimali.',
-  'validation.clientSecretRequired': 'Il segreto client di Spotify è obbligatorio.',
-  'validation.clientSecretTooShort':
-    'Il segreto client sembra troppo corto — dovrebbe essere di almeno 32 caratteri. Controlla eventuali errori di copia-incolla.',
   'validation.noCodeInUrl':
     'Quell\u2019URL non contiene alcun codice di accesso — incolla l\u2019indirizzo completo dalla barra degli indirizzi del browser dopo il reindirizzamento di Spotify.',
   'validation.connectBothFirst':

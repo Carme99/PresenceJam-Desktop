@@ -242,8 +242,9 @@ fn conditional_dead_refresh_failure(cleared: bool) -> RefreshFailure {
 
 /// Boot-gate check for the Spotify session (issue #530).
 ///
-/// Refreshing needs the `client_id` (config) plus the `client_secret` (OS
-/// keychain); a missing pair is `Unavailable` — retrying cannot fix it, so
+/// A PKCE session refreshes with the `client_id` alone; only a legacy
+/// `LegacySecret` session additionally needs the `client_secret` from the OS
+/// keychain. A missing credential is `Unavailable` — retrying cannot fix it, so
 /// the user is routed to reconnect instead of looping.
 ///
 /// Issue #561: a keychain that cannot answer *right now* is not a missing
@@ -264,13 +265,26 @@ fn spotify_session_verdict(
             );
             return Err(RefreshFailure::Unavailable);
         }
-        // Issue #760: one typed read instead of a presence probe plus a fetch.
-        // The two keychain operations had a TOCTOU window between them, and
-        // the flattened `Result<String, String>` threw away the difference
-        // between "no secret stored" and "the keychain cannot answer".
-        let read = keychain::read_spotify_client_secret();
-        record_client_secret_state(state, &presence_from_read(&read));
-        let client_secret = boot_gate_client_secret(read)?;
+        // V6-13: a public-client PKCE session refreshes with the client_id
+        // alone. Only a legacy confidential session needs the keychain secret,
+        // so a Teams-only/PKCE install never probes the keychain here (and a
+        // locked keyring cannot turn a healthy PKCE session into a re-auth).
+        let client_secret = if tokens.auth_method == crate::spotify::SpotifyAuthMethod::LegacySecret
+        {
+            // Issue #760: one typed read instead of a presence probe plus a
+            // fetch. The two keychain operations had a TOCTOU window between
+            // them, and the flattened `Result<String, String>` threw away the
+            // difference between "no secret stored" and "the keychain cannot
+            // answer".
+            let read = keychain::read_spotify_client_secret();
+            record_client_secret_state(state, &presence_from_read(&read));
+            boot_gate_client_secret(read)?
+        } else {
+            log::info!(
+                "{CMD} is_onboarding_complete: public-client PKCE session refreshes without a client_secret"
+            );
+            String::new()
+        };
 
         let pre_refresh_access_token = tokens.access_token.clone();
         let outcome = cas_refresh_spotify(

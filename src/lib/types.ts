@@ -32,6 +32,7 @@ export type { TeamsFailureCode } from './types-generated/TeamsFailureCode';
 export type { TeamsSessionState } from './types-generated/TeamsSessionState';
 export type { DeviceCodeResponse } from './types-generated/DeviceCodeResponse';
 export type { SyncStatus } from './types-generated/SyncStatus';
+export type { SpotifyAuthStatus } from './types-generated/SpotifyAuthStatus';
 export type {
   AppConfig,
 } from './types-generated/AppConfig';

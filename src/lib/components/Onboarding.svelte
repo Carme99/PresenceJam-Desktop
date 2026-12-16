@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, onDestroy } from 'svelte';
-  import { loadConfig, mergeWizardConfig, saveConfig } from '#lib/stores/config';
+  import { loadConfig, mergeWizardConfig, saveConfig, configStore, redirectUriFor } from '#lib/stores/config';
   import type { AppConfig, DeviceCodeResponse } from '#lib/types';
   import type { SourceHealthReport } from '#lib/types-generated/SourceHealthReport';
   import type { TestStatusResult } from '#lib/types-generated/TestStatusResult';
@@ -35,7 +35,6 @@
 
   let step = $state(1);
   let spotifyClientId = $state('');
-  let spotifyClientSecret = $state('');
   let spotifyConnected = $derived(authFlow.spotify.phase === 'done');
   let spotifyUsername = $state('');
   let spotifyManualUrl = $state('');
@@ -300,9 +299,10 @@
   async function connectSpotify() {
     validationError = '';
 
-    // Input validation: spotifyClientId and spotifyClientSecret are required.
-    // Spotify Client IDs are 32 hex characters (e.g. "3abc...def0").
-    // Client secrets from the developer dashboard are typically 32+ chars.
+    // Input validation: only the Client ID is required. Public-client PKCE
+    // signs in with the client id + redirect URI alone; no client secret is
+    // requested, sent or stored.
+    // Spotify Client IDs are 32 alphanumeric characters (e.g. "3abc...def0").
     if (!spotifyClientId.trim()) {
       console.error('[ONBOARDING] connectSpotify: validation failed - client_id is empty');
       validationError = t('validation.clientIdRequired');
@@ -311,16 +311,6 @@
     if (!/^[A-Za-z0-9]{32}$/.test(spotifyClientId.trim())) {
       console.error('[ONBOARDING] connectSpotify: validation failed - client_id format invalid');
       validationError = t('validation.clientIdFormat');
-      return;
-    }
-    if (!spotifyClientSecret.trim()) {
-      console.error('[ONBOARDING] connectSpotify: validation failed - client_secret is empty');
-      validationError = t('validation.clientSecretRequired');
-      return;
-    }
-    if (spotifyClientSecret.trim().length < 32) {
-      console.error('[ONBOARDING] connectSpotify: validation failed - client_secret too short');
-      validationError = t('validation.clientSecretTooShort');
       return;
     }
 
@@ -334,15 +324,15 @@
     resetSpotifyAuthFlow();
     devLog('[ONBOARDING] connectSpotify: ENTRY');
     devLog('[ONBOARDING] connectSpotify: spotifyClientId.length=', spotifyClientId.length);
-    devLog('[ONBOARDING] connectSpotify: redirectUri=presencejam://callback');
+    const redirectUri = redirectUriFor($configStore);
+    devLog('[ONBOARDING] connectSpotify: redirectUri=', redirectUri);
 
     setSpotifyPhase('waiting');
     try {
       devLog('[ONBOARDING] connectSpotify: calling invoke start_spotify_auth');
       await invoke('start_spotify_auth', {
         clientId: spotifyClientId,
-        clientSecret: spotifyClientSecret,
-        redirectUri: 'presencejam://callback'
+        redirectUri
       });
       devLog('[ONBOARDING] connectSpotify: invoke SUCCESS');
       devLog('[ONBOARDING] connectSpotify: setSpotifyPhase(waiting)');
@@ -598,11 +588,11 @@
         return;
       }
 
-      // The Spotify client_secret is sent once to `start_spotify_auth`
-      // (which writes it to the OS keychain) and is NOT part of the config
-      // saved to disk. See issue #9. V6-07b: the client id (and the derived
-      // keychain flags) are written only when the Spotify branch was used —
-      // the `This computer` path must never overwrite stored credentials.
+      // Public-client PKCE uses the client id + redirect URI only; no client
+      // secret is requested, stored or sent. The stored keychain flags are
+      // preserved untouched. V6-07b: the client id is written only when the
+      // Spotify branch was used — the `This computer` path must never
+      // overwrite stored credentials.
       const cfg: AppConfig = mergeWizardConfig(stored, {
         playback_source: sourceChoice === 'system' ? 'system' : 'spotify',
         ...(sourceChoice === 'spotify' ? { spotify_client_id: spotifyClientId } : {})
@@ -741,15 +731,16 @@
         </fieldset>
 
         {#if sourceChoice === 'spotify'}
-          <!-- The existing Spotify connect flow, unchanged: developer-app
-               instructions, client id + secret, then the PKCE sign-in with the
-               manual-URL fallback for a webview that cannot receive the
-               deep link. Only this branch requires a Spotify session. -->
+          <!-- The existing Spotify connect flow: developer-app instructions,
+               client id only (public-client PKCE needs no client secret), then
+               the sign-in with the manual-URL fallback for a webview that
+               cannot receive the deep link. Only this branch requires a
+               Spotify session. -->
           <div class="instructions-box">
             <h3>{t('onboarding.getCredentials')}</h3>
             <ol>
               <li>{t('onboarding.instruction1')} (<a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>)</li>
-              <li>{t('onboarding.instruction2')} (<code>presencejam://callback</code>)</li>
+              <li>{t('onboarding.instruction2')} (<code>{redirectUriFor($configStore)}</code>)</li>
               <li>{t('onboarding.instruction3')}</li>
             </ol>
           </div>
@@ -765,17 +756,6 @@
               spellcheck="false"
             />
           </div>
-          <div class="form-group">
-            <label for="client-secret">{t('settings.clientSecret')}</label>
-            <input
-              id="client-secret"
-              type="password"
-              bind:value={spotifyClientSecret}
-              placeholder={t('onboarding.clientSecretPlaceholder')}
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </div>
 
           {#if spotifyAuthError}
             <p class="error-message" role="alert">{spotifyAuthError}</p>
@@ -783,7 +763,7 @@
 
           {#if !spotifyConnected && !spotifyWaiting}
             <button class="btn-secondary source-connect" onclick={connectSpotify}
-              disabled={!spotifyClientId || !spotifyClientSecret || spotifyConnecting}>
+              disabled={!spotifyClientId || spotifyConnecting}>
               {t('onboarding.connectSpotify')}
             </button>
           {:else if spotifyWaiting}

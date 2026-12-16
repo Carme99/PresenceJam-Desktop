@@ -107,6 +107,30 @@ renamed to the released version and a fresh empty one is opened on top (see
   non-secret snapshot (presence flags, timestamps, granted and missing required
   scopes, last refresh outcome, last failure code) to Diagnostics as the
   additive `teams_health` field. No token value crosses the IPC boundary.
+- **Optional public-client Spotify auth (V6-13a).** Spotify is now optional and
+  uses authorization-code + PKCE as a public client: `start_spotify_auth` takes
+  a client ID and redirect URI, never requires a client secret, and the token
+  exchange/refresh send `client_id` + `code_verifier` with no Basic auth. The
+  onboarding Spotify branch now asks for the Client ID only (the Client Secret
+  field is gone; all eight locales updated) and sends no secret, and
+  `mergeWizardConfig` preserves the stored keychain-derived secret flags
+  instead of marking a fresh PKCE onboarding as `present`. The default redirect
+  is the RFC 8252 loopback listener `http://127.0.0.1:8899/callback`
+  (ephemeral port supported; one-shot bounded listener with a short
+  per-connection I/O timeout so a silent local connection cannot stall the
+  accept loop; `error=` redirects are terminal only with a matching pending
+  `state`), with `presencejam://callback` retained as the fallback. The
+  redirect allowlist also accepts the default-port-80 loopback shape that `Url`
+  normalises. New
+  `get_spotify_auth_status` exposes the stored auth method, the authorization
+  instant, the derived six-month refresh-token expiry and a ~5.5-month warning
+  code/guidance. Tokens record `auth_method` and `authorized_at`; a pre-V6-13
+  `tokens.json` deserializes as a legacy confidential session and keeps
+  refreshing with its stored keychain secret, so no existing user is logged out.
+  Token-endpoint 403 / `QUOTA_EXCEEDED` now maps to actionable guidance instead
+  of a raw HTTP status, and the local OS media-session source no longer needs a
+  Spotify session (Teams-only installs poll normally). Exported ts-rs types
+  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are ready for the V6-13b UI.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
@@ -130,8 +154,9 @@ renamed to the released version and a fresh empty one is opened on top (see
 - **The setup wizard no longer owns the finishing-touches settings (V6-07b).**
   The third step is gone: the status template, poll interval and
   launch-at-login live in Settings alone, so `mergeWizardConfig` now writes only
-  the chosen playback source — plus the Spotify client id (and its derived
-  keychain flags) *only* when the Spotify branch was used, so a `This computer`
+  the chosen playback source — plus the Spotify client id *only* when the
+  Spotify branch was used, preserving the stored keychain-derived secret flags
+  untouched (public-client PKCE stores no secret), so a `This computer`
   install cannot overwrite an app the user already registered. The completion
   gate and `complete_onboarding` are source-aware: `This computer` needs Teams
   and no Spotify session at all, `Auto` needs Spotify only where no OS media

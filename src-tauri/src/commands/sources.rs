@@ -649,6 +649,8 @@ mod tests {
             access_token: access.to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         }
     }
 

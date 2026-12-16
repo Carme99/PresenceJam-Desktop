@@ -18,7 +18,7 @@
   import { currentView, settingsDirty, pendingMenuNav } from '#lib/stores/app';
   import { t } from '#lib/i18n';
   import { reconcileDetachedPanes } from '#lib/stores/detach';
-  import { clientSecretStateOf, loadConfig } from '#lib/stores/config';
+  import { loadConfig, redirectUriFor } from '#lib/stores/config';
   import { ensureDashboardHydration } from '#lib/stores/dashboardHydration';
   import { useListenerTeardown } from '#lib/utils/useAuthListeners';
   import {
@@ -347,21 +347,10 @@
       devLog('[LAYOUT] spotify-reconnect-required received');
       currentView.set('settings');
       try {
-        // #560: the config is read first because it carries the keychain
-        // tri-state, and the tri-state is the only way to tell "no credential
-        // stored" from "the keychain could not answer". The old bool probe
-        // collapsed the second into the first, so a locked Secret Service at
-        // the moment Spotify asked for a reconnect bounced the user to
-        // onboarding over a secret that was still stored. Only a positively
-        // absent secret means this flow has nothing to reuse.
+        // V6-13: reconnect starts a fresh public-client PKCE flow, so only
+        // the client id is needed; a missing/locked legacy client_secret no
+        // longer strands the user in onboarding.
         const cfg = await invoke<AppConfig>('load_config');
-        const hasSecret = clientSecretStateOf(cfg) !== 'absent';
-        if (!hasSecret) {
-          console.warn('[LAYOUT] spotify-reconnect-required: no stored client_secret, redirecting to onboarding');
-          setSpotifyPhase('idle');
-          currentView.set('onboarding');
-          return;
-        }
         const clientId = cfg.spotify.client_id;
         if (!clientId) {
           console.warn('[LAYOUT] spotify-reconnect-required: client_id empty, redirecting to onboarding');
@@ -372,7 +361,7 @@
         setSpotifyPhase('waiting');
         await invoke('start_spotify_reconnect', {
           clientId,
-          redirectUri: 'presencejam://callback'
+          redirectUri: redirectUriFor(cfg)
         });
       } catch (e) {
         console.error('[LAYOUT] start_spotify_reconnect failed:', e);

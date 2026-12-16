@@ -26,8 +26,8 @@
   import UpdatesCard from './settings/UpdatesCard.svelte';
   import AdvancedCard from './settings/AdvancedCard.svelte';
   import { shortcutReasonLabel } from '#lib/utils/shortcuts';
-  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER } from '#lib/stores/config';
-  import type { AppConfig, SyncStatus } from '#lib/types';
+  import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER, redirectUriFor } from '#lib/stores/config';
+  import type { AppConfig, SpotifyAuthStatus, SyncStatus } from '#lib/types';
   import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
   import PageHeader from './PageHeader.svelte';
@@ -98,6 +98,14 @@
   let followSystemChecked = $state(i18n.followSystem);
   let isConnected = $state(false);
   let teamsStatusConnected = $state(false);
+  // V6-13: true only for a legacy confidential session that still needs the
+  // keychain client secret. A PKCE session reports false, so the Spotify
+  // card can describe its secret-less state truthfully instead of calling a
+  // working PKCE install "not configured". Fail-safe: default true (the
+  // legacy fallback copy) until a successful status response says otherwise,
+  // so a rejected/unknown probe never briefly claims PKCE for a legacy
+  // confidential session. Refreshed on mount, auth completion and focus.
+  let spotifyRequiresClientSecret = $state(true);
   let isSaving = $state(false);
   let saveMessage = $state('');
   let saveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -350,6 +358,26 @@
     }
   }
 
+  async function refreshSpotifyAuthStatus() {
+    try {
+      const status = await invoke<SpotifyAuthStatus | null>('get_spotify_auth_status');
+      // Unknown/missing status keeps the conservative legacy fallback.
+      spotifyRequiresClientSecret = status?.requires_client_secret ?? true;
+    } catch (e) {
+      console.error('[SETTINGS] get_spotify_auth_status failed:', e);
+      // Unknown auth method: keep the fail-safe legacy/fallback copy (the
+      // initial value, or the last successful answer) rather than guessing
+      // PKCE and hiding the legacy secret/onboarding copy.
+    }
+  }
+
+  // Keychain/client-secret state can change outside Settings (e.g. an
+  // external keychain edit or a reconnect completed in another window), so
+  // re-read the auth status when the window regains focus.
+  function onWindowFocus() {
+    void refreshSpotifyAuthStatus();
+  }
+
   // Scopes granted on the stored Teams access token. The presence gate
   // needs `Presence.Read` and the availability sync's /users/{oid} fallback
   // needs the `profile` claim (oid) — existing users don't have them until
@@ -432,6 +460,9 @@
     // differs from the keychain entry). The payload message stays Rust-side
     // English (documented limitation) and is only dev-logged — the banner
     // copy below goes through `t()`.
+    // Registered synchronously, like the auth listeners below, so the
+    // onDestroy teardown always has something to remove.
+    window.addEventListener('focus', onWindowFocus);
     teardownAuth = useAuthListeners(
       {
         onSpotifyComplete: () => {
@@ -445,6 +476,7 @@
           // The new token carries the freshly-granted scope set — refresh so
           // the playback banner disappears. Issue #3.0-P3.
           refreshGrantedScopes();
+          refreshSpotifyAuthStatus();
         },
         onSpotifyFailed: (payload) => {
           console.error('[SETTINGS] spotify-auth-failed:', payload);
@@ -503,6 +535,7 @@
     // Detect whether the tray-playback scope is missing (existing users
     // re-auth with the new scope set; see issue #3.0-P3).
     await refreshGrantedScopes();
+    await refreshSpotifyAuthStatus();
     // Detect whether the presence scopes are missing (existing users
     // re-auth with the new scope set; see issue #3.0-P1/P2).
     await refreshTeamsGrantedScopes();
@@ -533,6 +566,7 @@
     // unguarded unmount would park every later menu navigation.
     settingsDirty.set(false);
     pendingMenuNav.set(null);
+    window.removeEventListener('focus', onWindowFocus);
     if (teardownAuth) void teardownAuth();
   });
 
@@ -641,7 +675,7 @@
       // through the onboarding wizard to re-enter their Client ID/Secret.
       await invoke('reconnect_spotify_session', {
         clientId: localConfig.spotify.client_id,
-        redirectUri: 'presencejam://callback'
+        redirectUri: redirectUriFor($configStore)
       });
     } catch (e) {
       console.error('[SETTINGS] reconnect_spotify_session failed:', e);
@@ -943,6 +977,7 @@
         <SpotifyCard
           bind:spotify={localConfig.spotify}
           {isConnected}
+          requiresClientSecret={spotifyRequiresClientSecret}
           waiting={spotifyAuthWaiting}
           {playbackScopeMissing}
           secretConflict={spotifySecretConflict}

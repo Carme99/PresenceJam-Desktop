@@ -406,7 +406,8 @@ test('the source radiogroup is keyboard-navigable and gates Continue per branch'
 
     // The Spotify branch reveals the credential flow and needs a session.
     await expect(page.locator('#client-id')).toBeVisible();
-    await expect(page.locator('#client-secret')).toBeVisible();
+    // Public-client PKCE needs no client secret: the field is not rendered.
+    await expect(page.locator('#client-secret')).toHaveCount(0);
     await expect(page.locator('button[data-action="continue"]')).toBeDisabled();
 
     await page.keyboard.press('ArrowUp');

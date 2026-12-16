@@ -1196,6 +1196,7 @@ pub fn run() {
             commands::spotify_auth::complete_spotify_auth_manual,
             commands::spotify_auth::refresh_spotify,
             commands::spotify_auth::is_spotify_client_secret_set,
+            commands::spotify_auth::get_spotify_auth_status,
             commands::teams_auth::start_teams_auth_device_code,
             commands::teams_auth::poll_teams_auth,
             commands::teams_auth::refresh_teams,

@@ -920,6 +920,8 @@ mod tests {
                 access_token: "at".to_string(),
                 refresh_token: "rt".to_string(),
                 expires_at: chrono::Utc::now() + chrono::Duration::seconds(3600),
+
+                ..crate::spotify::SpotifyTokens::default()
             }),
             teams_tokens: Some(TeamsTokens {
                 access_token: "tat".to_string(),

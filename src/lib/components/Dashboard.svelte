@@ -4,7 +4,7 @@
   import { listen } from '@tauri-apps/api/event';
   import { onMount, onDestroy } from 'svelte';
   import { currentView } from '#lib/stores/app';
-  import { configStore, loadConfig, saveConfig, clientSecretStateOf } from '#lib/stores/config';
+  import { configStore, loadConfig, saveConfig } from '#lib/stores/config';
   import type {
     ErrorEventPayload,
     ManualStatus,
@@ -886,19 +886,12 @@
     devLog('[DASHBOARD] goToSetup: ENTRY');
     try {
       await loadConfig();
-      // The client_secret now lives in the OS keychain. We check both the
-      // config (client_id) and the keychain (client_secret). See issue #9.
-      //
-      // #560: the keychain answer is tri-state, and only a *positively absent*
-      // secret means there is nothing to reconnect with. The old bool probe
-      // also answered `false` for an unavailable keychain (locked Secret
-      // Service, no daemon, denied storage access), which sent a user whose
-      // secret was still stored into full setup. `loadConfig` above already
-      // carries the state, so this costs one fewer IPC round-trip too.
+      // V6-13: reconnect is a public-client PKCE flow; only the client id is
+      // required, so a missing legacy keychain secret no longer sends a
+      // configured install back through onboarding.
       const hasClientId = !!$configStore.spotify.client_id
         && $configStore.spotify.client_id.trim() !== '';
-      const hasClientSecret = clientSecretStateOf($configStore) !== 'absent';
-      const hasSpotifyCredentials = hasClientId && hasClientSecret;
+      const hasSpotifyCredentials = hasClientId;
       devLog('[DASHBOARD] goToSetup: hasSpotifyCredentials=', hasSpotifyCredentials);
 
       if (hasSpotifyCredentials) {

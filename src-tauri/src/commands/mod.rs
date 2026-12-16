@@ -9,7 +9,9 @@
 //!     `import_working_hours`, `export_config`, `import_config`, `set_locale`
 //!   - `spotify_auth` — `start_spotify_auth`, `start_spotify_reconnect`,
 //!     `reconnect_spotify_session`, `complete_spotify_auth_manual`,
-//!     `refresh_spotify`, `is_spotify_client_secret_set`
+//!     `refresh_spotify`, `is_spotify_client_secret_set`,
+//!     `get_spotify_auth_status` (V6-13 read-only auth status for the expiry
+//!     warning)
 //!   - `playback` — `set_volume`, `seek`, `get_spotify_granted_scopes`
 //!     (issue #770 deleted the seven callerless playback_* /
 //!     get_playback_* commands; the tray and the global hotkeys call
@@ -183,6 +185,10 @@ pub fn require_main_window(window: &tauri::Window) -> Result<(), String> {
 /// -- same detached-hosting view as the guarded `reconnect_spotify_session`,
 /// but it carries no `window` param, so the guard cannot run; it only
 /// clears the Teams token state and re-opens the device-code flow),
+/// `get_spotify_auth_status` (V6-13: a read-only projection of the in-memory
+/// token slot — no keychain, network or token material — consumed by the
+/// Settings/Onboarding Spotify cards in PR 2, so a popped-out Settings pane
+/// must be able to read it),
 /// `poll_teams_auth` (device-code poll from `src/lib/stores/authFlow.svelte.ts`,
 /// used by the main-window Onboarding/DeviceCodeBox/Reconnect views AND the
 /// detached Settings device-code flow -- same dual-window rationale as
@@ -681,8 +687,8 @@ mod tests {
         // pinned so a quiet add/remove cannot slip past review.
         assert_eq!(
             registered.len(),
-            60,
-            "generate_handler! must register exactly 60 commands -- if this \
+            61,
+            "generate_handler! must register exactly 61 commands -- if this \
              changed, update the matrix, the submodule map, and this count \
              together (issue #771)"
         );

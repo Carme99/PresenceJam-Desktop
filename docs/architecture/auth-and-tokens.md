@@ -10,7 +10,7 @@
 
 ## Authentication Flows
 
-### Spotify OAuth (Authorization Code + PKCE, confidential client)
+### Spotify OAuth (Authorization Code + PKCE, public client)
 
 ```mermaid
 sequenceDiagram
@@ -19,41 +19,82 @@ sequenceDiagram
     participant Spotify as Spotify<br/>accounts.spotify.com
     participant Browser
 
-    User->>App: Enter Client ID + Secret (Settings)
-    App->>App: store client_secret in OS keychain<br/>(per-install namespaced slot)
+    User->>App: Enter Client ID (Settings/Onboarding)
+    App->>App: bind one-shot loopback listener 127.0.0.1:<port>/callback
+    Note over App: busy fixed port retries on an ephemeral loopback port;<br/>presencejam://callback only if loopback cannot bind or caller configured it
     App->>App: generate PKCE code_verifier (64 random bytes)
     App->>App: compute code_challenge = SHA256(verifier)
     App->>App: build auth URL, open in system browser
-    Note over App,Spotify: redirect_uri = "presencejam://callback"<br/>(Spotify requires byte-exact match,<br/>no per-launch scheme UUID possible)
+    Note over App,Spotify: redirect_uri defaults to<br/>http://127.0.0.1:8899/callback<br/>(RFC 8252 loopback; Spotify redirects to the port we own)
     User->>Browser: Login + Authorize
-    Browser-->>App: Deep-link callback `presencejam://callback?code=…&state=…`
-    App->>Spotify: POST /api/token (grant_type=authorization_code,<br/>code, code_verifier, client_id)<br/>+ Authorization header: Basic base64(client_id, client_secret)
+    Browser-->>App: GET /callback?code=…&state=… (loopback)<br/>or presencejam://callback?code=…&state=… (fallback)
+    App->>Spotify: POST /api/token (grant_type=authorization_code,<br/>code, code_verifier, client_id, redirect_uri)
+    Note over App,Spotify: no client_secret, no Authorization: Basic
     Spotify-->>App: access_token + refresh_token
-    App->>Spotify: POST /api/token (grant_type=refresh_token,<br/>refresh_token)<br/>+ Authorization header: Basic base64(client_id, client_secret)
+    App->>Spotify: POST /api/token (grant_type=refresh_token,<br/>refresh_token, client_id)
     Spotify-->>App: new access_token + refresh_token
-    App->>App: persist tokens to tokens.json (atomic write)
+    App->>App: persist tokens + auth_method + authorized_at<br/>to tokens.json (atomic encrypted write)
 ```
 
 **Notes:**
 
-- The flow is a **hybrid**: the authorize leg is genuine PKCE (S256), and the
-  token-exchange and refresh legs also authenticate with the client secret via
-  `Authorization: Basic <client_id:client_secret>`. That matches neither
-  Spotify flow exactly — it's the PKCE-tutorial request body plus the
-  Authorization Code flow's Basic header (a strict superset of both; RFC 7636
-  §5 keeps PKCE params additive, so this is a documented combination). A
-  confidential client — one that can securely store a secret — is expected to
-  use it (Spotify's Feb-2025 "Increasing the security requirements" post).
-- The `state` parameter is the CSRF token **and** the per-launch anti-hijack
-  binding — Spotify echoes it back verbatim, so we can encode extra entropy in
-  it without registering anything new with Spotify. See *Deep Link Routing* for
-  the matching server-side check.
-- The `client_secret` round-trip from settings → keychain happens once during
-  initial onboarding; subsequent token refreshes read it back from the cache.
-  See `keychain.rs` and issue #9.
-- The OS keychain / Secret Service write happens via `keychain.rs`; failure to
-  reach a working keychain surfaces a user-actionable error pointing at
-  [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring).
+- V6-13 makes Spotify an **optional public client**. A fresh authorization is
+  authorization-code + PKCE (S256) with no client secret: the token exchange
+  sends `client_id`, `code_verifier` and `redirect_uri`, and the refresh sends
+  `client_id` in the form body. Neither carries an `Authorization: Basic`
+  header. Spotify documents this shape for public PKCE clients:
+  <https://developer.spotify.com/documentation/web-api/tutorials/code-flow>.
+- The default redirect is the RFC 8252 loopback listener
+  `http://127.0.0.1:8899/callback`. `start_spotify_auth` accepts any
+  `http://127.0.0.1:<port>/callback` (port `0` requests an ephemeral port) and
+  binds a **bounded** local listener for it (300 s, ignores stray/favicon
+  requests without a valid code, a short per-connection read/write timeout so
+  a silent local connection cannot hold the accept loop, a minimal success
+  page written only after the token exchange succeeds). A busy fixed port
+  retries binding on an ephemeral loopback port and uses that effective URI —
+  it does **not** switch schemes,
+  because a public-client app registered with the loopback URI would reject an
+  unregistered `presencejam://callback` redirect. The deep-link fallback is
+  reserved for platforms where loopback cannot be bound at all, or callers that
+  explicitly configured `presencejam://callback`. The `state` parameter is
+  still the CSRF token **and** the per-launch anti-hijack binding; the loopback
+  listener redeems the code through the same `handle_spotify_callback` handler,
+  so both redirect paths share the same validation ladder and token request.
+  An `error=`/`error_description=` redirect (e.g. `access_denied`) is terminal
+  only when its `state` matches the pending flow: it writes a failure page and
+  emits `spotify-auth-failed`. A stray error callback without the pending state
+  is ignored and the listener keeps waiting. The onboarding/Settings UI asks
+  for the Client ID only; no Client Secret field is shown and the keychain
+  flags are preserved rather than marked present after a PKCE onboarding. The
+  redirect allowlist accepts any `http://127.0.0.1:<port>/callback`, including
+  the default port 80 that `Url` normalises away.
+- **Legacy sessions keep refreshing.** A `tokens.json` written before V6-13 has
+  no `auth_method`; it deserializes as `legacy_secret` and refreshes with the
+  client secret held in the OS keychain, exactly as before. New PKCE sessions
+  set `auth_method: pkce`, and `authorized_at` records the authorization
+  instant. There is no forced logout or credential rewrite on upgrade.
+- **Refresh-token expiry.** Spotify expires a refresh token six months after
+  authorization (and a refresh does not extend it). `get_spotify_auth_status`
+  projects `authorized_at`, `refresh_expires_at` (182 days), `warning_at`
+  (167 days, ~5.5 months), `refresh_expiring_soon` / `refresh_expired`, and a
+  stable `spotify_refresh_expiring_soon` / `spotify_refresh_expired` code plus
+  guidance. A pre-V6-13 session has no recorded authorization time, so the
+  status reports no expiry rather than inventing one.
+- **Errors are actionable.** A token-endpoint 403 with the documented
+  `QUOTA_EXCEEDED` envelope maps to `SpotifyApiError::QuotaExceeded` (user code
+  `quota_exceeded`, guidance: wait for the quota window to reset); a plain or
+  other-reason 403 maps to `Http` 403 (user code `forbidden`, guidance pointing
+  at the Spotify Developer Dashboard app settings). A 400 `invalid_grant` still
+  means the refresh token is dead and raises the reconnect prompt.
+  `SpotifyApiError::user_code()` and `guidance()` are the contract the V6-13b
+  UI renders.
+- **Spotify is optional.** Teams is the required provider. `is_onboarding_complete`
+  accepts a Teams-only install, and the polling loop no longer requires a
+  Spotify session for `playback.source = system` (or the OS-first `auto` path);
+  only the explicit Spotify source waits for a session.
+- The OS keychain / Secret Service write for a legacy secret happens via
+  `keychain.rs`; failure to reach a working keychain surfaces a user-actionable
+  error pointing at [SETUP.md#linux-keyring](../../SETUP.md#linux-keyring).
 
 ### Microsoft Teams Device Code Flow
 
@@ -219,7 +260,7 @@ callbacks. The registration runs **on every launch**, not just at install:
 
 | Scheme                          | Used For                          |
 |---------------------------------|-----------------------------------|
-| `presencejam://callback`        | Spotify OAuth redirect (Authorization Code + PKCE) |
+| `presencejam://callback`        | Spotify OAuth **legacy fallback** redirect (used only when loopback cannot be bound or the caller explicitly configured it); the default redirect is `http://127.0.0.1:8899/callback` (V6-13) |
 
 ### Routing flow
 

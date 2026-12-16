@@ -179,6 +179,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn challenge_matches_rfc7636_appendix_b_vector() {
+        // RFC 7636 Appendix B: a fixed verifier/challenge pair from the spec.
+        // Pinning it catches a refactor that changes the hash or the encoding
+        // and would break Spotify's S256 verification at token exchange.
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            generate_challenge(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
     fn verifier_length() {
         // 64 random bytes → 86 base64-url-no-pad chars (no `=` padding).
         let v = generate_verifier();

@@ -240,20 +240,34 @@ fn run_inner(
     // itself via the expiry we POSTed in `set_manual_status_inner`.
     crate::commands::status::tick_manual_status_expiry(app, Utc::now());
 
-    let spotify_tokens = state.tokens.spotify().clone();
+    // V6-13: Spotify is optional. The OS media-session sources (MPRIS / SMTC)
+    // are local and must keep working with no Spotify session at all, and
+    // `Auto` prefers them before falling back to Spotify. Only the `Spotify`
+    // source is gated on a stored Spotify session.
+    let playback_kind = config
+        .as_ref()
+        .map(|c| c.playback.source)
+        .unwrap_or_default();
+    let spotify_tokens_opt = state.tokens.spotify().clone();
+    let has_spotify_session = spotify_tokens_opt.is_some();
     log::debug!(
         "[POLLING] poll_once: spotify_tokens: {}",
-        if spotify_tokens.is_some() {
-            "Some"
-        } else {
-            "None"
-        }
+        if has_spotify_session { "Some" } else { "None" }
     );
 
-    let spotify_tokens = match spotify_tokens {
+    let spotify_tokens = match spotify_tokens_opt {
         Some(t) => {
             log::debug!("[POLLING] poll_once: using existing Spotify tokens");
             t
+        }
+        None if local_source_available_without_spotify(playback_kind) => {
+            log::info!(
+                "[POLLING] poll_once: no Spotify session; reading the local media source without auth"
+            );
+            // A placeholder keeps the refresh/plumbing below uniform; its
+            // expired timestamp is neutralised by `has_spotify_session`, and
+            // its empty access token is never pushed to a system source.
+            crate::spotify::SpotifyTokens::default()
         }
         None => {
             log::warn!("[POLLING] poll_once: No Spotify tokens available, waiting...");
@@ -266,22 +280,26 @@ fn run_inner(
         }
     };
 
-    let token_expired = is_token_expired(&spotify_tokens);
+    let token_expired = has_spotify_session && is_token_expired(&spotify_tokens);
     log::debug!("[POLLING] poll_once: token_expired={}", token_expired);
 
     let (client_id, client_secret) = super::refresh::get_spotify_credentials(&config);
     // Issue #296: `get_spotify_credentials` reads the secret through the
     // cache-only `keychain::peek_spotify_client_secret()`, so it is empty
     // whenever the startup prime failed (locked Secret Service, headless
-    // Linux, entry removed while running). Refreshing with an empty secret
-    // can only produce a 400 `invalid_client` — not `InvalidGrant` — so the
-    // Err arm below would emit a Warning and sleep *before* the 5-strikes
-    // counter, looping forever with no user-visible cause. Classify the
-    // decision up front (pure helper, mirroring the 401 path's guard) and
-    // route the unavailable case to an actionable reconnect.
-    let refresh_plan =
-        super::refresh::spotify_refresh_plan(token_expired, &client_id, &client_secret);
-    let spotify_tokens = if refresh_plan == super::refresh::SpotifyRefreshPlan::Refresh {
+    // Linux, entry removed while running) — and V6-13 PKCE sessions expect an
+    // empty secret at all times. Classify the decision up front (pure helper,
+    // mirroring the 401 path's guard) and route the unavailable case to an
+    // actionable reconnect.
+    let refresh_plan = super::refresh::spotify_refresh_plan(
+        token_expired,
+        &client_id,
+        &client_secret,
+        spotify_tokens.auth_method,
+    );
+    let spotify_tokens = if has_spotify_session
+        && refresh_plan == super::refresh::SpotifyRefreshPlan::Refresh
+    {
         log::info!("[POLLING] poll_once: Spotify token expired, refreshing...");
         log::info!(
             "[POLLING] poll_once: refreshing with client_id.len={}",
@@ -432,6 +450,15 @@ fn run_inner(
     };
 
     let access_token = spotify_tokens.access_token.clone();
+    // V6-13: a Teams-only install has no Spotify session. Don't push the
+    // placeholder's empty token as `Some("")` — the Auto wrapper would treat
+    // that as a configured Spotify fallback and emit `Unauthenticated` on
+    // every idle poll. `None` tells the source there is no Spotify session.
+    let source_spotify_token = if has_spotify_session {
+        Some(access_token.clone())
+    } else {
+        None
+    };
     log::debug!("[POLLING] poll_once: preparing playback source");
 
     // Issue #862: a `playback.source` change in Settings rebuilds the
@@ -444,10 +471,7 @@ fn run_inner(
     // = pre-init / first poll); `.unwrap_or_default()` on the kind is
     // documented `Auto`, which is also what `last_source_kind` boots as
     // in the loop driver.
-    let new_kind = config
-        .as_ref()
-        .map(|c| c.playback.source)
-        .unwrap_or_default();
+    let new_kind = playback_kind;
     if new_kind != *last_source_kind {
         log::info!(
             "[POLLING] poll_once: playback source kind changed from {:?} to {:?}, rebuilding",
@@ -466,12 +490,12 @@ fn run_inner(
         .as_any_mut()
         .downcast_mut::<crate::sources::spotify::SpotifySource>()
     {
-        spotify_src.set_access_token(Some(access_token.clone()));
+        spotify_src.set_access_token(source_spotify_token.clone());
     } else if let Some(auto_src) = playback_source
         .as_any_mut()
         .downcast_mut::<crate::sources::AutoSource>()
     {
-        auto_src.set_spotify_access_token(Some(access_token.clone()));
+        auto_src.set_spotify_access_token(source_spotify_token.clone());
     }
     log::debug!(
         "[POLLING] poll_once: source selected = {:?}",
@@ -659,38 +683,57 @@ fn run_inner(
                 && final_err
                     .to_string()
                     .contains("spotify access token expired");
-            if token_expired && !client_id.is_empty() && !client_secret.is_empty() {
-                log::info!("[POLLING] poll_once: token expired, attempting refresh");
+            if token_expired {
                 let current_tokens = state.tokens.spotify().clone();
                 if let Some(tokens) = current_tokens {
-                    let pre_refresh_access_token = tokens.access_token.clone();
-                    match refresh_spotify_token(&tokens, &client_id, &client_secret) {
-                        Ok(new_tokens) => {
-                            let committed = match super::refresh::cas_refresh_spotify(
-                                state,
-                                "spotify",
-                                &pre_refresh_access_token,
-                                || Ok::<_, SpotifyApiError>(new_tokens.clone()),
-                            ) {
-                                super::refresh::CasOutcome::Committed(_) => true,
-                                super::refresh::CasOutcome::Discarded { .. } => false,
-                                super::refresh::CasOutcome::RefreshFailed { .. } => {
-                                    unreachable!("inner refresh_fn is Ok-wrapping")
-                                }
-                            };
-                            if committed {
-                                if let Err(e) = token_io::persist_tokens(state, app) {
-                                    log::warn!(
+                    // V6-13: same credential gate as the proactive refresh at
+                    // the top of the iteration — a legacy session with a cold
+                    // keychain secret must route to reconnect, not send a
+                    // secret-less refresh that surfaces a transient warning.
+                    let retry_refresh_plan = super::refresh::spotify_refresh_plan(
+                        true,
+                        &client_id,
+                        &client_secret,
+                        tokens.auth_method,
+                    );
+                    if retry_refresh_plan
+                        == super::refresh::SpotifyRefreshPlan::CredentialsUnavailable
+                    {
+                        log::error!(
+                            "[POLLING] poll_once: token expired and credentials unavailable (client_id empty: {}, client_secret empty: {}), requiring reconnect",
+                            client_id.is_empty(),
+                            client_secret.is_empty()
+                        );
+                    } else {
+                        log::info!("[POLLING] poll_once: token expired, attempting refresh");
+                        let pre_refresh_access_token = tokens.access_token.clone();
+                        match refresh_spotify_token(&tokens, &client_id, &client_secret) {
+                            Ok(new_tokens) => {
+                                let committed = match super::refresh::cas_refresh_spotify(
+                                    state,
+                                    "spotify",
+                                    &pre_refresh_access_token,
+                                    || Ok::<_, SpotifyApiError>(new_tokens.clone()),
+                                ) {
+                                    super::refresh::CasOutcome::Committed(_) => true,
+                                    super::refresh::CasOutcome::Discarded { .. } => false,
+                                    super::refresh::CasOutcome::RefreshFailed { .. } => {
+                                        unreachable!("inner refresh_fn is Ok-wrapping")
+                                    }
+                                };
+                                if committed {
+                                    if let Err(e) = token_io::persist_tokens(state, app) {
+                                        log::warn!(
                                         "[POLLING] poll_once: failed to persist refreshed spotify tokens: {}",
                                         e
                                     );
-                                }
-                                let retry_token = new_tokens.access_token.clone();
-                                // Push the new token back into the source —
-                                // `Box<dyn PlaybackSource>` downcasts to the
-                                // concrete Spotify / Auto source so the
-                                // retry reads the refreshed credential.
-                                if let Some(spotify_src) = playback_source
+                                    }
+                                    let retry_token = new_tokens.access_token.clone();
+                                    // Push the new token back into the source —
+                                    // `Box<dyn PlaybackSource>` downcasts to the
+                                    // concrete Spotify / Auto source so the
+                                    // retry reads the refreshed credential.
+                                    if let Some(spotify_src) = playback_source
                                     .as_any_mut()
                                     .downcast_mut::<crate::sources::spotify::SpotifySource>(
                                 ) {
@@ -701,211 +744,218 @@ fn run_inner(
                                 ) {
                                     auto_src.set_spotify_access_token(Some(retry_token));
                                 }
-                                let last_poll_instant_retry = Instant::now();
-                                match playback_source.poll() {
-                                    Ok(Some(np)) => {
-                                        let now = crate::spotify::NowPlaying {
-                                            media: crate::spotify::TrackInfo::from(&np),
-                                            episode: None,
-                                            context: crate::spotify::PlaybackContext::default(),
-                                        };
-                                        state.session.store_now_playing(Some(now.clone()));
-                                        if playback_source.last_poll_was_not_modified() {
-                                            if let Some(now_for_rewrite) =
-                                                super::status_text::config_flip_rewrite_track(
-                                                    &state.session,
-                                                    last_track_key,
-                                                    &config,
-                                                )
-                                            {
-                                                log::info!(
+                                    let last_poll_instant_retry = Instant::now();
+                                    match playback_source.poll() {
+                                        Ok(Some(np)) => {
+                                            let now = crate::spotify::NowPlaying {
+                                                media: crate::spotify::TrackInfo::from(&np),
+                                                episode: None,
+                                                context: crate::spotify::PlaybackContext::default(),
+                                            };
+                                            state.session.store_now_playing(Some(now.clone()));
+                                            if playback_source.last_poll_was_not_modified() {
+                                                if let Some(now_for_rewrite) =
+                                                    super::status_text::config_flip_rewrite_track(
+                                                        &state.session,
+                                                        last_track_key,
+                                                        &config,
+                                                    )
+                                                {
+                                                    log::info!(
                                                     "[POLLING] poll_once: 304 but status config changed mid-track, forcing one rewrite"
                                                 );
-                                                let sleep = super::write::process_track(
-                                                    app,
-                                                    state,
-                                                    &config,
-                                                    &now_for_rewrite,
+                                                    let sleep = super::write::process_track(
+                                                        app,
+                                                        state,
+                                                        &config,
+                                                        &now_for_rewrite,
+                                                        last_track_key,
+                                                        last_poll_instant_retry,
+                                                        last_teams_update,
+                                                        last_posted_placeholder,
+                                                        suppressed_placeholder,
+                                                        consecutive_pauses,
+                                                        gated_track_key,
+                                                        last_availability_arm,
+                                                        armed_presence,
+                                                        last_posted_status,
+                                                        last_gate_check,
+                                                        last_idle_verdict,
+                                                        force_resume_write,
+                                                    );
+                                                    super::timing::record_success(
+                                                        transient_failure_count,
+                                                        consecutive_network_failures,
+                                                    );
+                                                    return PollIteration::Sleep { seconds: sleep };
+                                                }
+                                                let availability_backoff =
+                                                    super::presence::rearm_availability_after_304(
+                                                        app,
+                                                        state,
+                                                        last_track_key,
+                                                        last_poll_instant_retry,
+                                                        &config,
+                                                        super::gate::gate_blocks_304_rearm(
+                                                            gated_track_key.as_deref(),
+                                                            last_track_key.as_deref(),
+                                                        ),
+                                                        armed_presence,
+                                                        last_availability_arm,
+                                                    );
+                                                let mut iteration = not_modified_iteration(
                                                     last_track_key,
-                                                    last_poll_instant_retry,
-                                                    last_teams_update,
-                                                    last_posted_placeholder,
-                                                    suppressed_placeholder,
                                                     consecutive_pauses,
-                                                    gated_track_key,
-                                                    last_availability_arm,
-                                                    armed_presence,
-                                                    last_posted_status,
-                                                    last_gate_check,
-                                                    last_idle_verdict,
-                                                    force_resume_write,
-                                                );
-                                                super::timing::record_success(
                                                     transient_failure_count,
                                                     consecutive_network_failures,
-                                                );
-                                                return PollIteration::Sleep { seconds: sleep };
-                                            }
-                                            let availability_backoff =
-                                                super::presence::rearm_availability_after_304(
-                                                    app,
-                                                    state,
-                                                    last_track_key,
-                                                    last_poll_instant_retry,
                                                     &config,
-                                                    super::gate::gate_blocks_304_rearm(
-                                                        gated_track_key.as_deref(),
-                                                        last_track_key.as_deref(),
-                                                    ),
-                                                    armed_presence,
-                                                    last_availability_arm,
                                                 );
-                                            let mut iteration = not_modified_iteration(
+                                                if let PollIteration::Sleep { seconds } =
+                                                    &mut iteration
+                                                {
+                                                    *seconds = (*seconds).max(availability_backoff);
+                                                }
+                                                return iteration;
+                                            }
+                                            crate::tray::note_playback_modes(
+                                                &state.caches,
+                                                now.context.shuffle,
+                                                now.context.repeat,
+                                            );
+                                            log::debug!(
+                                                "[POLLING] poll_once: retry track found - {} by {}",
+                                                now.media.title,
+                                                now.media.artist
+                                            );
+                                            let _sleep = super::write::process_track(
+                                                app,
+                                                state,
+                                                &config,
+                                                &now,
                                                 last_track_key,
+                                                last_poll_instant_retry,
+                                                last_teams_update,
+                                                last_posted_placeholder,
+                                                suppressed_placeholder,
                                                 consecutive_pauses,
+                                                gated_track_key,
+                                                last_availability_arm,
+                                                armed_presence,
+                                                last_posted_status,
+                                                last_gate_check,
+                                                last_idle_verdict,
+                                                force_resume_write,
+                                            );
+                                            super::timing::record_success(
                                                 transient_failure_count,
                                                 consecutive_network_failures,
+                                            );
+                                            return PollIteration::Sleep { seconds: _sleep };
+                                        }
+                                        Ok(None) => {
+                                            state.session.store_now_playing(None);
+                                            log::info!("[POLLING] poll_once: retry no track");
+                                            let no_track_backoff = super::write::handle_no_track(
+                                                app,
+                                                state,
+                                                last_track_key,
+                                                &config,
+                                                last_posted_placeholder,
+                                                suppressed_placeholder,
+                                                gated_track_key,
+                                                last_availability_arm,
+                                                armed_presence,
+                                                first_iteration,
+                                                last_posted_status,
+                                            );
+                                            super::timing::record_success(
+                                                transient_failure_count,
+                                                consecutive_network_failures,
+                                            );
+                                            let mut iteration = record_no_track_outcome(
+                                                consecutive_pauses,
                                                 &config,
                                             );
                                             if let PollIteration::Sleep { seconds } = &mut iteration
                                             {
-                                                *seconds = (*seconds).max(availability_backoff);
+                                                *seconds = (*seconds).max(no_track_backoff);
                                             }
                                             return iteration;
                                         }
-                                        crate::tray::note_playback_modes(
-                                            &state.caches,
-                                            now.context.shuffle,
-                                            now.context.repeat,
-                                        );
-                                        log::debug!(
-                                            "[POLLING] poll_once: retry track found - {} by {}",
-                                            now.media.title,
-                                            now.media.artist
-                                        );
-                                        let _sleep = super::write::process_track(
-                                            app,
-                                            state,
-                                            &config,
-                                            &now,
-                                            last_track_key,
-                                            last_poll_instant_retry,
-                                            last_teams_update,
-                                            last_posted_placeholder,
-                                            suppressed_placeholder,
-                                            consecutive_pauses,
-                                            gated_track_key,
-                                            last_availability_arm,
-                                            armed_presence,
-                                            last_posted_status,
-                                            last_gate_check,
-                                            last_idle_verdict,
-                                            force_resume_write,
-                                        );
-                                        super::timing::record_success(
-                                            transient_failure_count,
-                                            consecutive_network_failures,
-                                        );
-                                        return PollIteration::Sleep { seconds: _sleep };
-                                    }
-                                    Ok(None) => {
-                                        state.session.store_now_playing(None);
-                                        log::info!("[POLLING] poll_once: retry no track");
-                                        let no_track_backoff = super::write::handle_no_track(
-                                            app,
-                                            state,
-                                            last_track_key,
-                                            &config,
-                                            last_posted_placeholder,
-                                            suppressed_placeholder,
-                                            gated_track_key,
-                                            last_availability_arm,
-                                            armed_presence,
-                                            first_iteration,
-                                            last_posted_status,
-                                        );
-                                        super::timing::record_success(
-                                            transient_failure_count,
-                                            consecutive_network_failures,
-                                        );
-                                        let mut iteration =
-                                            record_no_track_outcome(consecutive_pauses, &config);
-                                        if let PollIteration::Sleep { seconds } = &mut iteration {
-                                            *seconds = (*seconds).max(no_track_backoff);
-                                        }
-                                        return iteration;
-                                    }
-                                    Err(retry_err) => {
-                                        log::error!(
+                                        Err(retry_err) => {
+                                            log::error!(
                                             "[POLLING] poll_once: retry after refresh also failed: {}",
                                             retry_err
                                         );
-                                        final_err = retry_err;
+                                            final_err = retry_err;
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Err(refresh_err) => {
-                            log::error!(
-                                "[POLLING] poll_once: token refresh failed: {}",
-                                refresh_err
-                            );
-                            // Issue #160: only a dead refresh token
-                            // (`invalid_grant`) needs re-auth; other refresh
-                            // failures are transient and flow into the
-                            // backoff / 5-strikes logic below.
-                            // Issue #798: a mid-flight replacement means the error is
-                            // about a superseded token, not the live session — skip
-                            // the clear AND the reconnect emits, and report the
-                            // stale write error (not the refresh error) so the
-                            // attempt does not feed the 5-strikes reconnect exit.
-                            // Only clear when the slot still holds the token this
-                            // refresh ran from.
-                            let refresh_superseded = state
-                                .tokens
-                                .spotify()
-                                .as_ref()
-                                .map(|t| t.access_token.as_str())
-                                != Some(pre_refresh_access_token.as_str());
-                            let clear_succeeded = if matches!(
-                                refresh_err,
-                                SpotifyApiError::InvalidGrant
-                            ) {
-                                let cleared = state.tokens_load.clear_spotify_if_current(
-                                    &state.tokens,
-                                    &pre_refresh_access_token,
+                            Err(refresh_err) => {
+                                log::error!(
+                                    "[POLLING] poll_once: token refresh failed: {}",
+                                    refresh_err
                                 );
-                                if cleared {
-                                    log::warn!("[POLLING] poll_once: Spotify refresh token invalid (invalid_grant), discarding tokens and requiring reconnect");
-                                    if let Err(persist_err) = token_io::persist_tokens(state, app) {
-                                        log::warn!(
+                                // Issue #160: only a dead refresh token
+                                // (`invalid_grant`) needs re-auth; other refresh
+                                // failures are transient and flow into the
+                                // backoff / 5-strikes logic below.
+                                // Issue #798: a mid-flight replacement means the error is
+                                // about a superseded token, not the live session — skip
+                                // the clear AND the reconnect emits, and report the
+                                // stale write error (not the refresh error) so the
+                                // attempt does not feed the 5-strikes reconnect exit.
+                                // Only clear when the slot still holds the token this
+                                // refresh ran from.
+                                let refresh_superseded = state
+                                    .tokens
+                                    .spotify()
+                                    .as_ref()
+                                    .map(|t| t.access_token.as_str())
+                                    != Some(pre_refresh_access_token.as_str());
+                                let clear_succeeded = if matches!(
+                                    refresh_err,
+                                    SpotifyApiError::InvalidGrant
+                                ) {
+                                    let cleared = state.tokens_load.clear_spotify_if_current(
+                                        &state.tokens,
+                                        &pre_refresh_access_token,
+                                    );
+                                    if cleared {
+                                        log::warn!("[POLLING] poll_once: Spotify refresh token invalid (invalid_grant), discarding tokens and requiring reconnect");
+                                        if let Err(persist_err) =
+                                            token_io::persist_tokens(state, app)
+                                        {
+                                            log::warn!(
                                             "[POLLING] poll_once: failed to persist cleared Spotify tokens: {}",
                                             persist_err
                                         );
+                                        }
+                                        let _ = app.emit("spotify-reconnect-required", json!(null));
+                                        let _ = app.emit("reconnect-required", json!(null));
                                     }
-                                    let _ = app.emit("spotify-reconnect-required", json!(null));
-                                    let _ = app.emit("reconnect-required", json!(null));
-                                }
-                                Some(cleared)
-                            } else {
-                                None
-                            };
-                            match super::refresh::classify_spotify_refresh_failure(
-                                &refresh_err,
-                                refresh_superseded,
-                                clear_succeeded,
-                            ) {
-                                super::refresh::SpotifyRefreshFailure::Account(error) => {
-                                    final_err = error
-                                }
-                                super::refresh::SpotifyRefreshFailure::Superseded => {
-                                    log::warn!("[POLLING] poll_once: slot replaced mid-refresh, keeping newer Spotify session");
-                                    return PollIteration::Sleep {
-                                        seconds: super::timing::clamp_poll_interval(
-                                            super::timing::config_default_interval(&config),
-                                            &config,
-                                        ),
-                                    };
+                                    Some(cleared)
+                                } else {
+                                    None
+                                };
+                                match super::refresh::classify_spotify_refresh_failure(
+                                    &refresh_err,
+                                    refresh_superseded,
+                                    clear_succeeded,
+                                ) {
+                                    super::refresh::SpotifyRefreshFailure::Account(error) => {
+                                        final_err = error
+                                    }
+                                    super::refresh::SpotifyRefreshFailure::Superseded => {
+                                        log::warn!("[POLLING] poll_once: slot replaced mid-refresh, keeping newer Spotify session");
+                                        return PollIteration::Sleep {
+                                            seconds: super::timing::clamp_poll_interval(
+                                                super::timing::config_default_interval(&config),
+                                                &config,
+                                            ),
+                                        };
+                                    }
                                 }
                             }
                         }
@@ -1052,9 +1102,39 @@ fn not_modified_iteration(
     record_no_track_outcome(consecutive_pauses, config)
 }
 
+/// Whether the selected playback source can produce a track with no Spotify
+/// session at all (V6-13). The OS media-session sources (MPRIS/SMTC) are
+/// local; `Auto` prefers them before falling back to Spotify, so it must keep
+/// polling on a Teams-only install. Only the explicit `Spotify` source is
+/// gated on a stored Spotify session.
+fn local_source_available_without_spotify(kind: crate::sources::PlaybackSourceKind) -> bool {
+    matches!(
+        kind,
+        crate::sources::PlaybackSourceKind::System | crate::sources::PlaybackSourceKind::Auto
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V6-13: Spotify is optional. The local OS media-session path must not be
+    /// gated on a Spotify session, while the explicit Spotify source still is.
+    #[test]
+    fn local_media_path_does_not_require_spotify_auth() {
+        use crate::sources::PlaybackSourceKind;
+        assert!(local_source_available_without_spotify(
+            PlaybackSourceKind::System
+        ));
+        assert!(
+            local_source_available_without_spotify(PlaybackSourceKind::Auto),
+            "Auto consults the OS source first, so it must poll without a Spotify session"
+        );
+        assert!(
+            !local_source_available_without_spotify(PlaybackSourceKind::Spotify),
+            "the Spotify source needs its session"
+        );
+    }
 
     /// Production source with the test module stripped — the shared preamble
     /// for the structural guards below.

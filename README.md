@@ -40,7 +40,7 @@ The app lives in your system tray, syncs while you work, and stays out of the wa
 - **Auto-update** — silent update checks at startup and every ~24h; install immediately in-app, or defer with *Install on quit*, which stages the verified payload with live progress and a Cancel action and applies it as the app exits.
 - **Launch at login** — optional auto-start on boot.
 - **Settings export/import** — back up or restore your settings from a file; the export never contains your Spotify client secret or any token material ([USAGE](USAGE.md#backup)).
-- **Secure auth** — Authorization Code + PKCE OAuth for Spotify (confidential client), Device Code flow for Teams.
+- **Secure auth** — Authorization Code + PKCE OAuth for Spotify (public client; loopback redirect by default, no client secret sent or stored for new sessions), Device Code flow for Teams.
 
 ## Screenshots
 
@@ -209,7 +209,7 @@ The app is built with:
 - **Backend:** Tauri 2 (Rust) — polling thread, API clients, token storage, system tray
 - **Frontend:** Svelte 5 + TypeScript — SPA rendered via `@sveltejs/adapter-static`
 - **Storage:** `tokens.json` encrypted at rest with AES-256-GCM (decryption key in the OS keychain — DPAPI on Windows, Secret Service on Linux), plaintext JSON for config
-- **Auth:** Spotify Authorization Code + PKCE (confidential client) + Microsoft Teams Device Code flow
+- **Auth:** Spotify Authorization Code + PKCE (public client; loopback redirect, no client secret for new sessions; existing pre-V6-13 sessions keep refreshing with their stored secret) + Microsoft Teams Device Code flow
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for deep-dive diagrams and explanation.
 

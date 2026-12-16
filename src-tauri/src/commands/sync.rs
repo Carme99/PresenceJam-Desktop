@@ -1105,6 +1105,8 @@ mod tests {
             access_token: "spotify-access".to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         *state.tokens.teams_mut() = Some(crate::teams::TeamsTokens {
             access_token: "teams-access".to_string(),
@@ -1161,6 +1163,8 @@ mod tests {
             access_token: "access".to_string(),
             refresh_token: "refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         assert_eq!(
             missing_session_code(&state),
@@ -1193,6 +1197,8 @@ mod tests {
             access_token: "spotify-access".to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         };
         let teams_tokens = crate::teams::TeamsTokens {
             access_token: "teams-access".to_string(),
@@ -1457,6 +1463,8 @@ mod tests {
             access_token: "spotify-access".to_string(),
             refresh_token: "spotify-refresh".to_string(),
             expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+
+            ..crate::spotify::SpotifyTokens::default()
         });
         *state.tokens.teams_mut() = Some(crate::teams::TeamsTokens {
             access_token: "teams-access".to_string(),

@@ -83,16 +83,22 @@ PresenceJam reads what's playing from either your computer's media session (the 
 The Create dialog has no Redirect URIs field — you add those after creation:
 
 1. On the app overview page, click **Edit Settings**
-2. Under **Redirect URIs**, add: `presencejam://callback`
+2. Under **Redirect URIs**, add: `http://127.0.0.1:8899/callback`
+   (the public-client PKCE loopback default; if you rely on the legacy
+   `presencejam://callback` fallback, add that too)
 3. Click **SAVE**
 
 ### Copy your credentials
 
 From the app overview page, copy:
-- **Client ID** — you'll paste this into PresenceJam during onboarding
-- **Client Secret** — also pasted into PresenceJam during onboarding
+- **Client ID** — required; you'll paste this into PresenceJam during onboarding.
+- **Client Secret** — **not needed**. New installations use public-client PKCE
+  (client ID + redirect URI only) and never send or store a secret, and the
+  onboarding form no longer asks for one. A pre-V6-13 confidential session
+  keeps refreshing with the secret already held in the OS keychain; you never
+  paste it into the wizard.
 
-> **Keep your Client Secret private.** It authenticates your app to Spotify. If you accidentally expose it publicly, click **ROTATE** on the app overview page to regenerate it immediately.
+> **Keep your Client Secret private anyway.** If a legacy session still needs it, it authenticates your app to Spotify. If you accidentally expose it publicly, click **ROTATE** on the app overview page to regenerate it immediately.
 
 ---
 
@@ -214,7 +220,7 @@ Your Spotify app credentials (Client ID/Secret) in the Spotify Developer Dashboa
 
 <a name="linux-keyring"></a>
 
-PresenceJam stores your Spotify `client_secret` in the OS keychain (the same place Firefox/Chromium store website passwords). On Windows this works automatically; on Linux it requires a system keyring daemon to be installed and running.
+PresenceJam stores the tokens AES key in the OS keychain (the same place Firefox/Chromium store website passwords), and legacy pre-V6-13 sessions store their Spotify `client_secret` there too. On Windows this works automatically; on Linux it requires a system keyring daemon to be installed and running. Fresh public-client PKCE sign-in and reconnect need only the Client ID — no keychain secret — but encrypted token persistence still needs the keyring.
 
 If PresenceJam fails to start with an error mentioning "OS keychain is unavailable" or "Failed to open keychain entry", your Linux setup is missing a keyring. Install one of the following:
 
@@ -245,7 +251,7 @@ sudo pacman -S gnome-keyring libsecret
 
 After installing, **log in to a graphical session** (a headless SSH session can't reach the keyring). If you launched PresenceJam from a TTY, launch it from your desktop session instead. Then restart PresenceJam.
 
-> **If the keyring is locked rather than missing**, the app no longer mistakes it for "Spotify was never set up": Reconnect shows a **Keychain unavailable** badge (and Settings the matching wording on the credential row) telling you to unlock the keyring and retry, and it does **not** push you back through the Spotify setup wizard. Your `client_secret` is still stored — nothing needs re-entering once the keyring answers.
+> **If the keyring is locked rather than missing**, the app no longer mistakes it for "Spotify was never set up": Reconnect shows a **Keychain unavailable** badge (and Settings the matching wording on the credential row) telling you to unlock the keyring and retry. A fresh public-client PKCE reconnect needs only the Client ID, so a missing legacy `client_secret` does not block starting the flow — but unlock the keyring so the resulting encrypted `tokens.json` can be written/read.
 
 Verify the keyring is reachable from your shell:
 
@@ -257,4 +263,4 @@ secret-tool clear service test user test
 
 If `secret-tool` can read/write, PresenceJam's keychain path will work. If not, your distro's Secret Service D-Bus activation is broken — check `systemctl --user status gnome-keyring-daemon` (or the equivalent for `kwalletd`).
 
-There is **no plaintext-on-disk fallback** for the client secret. A working keyring is a hard requirement.
+There is **no plaintext-on-disk fallback** for the client secret or token encryption key. A working keyring is a hard requirement for encrypted token persistence (and for refreshing a legacy pre-V6-13 session); a fresh PKCE sign-in/reconnect itself authenticates with the Client ID alone.

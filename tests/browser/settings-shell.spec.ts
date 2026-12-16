@@ -22,7 +22,7 @@ const CONFIG = {
     client_id: 'test-client-id',
     client_secret_set: true,
     client_secret_state: 'present',
-    redirect_uri: 'presencejam://callback'
+    redirect_uri: 'http://127.0.0.1:8899/callback'
   },
   teams: {
     status_format: '🎵 {artist} - {track} 🎧',
@@ -137,6 +137,20 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
           }
           if (command === 'get_spotify_granted_scopes') {
             return isConnected ? ['user-modify-playback-state', 'user-read-playback-state'] : [];
+          }
+          if (command === 'get_spotify_auth_status') {
+            return {
+              connected: isConnected,
+              auth_method: isConnected ? 'pkce' : null,
+              authorized_at: null,
+              refresh_expires_at: null,
+              warning_at: null,
+              refresh_expiring_soon: false,
+              refresh_expired: false,
+              warning_code: null,
+              guidance: null,
+              requires_client_secret: false
+            };
           }
           if (command === 'get_teams_granted_scopes') {
             return isConnected ? ['Presence.Read', 'Presence.ReadWrite', 'profile'] : [];
@@ -397,7 +411,7 @@ test('Connections renders the disconnected states and Presence renders its switc
     ).toBeVisible();
     await expect(
       page.locator('#settings-panel-connections .connection-row button', {
-        hasText: 'Run Onboarding'
+        hasText: 'Reconnect Spotify'
       })
     ).toBeVisible();
 

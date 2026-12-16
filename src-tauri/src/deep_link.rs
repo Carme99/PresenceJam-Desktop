@@ -62,11 +62,11 @@ pub(crate) async fn handle_spotify_callback<R: tauri::Runtime>(
     // the verifier being in AppState only (#65) and, at the OS level, by
     // re-claiming the scheme at every launch — `macos_deeplink` on macOS,
     // `tauri-plugin-deep-link`'s `register_all()` on Windows/Linux.
-    // Fetch the client_secret from the OS keychain. It was placed there by
-    // `start_spotify_auth` and is never persisted to disk. See issue #9.
-    log::info!("[CALLBACK] handle_spotify_callback: reading client_secret from keychain");
-    let client_secret = crate::keychain::get_spotify_client_secret()?;
-
+    //
+    // V6-13: this is a public-client PKCE exchange. There is no client secret
+    // to read from the keychain, and none is sent. This is the same exchange
+    // the loopback listener drives, so both redirect paths share one token
+    // request shape.
     log::info!(
         "[CALLBACK] handle_spotify_callback: calling complete_spotify_auth (on blocking pool)"
     );
@@ -75,16 +75,9 @@ pub(crate) async fn handle_spotify_callback<R: tauri::Runtime>(
     let code = code.to_string();
     let verifier = pending.verifier.clone();
     let client_id = pending.client_id.clone();
-    let client_secret = client_secret.clone();
     let redirect_uri = pending.redirect_uri.clone();
     let exchange = tauri::async_runtime::spawn_blocking(move || {
-        crate::spotify::complete_spotify_auth(
-            &code,
-            &verifier,
-            &client_id,
-            &client_secret,
-            &redirect_uri,
-        )
+        crate::spotify::complete_spotify_auth(&code, &verifier, &client_id, &redirect_uri)
     })
     .await;
     // #555: a failed exchange must not burn the flow — the authorization code
