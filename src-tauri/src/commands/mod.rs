@@ -687,8 +687,8 @@ mod tests {
         // pinned so a quiet add/remove cannot slip past review.
         assert_eq!(
             registered.len(),
-            60,
-            "generate_handler! must register exactly 60 commands -- if this \
+            61,
+            "generate_handler! must register exactly 61 commands -- if this \
              changed, update the matrix, the submodule map, and this count \
              together (issue #771)"
         );
