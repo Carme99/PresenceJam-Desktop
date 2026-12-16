@@ -25,6 +25,298 @@ pub const MICROSOFT_GRAPH_CLIENT_ID: &str = "14d82eec-204b-4c2f-b7e8-296a70dab67
 /// import) so a tenant that refuses them never sees an error.
 pub const MICROSOFT_GRAPH_SCOPES: &str = "Presence.ReadWrite Presence.Read Calendars.ReadBasic MailboxSettings.Read openid profile offline_access";
 
+/// The scopes Teams sync cannot work without. `Calendars.ReadBasic` and
+/// `MailboxSettings.Read` are optional enhancements (fail-open), so they are
+/// deliberately absent: a tenant that refuses them must not be told its
+/// connection is broken.
+pub const REQUIRED_TEAMS_SCOPES: &[&str] = &["Presence.ReadWrite", "Presence.Read"];
+
+/// Stable, language-neutral codes for every Teams auth failure the app can
+/// classify. The frontend maps each code to localised copy; the code is the
+/// wire contract and must not be renamed once shipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+#[serde(rename_all = "snake_case")]
+pub enum TeamsFailureCode {
+    /// The tenant's Entra policy forbids the device-code flow (an explicit
+    /// block, or a tenant whose security defaults no longer allow it).
+    DeviceCodeFlowDisabled,
+    /// An administrator must grant tenant-wide consent before this account
+    /// can use the requested Graph scopes.
+    AdminConsentRequired,
+    /// Conditional Access / MFA rejected the sign-in or the token request.
+    ConditionalAccessRequired,
+    /// The device code reached its expiry before the user finished signing in.
+    CodeExpired,
+    /// The user declined the sign-in in the browser.
+    CodeDeclined,
+    /// Transport failure, throttling or a server-side outage. Retryable and
+    /// never a reason to discard the stored session.
+    NetworkError,
+    /// The refresh token is expired, revoked or otherwise no longer valid
+    /// (`invalid_grant` from the token endpoint).
+    RefreshTokenInvalid,
+    /// The access token was rejected with 401. It may still be refreshable;
+    /// if a refresh also fails the session is dead.
+    SessionExpired,
+    /// The account was not granted a scope PresenceJam needs to sync status.
+    MissingTeamsScope,
+    /// Graph returned 403 for a reason that is not a missing scope (licence,
+    /// tenant policy, or a mailbox that does not include Teams).
+    PermissionOrLicence,
+    /// Nothing in the response matched a known signal.
+    Unknown,
+}
+
+impl TeamsFailureCode {
+    /// One actionable English sentence. This is the fallback the frontend
+    /// shows when it has no localised copy (and what Rust-side surfaces such
+    /// as the Dashboard banner render).
+    pub fn user_message(self) -> &'static str {
+        match self {
+            TeamsFailureCode::DeviceCodeFlowDisabled => {
+                "Your organisation has disabled the Microsoft device-code sign-in flow. Ask your Microsoft 365 administrator to allow device code flow for PresenceJam, then reconnect."
+            }
+            TeamsFailureCode::AdminConsentRequired => {
+                "A Microsoft 365 administrator must approve PresenceJam for your organisation. Send them the sign-in details, then reconnect once approval is granted."
+            }
+            TeamsFailureCode::ConditionalAccessRequired => {
+                "Microsoft blocked the sign-in with a Conditional Access or multi-factor authentication policy. Complete the required sign-in step, then reconnect."
+            }
+            TeamsFailureCode::CodeExpired => {
+                "The Microsoft sign-in code expired before sign-in finished. Get a new code and try again."
+            }
+            TeamsFailureCode::CodeDeclined => {
+                "Microsoft sign-in was declined in the browser. Start sign-in again if that was not intended."
+            }
+            TeamsFailureCode::NetworkError => {
+                "Microsoft Teams could not be reached. Check your connection and try again."
+            }
+            TeamsFailureCode::RefreshTokenInvalid => {
+                "Your Microsoft Teams sign-in is no longer valid. Reconnect Microsoft Teams to sign in again."
+            }
+            TeamsFailureCode::SessionExpired => {
+                "Your Microsoft Teams session expired. Reconnect Microsoft Teams to refresh it."
+            }
+            TeamsFailureCode::MissingTeamsScope => {
+                "PresenceJam was not granted the Teams presence permission it needs. Reconnect Microsoft Teams and accept the requested permissions."
+            }
+            TeamsFailureCode::PermissionOrLicence => {
+                "Microsoft Teams refused the request. The account may need a Microsoft 365 licence that includes Teams, or an administrator may need to allow access. Reconnecting will not fix this on its own."
+            }
+            TeamsFailureCode::Unknown => {
+                "Microsoft Teams sign-in failed for an unrecognised reason. Try again, and check the logs if it keeps happening."
+            }
+        }
+    }
+
+    /// True when the connection cannot be considered healthy until the user
+    /// signs in again. `NetworkError` is deliberately excluded: a dropped
+    /// connection is not a dead session.
+    pub fn requires_reconnect(self) -> bool {
+        matches!(
+            self,
+            TeamsFailureCode::DeviceCodeFlowDisabled
+                | TeamsFailureCode::AdminConsentRequired
+                | TeamsFailureCode::ConditionalAccessRequired
+                | TeamsFailureCode::CodeExpired
+                | TeamsFailureCode::CodeDeclined
+                | TeamsFailureCode::RefreshTokenInvalid
+                | TeamsFailureCode::SessionExpired
+                | TeamsFailureCode::MissingTeamsScope
+        )
+    }
+
+    /// True when the failure needs an administrator or a licence change, not
+    /// just a fresh sign-in.
+    pub fn requires_admin_action(self) -> bool {
+        matches!(
+            self,
+            TeamsFailureCode::DeviceCodeFlowDisabled
+                | TeamsFailureCode::AdminConsentRequired
+                | TeamsFailureCode::PermissionOrLicence
+        )
+    }
+}
+
+/// A classified Teams auth failure. `message` is the actionable English
+/// fallback; `code` is the stable localisation key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+#[serde(rename_all = "camelCase")]
+pub struct TeamsAuthFailure {
+    pub code: TeamsFailureCode,
+    pub message: String,
+}
+
+impl TeamsAuthFailure {
+    fn new(code: TeamsFailureCode) -> Self {
+        Self {
+            code,
+            message: code.user_message().to_string(),
+        }
+    }
+}
+
+/// Truthful connection state for the Settings card and Diagnostics. A
+/// session is only `Connected` when a token is present, unexpired and no
+/// terminal auth failure is recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+#[serde(rename_all = "snake_case")]
+pub enum TeamsSessionState {
+    Connected,
+    Expired,
+    ReauthRequired,
+    ActionRequired,
+    Disconnected,
+}
+
+/// Non-secret connection health exposed to the frontend and Diagnostics.
+/// Every field is safe to paste publicly: no access or refresh token value
+/// is present.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types-generated/")]
+#[serde(rename_all = "camelCase")]
+pub struct TeamsConnectionHealth {
+    pub session_state: TeamsSessionState,
+    pub token_present: bool,
+    pub token_expired: bool,
+    pub refresh_token_present: bool,
+    pub expires_at: Option<String>,
+    pub granted_scopes: Vec<String>,
+    pub missing_required_scopes: Vec<String>,
+    pub last_failure_code: Option<TeamsFailureCode>,
+    pub last_failure_message: Option<String>,
+    pub last_failure_at: Option<String>,
+    pub last_refresh_outcome: Option<String>,
+    pub last_refresh_at: Option<String>,
+}
+
+/// The last classified auth failure, process-wide. Kept beside the API
+/// surface (rather than in `AppState`) so every call site — including pure
+/// classifiers and the polling loop — records the same verdict.
+#[derive(Debug, Clone)]
+struct RecordedFailure {
+    code: TeamsFailureCode,
+    message: String,
+    at: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+struct RecordedRefresh {
+    outcome: String,
+    at: chrono::DateTime<Utc>,
+}
+
+static LAST_FAILURE: parking_lot::Mutex<Option<RecordedFailure>> = parking_lot::Mutex::new(None);
+static LAST_REFRESH: parking_lot::Mutex<Option<RecordedRefresh>> = parking_lot::Mutex::new(None);
+
+/// Record a classified failure for the Settings card and Diagnostics.
+pub fn record_teams_failure(code: TeamsFailureCode, message: &str) {
+    log::warn!("{TAG} auth failure classified: {:?}", code);
+    *LAST_FAILURE.lock() = Some(RecordedFailure {
+        code,
+        message: message.to_string(),
+        at: Utc::now(),
+    });
+}
+
+/// Clear the recorded failure after a verified success.
+pub fn clear_teams_failure() {
+    *LAST_FAILURE.lock() = None;
+}
+
+/// Record the outcome of the most recent refresh attempt ("ok" or the
+/// classified code). Never carries a token value.
+pub fn record_teams_refresh(outcome: &str) {
+    *LAST_REFRESH.lock() = Some(RecordedRefresh {
+        outcome: outcome.to_string(),
+        at: Utc::now(),
+    });
+}
+
+fn failure_snapshot() -> Option<RecordedFailure> {
+    LAST_FAILURE.lock().clone()
+}
+
+fn refresh_snapshot() -> Option<RecordedRefresh> {
+    LAST_REFRESH.lock().clone()
+}
+
+/// Build the truthful connection health for a token slot from an explicit
+/// snapshot. Pure: it reads no global state, so a caller that already holds
+/// the verdict (Diagnostics, the Settings card's IPC command) gets the same
+/// answer as the process-wide one and a test needs no coordination with it.
+/// Reads only timestamps, presence flags and the decoded `scp` claim — never
+/// a token value.
+fn connection_health_from(
+    tokens: Option<&TeamsTokens>,
+    failure: Option<&RecordedFailure>,
+    refresh: Option<&RecordedRefresh>,
+) -> TeamsConnectionHealth {
+    let last_failure_code = failure.map(|f| f.code);
+    let last_failure_message = failure.map(|f| f.message.clone());
+    let last_failure_at = failure.map(|f| f.at.to_rfc3339());
+    let last_refresh_outcome = refresh.map(|r| r.outcome.clone());
+    let last_refresh_at = refresh.map(|r| r.at.to_rfc3339());
+
+    let Some(tokens) = tokens else {
+        return TeamsConnectionHealth {
+            session_state: TeamsSessionState::Disconnected,
+            token_present: false,
+            token_expired: false,
+            refresh_token_present: false,
+            expires_at: None,
+            granted_scopes: Vec::new(),
+            missing_required_scopes: Vec::new(),
+            last_failure_code,
+            last_failure_message,
+            last_failure_at,
+            last_refresh_outcome,
+            last_refresh_at,
+        };
+    };
+
+    let granted_scopes = decode_teams_granted_scopes(&tokens.access_token);
+    let missing_required_scopes = REQUIRED_TEAMS_SCOPES
+        .iter()
+        .filter(|scope| !granted_scopes.iter().any(|granted| granted == *scope))
+        .map(|scope| scope.to_string())
+        .collect::<Vec<_>>();
+    let token_expired = is_token_expired(tokens);
+
+    let session_state = match last_failure_code {
+        Some(code) if code.requires_admin_action() => TeamsSessionState::ActionRequired,
+        Some(code) if code.requires_reconnect() => TeamsSessionState::ReauthRequired,
+        _ if token_expired => TeamsSessionState::Expired,
+        _ => TeamsSessionState::Connected,
+    };
+
+    TeamsConnectionHealth {
+        session_state,
+        token_present: true,
+        token_expired,
+        refresh_token_present: tokens.refresh_token.is_some(),
+        expires_at: Some(tokens.expires_at.to_rfc3339()),
+        granted_scopes,
+        missing_required_scopes,
+        last_failure_code,
+        last_failure_message,
+        last_failure_at,
+        last_refresh_outcome,
+        last_refresh_at,
+    }
+}
+
+/// The truthful connection health for a token slot, using the process-wide
+/// recorded failure and refresh verdict.
+pub fn connection_health(tokens: Option<&TeamsTokens>) -> TeamsConnectionHealth {
+    let failure = failure_snapshot();
+    let refresh = refresh_snapshot();
+    connection_health_from(tokens, failure.as_ref(), refresh.as_ref())
+}
+
 /// Truncates a string for safe logging. Returns the body unchanged if it
 /// fits in 256 chars; otherwise returns the first 256 chars (cut at a
 /// UTF-8 char boundary) plus `(…NB total)` where NB is the byte count.
@@ -68,8 +360,13 @@ pub enum TeamsApiError {
     /// Token-endpoint 400 that only user interaction can fix
     /// (`interaction_required`, `consent_required`, `invalid_client`,
     /// `unauthorized_client`, `invalid_scope`) — permanent, re-auth
-    /// required (issue #787). Carries `error - description` for logs.
-    ReauthRequired(String),
+    /// required (issue #787). Carries the stable classified `code` so a
+    /// later surface (health/diagnostics) never has to re-parse the
+    /// truncated `detail` (which drops `error_codes`/`suberror`).
+    ReauthRequired {
+        code: TeamsFailureCode,
+        detail: String,
+    },
     /// Network error or other transient failure (5xx, send failure)
     Transient(String),
     /// Unexpected response; the polling loop keeps retrying on the next pass.
@@ -101,7 +398,7 @@ fn teams_write_error_policy(error: &TeamsApiError) -> TeamsWriteErrorPolicy {
         },
         TeamsApiError::ExpiredToken(_)
         | TeamsApiError::InvalidGrant
-        | TeamsApiError::ReauthRequired(_) => TeamsWriteErrorPolicy {
+        | TeamsApiError::ReauthRequired { .. } => TeamsWriteErrorPolicy {
             severity: ErrorSeverity::Error,
             recovery: ErrorRecovery::ReconnectRequired,
         },
@@ -134,7 +431,7 @@ impl std::fmt::Display for TeamsApiError {
                 None => write!(f, "Rate limited"),
             },
             TeamsApiError::InvalidGrant => write!(f, "Refresh token is invalid or revoked"),
-            TeamsApiError::ReauthRequired(detail) => {
+            TeamsApiError::ReauthRequired { detail, .. } => {
                 write!(f, "Teams re-authentication required: {}", detail)
             }
             TeamsApiError::Transient(msg) => write!(f, "{}", msg),
@@ -154,10 +451,13 @@ impl TeamsApiError {
     /// generic "try again" text would send the user round a loop.
     pub fn user_message(&self) -> String {
         match self {
-            TeamsApiError::ExpiredToken(_) | TeamsApiError::InvalidGrant | TeamsApiError::ReauthRequired(_) => {
-                "Your Microsoft Teams sign-in has expired. Reconnect Teams in Settings.".to_string()
+            TeamsApiError::ExpiredToken(_) | TeamsApiError::InvalidGrant => {
+                teams_failure_code(self).user_message().to_string()
             }
-            TeamsApiError::Forbidden(_, _) => "Microsoft Teams refused the request: the account may be missing the Teams presence permission (Presence.ReadWrite) or a Microsoft 365 licence that includes Teams. Reconnecting will not fix this — check the account's licence and admin consent.".to_string(),
+            TeamsApiError::ReauthRequired { .. } => {
+                teams_failure_code(self).user_message().to_string()
+            }
+            TeamsApiError::Forbidden(_, _) => teams_failure_code(self).user_message().to_string(),
             TeamsApiError::RateLimited(Some(secs)) => format!(
                 "Microsoft Teams is temporarily limiting requests. Retrying in {} seconds.",
                 secs
@@ -265,7 +565,221 @@ struct TokenResponse {
 #[derive(Debug, Deserialize)]
 struct TokenErrorResponse {
     error: String,
+    #[serde(default)]
     error_description: Option<String>,
+    /// AADSTS error codes Microsoft attaches to many token-endpoint
+    /// failures. A small known set (50076, 50079, 50158 — Conditional
+    /// Access / MFA) is matched numerically as a corroborating signal when
+    /// the textual fields are generic; no other number is interpreted,
+    /// because the numbering is not a complete stable public contract.
+    #[serde(default)]
+    error_codes: Vec<i64>,
+    /// Some tenants surface the actionable part of a Conditional Access or
+    /// consent rejection in `subError`/`suberror` rather than the description.
+    #[serde(default, alias = "subError", alias = "suberror")]
+    sub_error: Option<String>,
+}
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
+/// Classify a Microsoft OAuth error envelope using signals the response can
+/// actually carry: the OAuth `error` code, its description, `subError` and
+/// the numeric `error_codes` array. Only the three known Conditional
+/// Access / MFA AADSTS numbers (50076, 50079, 50158) are interpreted, as a
+/// corroborating signal when the textual fields are generic; arbitrary
+/// AADSTS numbers are not, because the numbering is not a complete stable
+/// public contract and pinning meaning to an unknown number would turn a
+/// future Microsoft change into a confidently wrong message.
+fn classify_oauth_failure(
+    error: &str,
+    description: &str,
+    error_codes: &[i64],
+    sub_error: Option<&str>,
+) -> TeamsFailureCode {
+    let error_lc = error.trim().to_ascii_lowercase();
+    let text = format!(
+        "{} {} {}",
+        error_lc,
+        description,
+        sub_error.unwrap_or_default()
+    )
+    .to_ascii_lowercase();
+    // Match numeric codes as space-padded tokens so 500760 or 150076 can never
+    // substring-match 50076/50079/50158.
+    let error_codes_padded = format!(
+        " {} ",
+        error_codes
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+
+    let mentions_device_code = contains_any(
+        &text,
+        &[
+            "device code",
+            "device_code",
+            "devicecode",
+            "device flow",
+            "urn:ietf:params:oauth:grant-type:device_code",
+        ],
+    );
+    let disabled = contains_any(
+        &text,
+        &[
+            "disabled",
+            "not enabled",
+            "not allowed",
+            "blocked",
+            "turned off",
+            "not permitted",
+            "disallowed",
+            "forbidden by",
+        ],
+    );
+    let admin_consent = contains_any(
+        &text,
+        &[
+            "admin consent",
+            "administrator consent",
+            "consent is required",
+            "requires consent",
+            "needs admin",
+            "admin approval",
+            "administrator approval",
+            "tenant-wide consent",
+            "consent_required",
+            "has not consented",
+            "administrator has not consented",
+            "aadsts65001",
+        ],
+    );
+    let conditional = contains_any(
+        &text,
+        &[
+            "conditional access",
+            "multi-factor",
+            "multifactor",
+            "multi factor",
+            "mfa",
+            "strong authentication",
+            "authentication method",
+            "interaction_required",
+            "aadsts50076",
+            "aadsts50079",
+            "aadsts50158",
+        ],
+    ) || contains_any(&error_codes_padded, &[" 50076 ", " 50079 ", " 50158 "]);
+    let scope = contains_any(
+        &text,
+        &[
+            "invalid_scope",
+            "insufficient_scope",
+            "insufficient claims",
+            "insufficient_claims",
+            "missing scope",
+            "scope was not granted",
+            "consent to the requested scope",
+        ],
+    );
+
+    // Device-code policy blocks come first: a tenant that turns the flow off
+    // often reports `invalid_client`/`unauthorized_client`, and treating that
+    // as a generic consent problem sends the user to an admin who cannot help.
+    if mentions_device_code && disabled {
+        return TeamsFailureCode::DeviceCodeFlowDisabled;
+    }
+    if admin_consent {
+        return TeamsFailureCode::AdminConsentRequired;
+    }
+    if conditional {
+        return TeamsFailureCode::ConditionalAccessRequired;
+    }
+    if error_lc == "expired_token"
+        || (contains_any(&text, &["expired", "timeout", "timed out"]) && mentions_device_code)
+    {
+        return TeamsFailureCode::CodeExpired;
+    }
+    if error_lc == "authorization_declined"
+        || contains_any(&text, &["declined", "denied by user", "user cancelled"])
+    {
+        return TeamsFailureCode::CodeDeclined;
+    }
+    if scope {
+        return TeamsFailureCode::MissingTeamsScope;
+    }
+    if error_lc == "invalid_grant" {
+        return TeamsFailureCode::RefreshTokenInvalid;
+    }
+    if error_lc == "temporarily_unavailable"
+        || error_lc == "server_error"
+        || contains_any(&text, &["network", "connection", "temporarily unavailable"])
+    {
+        return TeamsFailureCode::NetworkError;
+    }
+    // `invalid_client`/`unauthorized_client` without a device-code or consent
+    // signal usually means the borrowed public client is not permitted in
+    // this tenant. The honest answer is "needs an administrator", not a
+    // generic retry.
+    if matches!(error_lc.as_str(), "invalid_client" | "unauthorized_client") {
+        return TeamsFailureCode::PermissionOrLicence;
+    }
+    TeamsFailureCode::Unknown
+}
+
+/// Classify a token-endpoint error body. Returns `None` when the body is not
+/// the OAuth error envelope (a proxy page, an HTML error, an empty body).
+fn classify_oauth_error_body(body: &str) -> Option<TeamsFailureCode> {
+    let parsed: TokenErrorResponse = serde_json::from_str(body).ok()?;
+    Some(classify_oauth_failure(
+        &parsed.error,
+        parsed.error_description.as_deref().unwrap_or_default(),
+        &parsed.error_codes,
+        parsed.sub_error.as_deref(),
+    ))
+}
+
+/// The stable failure code for a typed API error. Used by the health card
+/// and Diagnostics; the variants themselves predate the stable-code surface
+/// and stay unchanged so every existing match keeps compiling.
+pub fn teams_failure_code(error: &TeamsApiError) -> TeamsFailureCode {
+    match error {
+        TeamsApiError::ExpiredToken(_) => TeamsFailureCode::SessionExpired,
+        TeamsApiError::Forbidden(_, body) => {
+            let lc = body.to_ascii_lowercase();
+            if contains_any(
+                &lc,
+                &[
+                    "insufficient_claims",
+                    "insufficient_scope",
+                    "scope",
+                    "permission",
+                ],
+            ) {
+                TeamsFailureCode::MissingTeamsScope
+            } else {
+                TeamsFailureCode::PermissionOrLicence
+            }
+        }
+        TeamsApiError::RateLimited(_)
+        | TeamsApiError::Transient(_)
+        | TeamsApiError::Other(_, _) => TeamsFailureCode::NetworkError,
+        TeamsApiError::InvalidGrant => TeamsFailureCode::RefreshTokenInvalid,
+        // The token-endpoint classifier already resolved the stable code
+        // from the full envelope (`error`, description, `suberror`,
+        // `error_codes`). Re-parsing `detail` here lost `error_codes` and
+        // mistook Conditional Access / permission-class failures for
+        // `Unknown`, so the stored code is the single source of truth.
+        TeamsApiError::ReauthRequired { code, .. } => *code,
+    }
+}
+
+/// Record a typed failure once, at the point it is returned to a caller.
+fn record_api_failure(error: &TeamsApiError) {
+    record_teams_failure(teams_failure_code(error), error.user_message().as_str());
 }
 
 pub fn start_teams_auth_device_code() -> Result<DeviceCodeResponse, String> {
@@ -314,14 +828,24 @@ pub fn start_teams_auth_device_code() -> Result<DeviceCodeResponse, String> {
     })?;
 
     if !status.is_success() {
-        // Bearer hygiene (issue #348): the body may carry the
-        // `device_code` bearer credential, and this Err is error-logged
-        // by the caller — report the body length, never its content.
-        return Err(format!(
-            "Device code request failed with status {} ({}-byte body)",
+        // Parse the OAuth error envelope so a tenant that blocks the
+        // device-code flow gets an actionable message rather than a bare
+        // status number. The body may carry the `device_code` bearer
+        // credential, so it is classified in memory and never logged or
+        // returned (issue #348).
+        let code = if status.is_server_error() || status.as_u16() == 429 {
+            TeamsFailureCode::NetworkError
+        } else {
+            classify_oauth_error_body(&raw_body).unwrap_or(TeamsFailureCode::Unknown)
+        };
+        let failure = TeamsAuthFailure::new(code);
+        log::error!(
+            "{TAG} start_teams_auth_device_code: failed with status {} ({:?})",
             status,
-            raw_body.len()
-        ));
+            code
+        );
+        record_teams_failure(failure.code, &failure.message);
+        return Err(failure.message);
     }
 
     let raw: DeviceCodeResponseRaw = serde_json::from_str(&raw_body).map_err(|e| {
@@ -386,8 +910,8 @@ enum PollAction {
         server_wait: Option<u64>,
         slow_down: bool,
     },
-    /// Stop polling; the string is the user-facing sentence.
-    Fail(String),
+    /// Stop polling; the failure is a classified verdict with a stable code.
+    Fail(TeamsAuthFailure),
 }
 
 /// Pure decision for one device-code token response (issue #797).
@@ -425,24 +949,21 @@ fn classify_device_code_response(status: u16, retry_after: Option<u64>, body: &s
             slow_down: true,
         },
         "authorization_declined" => {
-            PollAction::Fail("Microsoft sign-in was declined in the browser.".to_string())
+            PollAction::Fail(TeamsAuthFailure::new(TeamsFailureCode::CodeDeclined))
         }
-        "expired_token" => PollAction::Fail(
-            "The Microsoft sign-in code expired. Please start sign-in again.".to_string(),
-        ),
+        "expired_token" => PollAction::Fail(TeamsAuthFailure::new(TeamsFailureCode::CodeExpired)),
         // Every other OAuth error code (bad_verification_code,
-        // unauthorized_client, …) is terminal for this code. The server's own
-        // description is the best actionable text; the raw body is logged by
-        // the caller and never shown (issue #974).
+        // unauthorized_client, …) is terminal for this code. Classify on the
+        // documented envelope signals; the raw body is logged by the caller
+        // and never shown (issue #974).
         _ => {
-            let detail = error_resp
-                .error_description
-                .as_deref()
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .unwrap_or(error_resp.error.as_str());
-            let message = format!("Microsoft sign-in failed: {detail}");
-            PollAction::Fail(truncate_for_log(&message))
+            let code = classify_oauth_failure(
+                &error_resp.error,
+                error_resp.error_description.as_deref().unwrap_or_default(),
+                &error_resp.error_codes,
+                error_resp.sub_error.as_deref(),
+            );
+            PollAction::Fail(TeamsAuthFailure::new(code))
         }
     }
 }
@@ -534,6 +1055,8 @@ pub fn poll_teams_auth(device_code: &str, interval: u64) -> Result<TeamsTokens, 
 
             log::info!("{TAG} Successfully authenticated with Microsoft Teams");
 
+            clear_teams_failure();
+
             return Ok(TeamsTokens {
                 access_token: token_resp.access_token,
                 refresh_token: token_resp.refresh_token,
@@ -542,12 +1065,18 @@ pub fn poll_teams_auth(device_code: &str, interval: u64) -> Result<TeamsTokens, 
         }
 
         match classify_device_code_response(status.as_u16(), retry_after, &raw_body) {
-            PollAction::Fail(message) => {
+            PollAction::Fail(failure) => {
                 // The response body is already logged, truncated, by the
                 // `status={}, body={}` debug line above; the user gets the
-                // sentence only — never the raw JSON (issues #797/#974).
-                log::error!("{TAG} poll_teams_auth: {}", message);
-                return Err(message);
+                // classified sentence only — never the raw JSON
+                // (issues #797/#974).
+                log::error!(
+                    "{TAG} poll_teams_auth: {} ({:?})",
+                    failure.message,
+                    failure.code
+                );
+                record_teams_failure(failure.code, &failure.message);
+                return Err(failure.message);
             }
             PollAction::Retry {
                 server_wait,
@@ -604,14 +1133,21 @@ fn classify_token_endpoint_error(status_code: u16, body: &str) -> TeamsApiError 
                 | "invalid_scope" => detail,
                 _ => format!("token endpoint error {}: {}", status_code, detail),
             });
-            match error_resp.error.as_str() {
-                "invalid_grant" => TeamsApiError::InvalidGrant,
-                "interaction_required"
-                | "consent_required"
-                | "invalid_client"
-                | "unauthorized_client"
-                | "invalid_scope" => TeamsApiError::ReauthRequired(detail),
-                _ => TeamsApiError::Transient(detail),
+            let code = classify_oauth_failure(
+                &error_resp.error,
+                error_resp.error_description.as_deref().unwrap_or_default(),
+                &error_resp.error_codes,
+                error_resp.sub_error.as_deref(),
+            );
+            match code {
+                TeamsFailureCode::RefreshTokenInvalid => TeamsApiError::InvalidGrant,
+                TeamsFailureCode::NetworkError => TeamsApiError::Transient(detail),
+                TeamsFailureCode::Unknown => {
+                    // An unrecognised 400 stays retryable: a single
+                    // unclassified response must not end Teams sync.
+                    TeamsApiError::Transient(detail)
+                }
+                _ => TeamsApiError::ReauthRequired { code, detail },
             }
         }
         Err(e) => TeamsApiError::Transient(format!(
@@ -622,7 +1158,40 @@ fn classify_token_endpoint_error(status_code: u16, body: &str) -> TeamsApiError 
     }
 }
 
+/// Microsoft OAuth token endpoint shared by the device-code poll and refresh.
+const TEAMS_TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+
+/// Refresh the Teams session and record the verdict (code only, never a
+/// token) for the Settings card and Diagnostics.
 pub fn refresh_teams_token(tokens: &TeamsTokens) -> Result<TeamsTokens, TeamsApiError> {
+    refresh_teams_token_against(tokens, TEAMS_TOKEN_ENDPOINT)
+}
+
+/// The recording wrapper with the endpoint injected so tests can drive the
+/// real refresh classification + recorded verdict against a loopback server.
+fn refresh_teams_token_against(
+    tokens: &TeamsTokens,
+    token_url: &str,
+) -> Result<TeamsTokens, TeamsApiError> {
+    let result = refresh_teams_token_inner(tokens, token_url);
+    match &result {
+        Ok(_) => {
+            record_teams_refresh("ok");
+            clear_teams_failure();
+        }
+        Err(error) => {
+            let code = teams_failure_code(error);
+            record_teams_refresh(&format!("{:?}", code));
+            record_api_failure(error);
+        }
+    }
+    result
+}
+
+fn refresh_teams_token_inner(
+    tokens: &TeamsTokens,
+    token_url: &str,
+) -> Result<TeamsTokens, TeamsApiError> {
     let refresh_token = tokens
         .refresh_token
         .as_ref()
@@ -637,7 +1206,7 @@ pub fn refresh_teams_token(tokens: &TeamsTokens) -> Result<TeamsTokens, TeamsApi
     ];
 
     let response = client
-        .post("https://login.microsoftonline.com/common/oauth2/v2.0/token")
+        .post(token_url)
         .header("Accept", "application/json")
         .form(&params)
         .send()
@@ -786,14 +1355,35 @@ fn post_status_message_with(
     body: &StatusMessageRequest,
     action: &str,
 ) -> Result<(), TeamsApiError> {
+    post_status_message_to(
+        client,
+        "https://graph.microsoft.com/v1.0/me/presence/setStatusMessage",
+        access_token,
+        body,
+        action,
+    )
+}
+
+/// The POST itself, with the Graph URL injected so tests can exercise the
+/// success/failure classification against a loopback listener.
+fn post_status_message_to(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+    body: &StatusMessageRequest,
+    action: &str,
+) -> Result<(), TeamsApiError> {
     let response = client
-        .post("https://graph.microsoft.com/v1.0/me/presence/setStatusMessage")
+        .post(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .json(body)
         .send()
         .map_err(|e| {
-            TeamsApiError::Transient(format!("Failed to send status message request: {}", e))
+            let error =
+                TeamsApiError::Transient(format!("Failed to send status message request: {}", e));
+            record_api_failure(&error);
+            error
         })?;
 
     let status = response.status();
@@ -810,9 +1400,14 @@ fn post_status_message_with(
             status,
             body_text
         );
-        return Err(classify_teams_status(status_code, retry_after, &body_text));
+        let error = classify_teams_status(status_code, retry_after, &body_text);
+        record_api_failure(&error);
+        return Err(error);
     }
 
+    // A verified Graph write proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
     Ok(())
 }
 
@@ -1193,6 +1788,9 @@ fn post_presence<T: Serialize>(
     body: &T,
     action: &str,
 ) -> Result<(), TeamsApiError> {
+    // Recording is left to the public caller: a 404 from `/me` is the
+    // documented trigger for the `/users/{oid}` fallback, so it must not be
+    // recorded until the fallback also fails (or the 404 is final).
     let response = client
         .post(url)
         .header("Authorization", format!("Bearer {}", access_token))
@@ -1220,6 +1818,9 @@ fn post_presence<T: Serialize>(
         return Err(classify_teams_status(status_code, retry_after, &body_text));
     }
 
+    // A verified Graph write proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
     Ok(())
 }
 
@@ -1246,8 +1847,15 @@ pub fn set_teams_presence(
         activity: activity.to_string(),
         expiration_duration: expiration_duration.to_string(),
     };
-    let client = build_teams_client().map_err(TeamsApiError::Transient)?;
-    match post_presence(
+    let client = match build_teams_client() {
+        Ok(client) => client,
+        Err(e) => {
+            let error = TeamsApiError::Transient(e);
+            record_api_failure(&error);
+            return Err(error);
+        }
+    };
+    let result = match post_presence(
         &client,
         access_token,
         "https://graph.microsoft.com/v1.0/me/presence/setPresence",
@@ -1255,14 +1863,8 @@ pub fn set_teams_presence(
         "set presence",
     ) {
         Ok(()) => Ok(()),
-        Err(TeamsApiError::Other(404, _)) => {
-            let oid = graph_oid_from_access_token(access_token).map_err(|e| {
-                TeamsApiError::Other(
-                    404,
-                    format!("failed to resolve oid for /users fallback: {}", e),
-                )
-            })?;
-            post_presence(
+        Err(TeamsApiError::Other(404, _)) => match graph_oid_from_access_token(access_token) {
+            Ok(oid) => post_presence(
                 &client,
                 access_token,
                 &format!(
@@ -1271,10 +1873,18 @@ pub fn set_teams_presence(
                 ),
                 &body,
                 "set presence",
-            )
-        }
+            ),
+            Err(e) => Err(TeamsApiError::Other(
+                404,
+                format!("failed to resolve oid for /users fallback: {}", e),
+            )),
+        },
         Err(e) => Err(e),
+    };
+    if let Err(error) = &result {
+        record_api_failure(error);
     }
+    result
 }
 
 /// Clears the app's Teams presence session via the Graph clearPresence
@@ -1301,7 +1911,7 @@ fn clear_teams_presence_with(
     let body = ClearPresenceRequest {
         session_id: MICROSOFT_GRAPH_CLIENT_ID.to_string(),
     };
-    match post_presence(
+    let result = match post_presence(
         client,
         access_token,
         "https://graph.microsoft.com/v1.0/me/presence/clearPresence",
@@ -1309,14 +1919,8 @@ fn clear_teams_presence_with(
         "clear presence",
     ) {
         Ok(()) => Ok(()),
-        Err(TeamsApiError::Other(404, _)) => {
-            let oid = graph_oid_from_access_token(access_token).map_err(|e| {
-                TeamsApiError::Other(
-                    404,
-                    format!("failed to resolve oid for /users fallback: {}", e),
-                )
-            })?;
-            match post_presence(
+        Err(TeamsApiError::Other(404, _)) => match graph_oid_from_access_token(access_token) {
+            Ok(oid) => match post_presence(
                 client,
                 access_token,
                 &format!(
@@ -1328,24 +1932,52 @@ fn clear_teams_presence_with(
             ) {
                 Ok(()) => Ok(()),
                 // 404 = the session is already gone — documented success.
-                Err(TeamsApiError::Other(404, _)) => Ok(()),
+                Err(TeamsApiError::Other(404, _)) => {
+                    clear_teams_failure();
+                    Ok(())
+                }
                 Err(e) => Err(e),
-            }
-        }
+            },
+            Err(e) => Err(TeamsApiError::Other(
+                404,
+                format!("failed to resolve oid for /users fallback: {}", e),
+            )),
+        },
         Err(e) => Err(e),
+    };
+    if let Err(error) = &result {
+        record_api_failure(error);
     }
+    result
 }
 
 /// Reads the user's Teams presence via the Graph getPresence endpoint
 /// (issue #3.0-P2). Requires `Presence.Read` (now in the scope string).
 pub fn get_teams_presence(access_token: &str) -> Result<PresenceInfo, TeamsApiError> {
     let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    get_teams_presence_from(
+        &client,
+        "https://graph.microsoft.com/v1.0/me/presence",
+        access_token,
+    )
+}
 
+/// The presence GET with its URL injected so tests can exercise the
+/// success path against a loopback listener.
+fn get_teams_presence_from(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+) -> Result<PresenceInfo, TeamsApiError> {
     let response = client
-        .get("https://graph.microsoft.com/v1.0/me/presence")
+        .get(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
-        .map_err(|e| TeamsApiError::Transient(format!("Failed to get Teams presence: {}", e)))?;
+        .map_err(|e| {
+            let error = TeamsApiError::Transient(format!("Failed to get Teams presence: {}", e));
+            record_api_failure(&error);
+            error
+        })?;
 
     let status = response.status();
     let status_code = status.as_u16();
@@ -1360,11 +1992,20 @@ pub fn get_teams_presence(access_token: &str) -> Result<PresenceInfo, TeamsApiEr
             status,
             body_text
         );
-        return Err(classify_teams_status(status_code, retry_after, &body_text));
+        let error = classify_teams_status(status_code, retry_after, &body_text);
+        record_api_failure(&error);
+        return Err(error);
     }
 
-    parse_presence_body(&body_text)
-        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse presence: {}", e)))
+    let presence = parse_presence_body(&body_text).map_err(|e| {
+        let error = TeamsApiError::Other(200, format!("Failed to parse presence: {}", e));
+        record_api_failure(&error);
+        error
+    })?;
+    // A verified Graph read proves the stored session works, so it clears a
+    // prior transient failure instead of leaving stale guidance on the card.
+    clear_teams_failure();
+    Ok(presence)
 }
 
 /// Issue #876: the user's mailbox working hours, as defined by Outlook /
@@ -1382,11 +2023,30 @@ pub fn get_teams_presence(access_token: &str) -> Result<PresenceInfo, TeamsApiEr
 /// refuses the scope fails with a [`TeamsApiError::Forbidden`] which the
 /// import command translates into the "try reconnecting Teams" message
 /// rather than a panic.
+///
+/// `MailboxSettings.Read` is an optional fail-open scope, so a failure here is
+/// returned to the caller without recording it as the process-wide Teams
+/// failure — a tenant refusing working hours must not mark a healthy presence
+/// session as broken. A successful read still clears any prior recorded
+/// failure, like every other verified Graph call.
 pub fn get_working_hours(access_token: &str) -> Result<WorkingHours, TeamsApiError> {
     let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    get_working_hours_from(
+        &client,
+        "https://graph.microsoft.com/v1.0/me/mailboxSettings/workingHours",
+        access_token,
+    )
+}
 
+/// The working-hours GET with its URL injected so tests can exercise the
+/// optional-scope failure and success paths against a loopback listener.
+fn get_working_hours_from(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+) -> Result<WorkingHours, TeamsApiError> {
     let response = client
-        .get("https://graph.microsoft.com/v1.0/me/mailboxSettings/workingHours")
+        .get(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
         .map_err(|e| TeamsApiError::Transient(format!("Failed to get working hours: {}", e)))?;
@@ -1407,11 +2067,14 @@ pub fn get_working_hours(access_token: &str) -> Result<WorkingHours, TeamsApiErr
         // session that has not yet re-consented gets `insufficient_scope`
         // for `MailboxSettings.Read`. The import command maps it to a
         // user-visible reconnect prompt; we keep the typed error here.
+        // Deliberately no record_api_failure: this is an optional scope.
         return Err(classify_teams_status(status_code, None, &body_text));
     }
 
-    parse_working_hours_body(&body_text)
-        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse working hours: {}", e)))
+    let working = parse_working_hours_body(&body_text)
+        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse working hours: {}", e)))?;
+    clear_teams_failure();
+    Ok(working)
 }
 
 /// Issue #876: the parsed `mailboxSettings.workingHours` payload. Only the
@@ -1586,8 +2249,15 @@ pub fn set_user_preferred_presence(
         activity: activity.to_string(),
         expiration_duration: expiration_duration.to_string(),
     };
-    let client = build_teams_client().map_err(TeamsApiError::Transient)?;
-    match post_presence(
+    let client = match build_teams_client() {
+        Ok(client) => client,
+        Err(e) => {
+            let error = TeamsApiError::Transient(e);
+            record_api_failure(&error);
+            return Err(error);
+        }
+    };
+    let result = match post_presence(
         &client,
         access_token,
         "https://graph.microsoft.com/v1.0/me/presence/setUserPreferredPresence",
@@ -1595,14 +2265,8 @@ pub fn set_user_preferred_presence(
         "set user preferred presence",
     ) {
         Ok(()) => Ok(()),
-        Err(TeamsApiError::Other(404, _)) => {
-            let oid = graph_oid_from_access_token(access_token).map_err(|e| {
-                TeamsApiError::Other(
-                    404,
-                    format!("failed to resolve oid for /users fallback: {}", e),
-                )
-            })?;
-            post_presence(
+        Err(TeamsApiError::Other(404, _)) => match graph_oid_from_access_token(access_token) {
+            Ok(oid) => post_presence(
                 &client,
                 access_token,
                 &format!(
@@ -1611,10 +2275,18 @@ pub fn set_user_preferred_presence(
                 ),
                 &body,
                 "set user preferred presence",
-            )
-        }
+            ),
+            Err(e) => Err(TeamsApiError::Other(
+                404,
+                format!("failed to resolve oid for /users fallback: {}", e),
+            )),
+        },
         Err(e) => Err(e),
+    };
+    if let Err(error) = &result {
+        record_api_failure(error);
     }
+    result
 }
 
 /// Issue #866: clears the preferred presence set by
@@ -1642,7 +2314,7 @@ fn clear_user_preferred_presence_with(
     // docs show for a "clear my preferred presence" POST. There is no
     // documented request schema, so the absence of a typed body matches the
     // endpoint shape rather than introducing a new one-off struct.
-    match post_presence(
+    let result = match post_presence(
         client,
         access_token,
         "https://graph.microsoft.com/v1.0/me/presence/clearUserPreferredPresence",
@@ -1652,7 +2324,11 @@ fn clear_user_preferred_presence_with(
         Ok(()) => Ok(()),
         Err(TeamsApiError::Other(404, _)) => Ok(()),
         Err(e) => Err(e),
+    };
+    if let Err(error) = &result {
+        record_api_failure(error);
     }
+    result
 }
 
 #[cfg(test)]
@@ -1663,6 +2339,10 @@ mod tests {
         DeviceCodeResponse, TeamsTokens, MICROSOFT_GRAPH_CLIENT_ID, MICROSOFT_GRAPH_SCOPES,
     };
     use crate::polling::{ErrorEventPayload, ErrorRecovery, ErrorSeverity};
+
+    /// Serialises the few tests that read/write the process-wide failure
+    /// snapshot, so parallel test threads cannot observe each other's verdict.
+    static GLOBAL_FAILURE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Why a source scan survives here (issue #778 allows exactly this
     /// shape): the invariant is that `SECURITY.md` names the borrowed identity and exact scope set; doc-to-code agreement is not runtime behaviour, so the match is pinned at the source.
@@ -1730,7 +2410,10 @@ mod tests {
                 ErrorRecovery::ReconnectRequired,
             ),
             (
-                TeamsApiError::ReauthRequired("consent_required".to_string()),
+                TeamsApiError::ReauthRequired {
+                    code: super::TeamsFailureCode::AdminConsentRequired,
+                    detail: "consent_required".to_string(),
+                },
                 ErrorSeverity::Error,
                 ErrorRecovery::ReconnectRequired,
             ),
@@ -1783,7 +2466,7 @@ mod tests {
                 TeamsApiError::ExpiredToken(401),
                 serde_json::json!({
                     "source": "teams",
-                    "message": "Your Microsoft Teams sign-in has expired. Reconnect Teams in Settings.",
+                    "message": "Your Microsoft Teams session expired. Reconnect Microsoft Teams to refresh it.",
                     "severity": "error",
                     "recovery": "reconnect_required"
                 }),
@@ -1908,23 +2591,64 @@ mod tests {
             ),
             TeamsApiError::InvalidGrant
         ));
-        for code in [
-            "interaction_required",
-            "consent_required",
-            "invalid_client",
-            "unauthorized_client",
-            "invalid_scope",
+        for (error, expected) in [
+            (
+                "interaction_required",
+                super::TeamsFailureCode::ConditionalAccessRequired,
+            ),
+            (
+                "consent_required",
+                super::TeamsFailureCode::AdminConsentRequired,
+            ),
+            (
+                "invalid_client",
+                super::TeamsFailureCode::PermissionOrLicence,
+            ),
+            (
+                "unauthorized_client",
+                super::TeamsFailureCode::PermissionOrLicence,
+            ),
+            ("invalid_scope", super::TeamsFailureCode::MissingTeamsScope),
         ] {
             let body =
-                format!(r#"{{"error":"{code}","error_description":"user interaction needed"}}"#);
+                format!(r#"{{"error":"{error}","error_description":"user interaction needed"}}"#);
             match classify_token_endpoint_error(400, &body) {
-                TeamsApiError::ReauthRequired(detail) => assert!(
-                    detail.contains(code),
-                    "reauth detail must name the code ({code}): {detail}"
-                ),
-                other => panic!("expected ReauthRequired for {code}, got {other:?}"),
+                TeamsApiError::ReauthRequired { code, detail } => {
+                    assert_eq!(
+                        code, expected,
+                        "the classified code must survive the token endpoint ({error})"
+                    );
+                    assert!(
+                        detail.contains(error),
+                        "reauth detail must name the code ({error}): {detail}"
+                    );
+                    assert_eq!(
+                        super::teams_failure_code(&TeamsApiError::ReauthRequired { code, detail }),
+                        expected
+                    );
+                }
+                other => panic!("expected ReauthRequired for {error}, got {other:?}"),
             }
         }
+        // A Conditional Access signal present only in `error_codes` must not
+        // be re-parsed away into `Unknown`: the stored code is what health
+        // and Diagnostics report.
+        let conditional = classify_token_endpoint_error(
+            400,
+            r#"{"error":"invalid_request","error_codes":[50076],"error_description":"sign-in could not be completed"}"#,
+        );
+        assert_eq!(
+            super::teams_failure_code(&conditional),
+            super::TeamsFailureCode::ConditionalAccessRequired,
+            "error_codes [50076] must be recorded as Conditional Access, not Unknown"
+        );
+        assert!(matches!(
+            conditional,
+            TeamsApiError::ReauthRequired {
+                code: super::TeamsFailureCode::ConditionalAccessRequired,
+                ..
+            }
+        ));
         assert!(matches!(
             classify_token_endpoint_error(
                 400,
@@ -1948,7 +2672,7 @@ mod tests {
             400,
             &format!(r#"{{"error":"interaction_required","error_description":"{description}"}}"#),
         );
-        assert!(matches!(&reauth, TeamsApiError::ReauthRequired(_)));
+        assert!(matches!(&reauth, TeamsApiError::ReauthRequired { .. }));
         assert_eq!(
             reauth.to_string(),
             format!(
@@ -2811,61 +3535,65 @@ mod tests {
                 slow_down: true
             }
         );
-        // `expired_token` still ends the flow — with a sentence, not a body.
+        // `expired_token` still ends the flow — with a classified sentence.
         match classify(
             400,
             None,
             r#"{"error":"expired_token","error_description":"the code expired"}"#,
         ) {
-            PollAction::Fail(message) => {
+            PollAction::Fail(failure) => {
+                assert_eq!(failure.code, super::TeamsFailureCode::CodeExpired);
                 assert!(
-                    message.contains("expired"),
-                    "must name the cause: {message}"
+                    failure.message.contains("expired"),
+                    "must name the cause: {}",
+                    failure.message
                 );
                 assert!(
-                    !message.contains('{'),
-                    "a raw JSON body must never reach the user: {message}"
-                );
-                assert!(
-                    !message.contains("raw body"),
-                    "the old (raw body: …) suffix must be gone: {message}"
+                    !failure.message.contains('{'),
+                    "a raw JSON body must never reach the user: {}",
+                    failure.message
                 );
             }
             other => panic!("expired_token must end the flow, got {other:?}"),
         }
         match classify(400, None, r#"{"error":"authorization_declined"}"#) {
-            PollAction::Fail(message) => {
-                assert!(message.contains("declined"), "got: {message}");
-                assert!(!message.contains('{'), "got: {message}");
+            PollAction::Fail(failure) => {
+                assert_eq!(failure.code, super::TeamsFailureCode::CodeDeclined);
+                assert!(
+                    failure.message.contains("declined"),
+                    "got: {}",
+                    failure.message
+                );
+                assert!(!failure.message.contains('{'), "got: {}", failure.message);
             }
             other => panic!("authorization_declined must end the flow, got {other:?}"),
         }
-        // An unknown code carries the server's description, never the JSON.
+        // An unknown code is classified as unknown, never echoed raw.
         match classify(
             400,
             None,
             r#"{"error":"bad_verification_code","error_description":"The device code is invalid"}"#,
         ) {
-            PollAction::Fail(message) => {
+            PollAction::Fail(failure) => {
+                assert_eq!(failure.code, super::TeamsFailureCode::Unknown);
                 assert!(
-                    message.contains("The device code is invalid"),
-                    "got: {message}"
+                    !failure.message.contains('{'),
+                    "a raw JSON body must never reach the user: {}",
+                    failure.message
                 );
                 assert!(
-                    !message.contains('{'),
-                    "a raw JSON body must never reach the user: {message}"
-                );
-                assert!(
-                    !message.contains("raw body"),
-                    "the old (raw body: …) suffix must be gone: {message}"
+                    !failure.message.contains("The device code is invalid"),
+                    "the server description is log-only: {}",
+                    failure.message
                 );
             }
             other => panic!("bad_verification_code must end the flow, got {other:?}"),
         }
-        // …and falls back to the code itself when it carries no description.
+        // A bare client rejection without any signal is honestly classified
+        // as needing an administrator/licence fix, not a retry.
         match classify(400, None, r#"{"error":"unauthorized_client"}"#) {
-            PollAction::Fail(message) => {
-                assert!(message.contains("unauthorized_client"), "got: {message}")
+            PollAction::Fail(failure) => {
+                assert_eq!(failure.code, super::TeamsFailureCode::PermissionOrLicence);
             }
             other => panic!("unauthorized_client must end the flow, got {other:?}"),
         }
@@ -2873,20 +3601,21 @@ mod tests {
 
     #[test]
     fn device_code_failure_bounds_untrusted_description() {
-        use super::{classify_device_code_response, truncate_for_log, PollAction};
+        use super::{classify_device_code_response, PollAction};
 
+        // An untrusted, 300-char server description must never be echoed;
+        // the user gets the classified sentence instead.
         let description = "d".repeat(300);
         let body =
             format!(r#"{{"error":"bad_verification_code","error_description":"{description}"}}"#);
-        let message = match classify_device_code_response(400, None, &body) {
-            PollAction::Fail(message) => message,
+        let failure = match classify_device_code_response(400, None, &body) {
+            PollAction::Fail(failure) => failure,
             other => panic!("expected terminal device-code failure, got {other:?}"),
         };
 
-        assert_eq!(
-            message,
-            truncate_for_log(&format!("Microsoft sign-in failed: {description}"))
-        );
+        assert_eq!(failure.code, super::TeamsFailureCode::Unknown);
+        assert!(!failure.message.contains(&description));
+        assert!(failure.message.len() < 300);
     }
 
     /// Issue #797: the retry path is bounded. A server `Retry-After` (clamped
@@ -2925,7 +3654,10 @@ mod tests {
             TeamsApiError::RateLimited(Some(120)),
             TeamsApiError::RateLimited(None),
             TeamsApiError::InvalidGrant,
-            TeamsApiError::ReauthRequired("interaction_required - consent".to_string()),
+            TeamsApiError::ReauthRequired {
+                code: super::TeamsFailureCode::ConditionalAccessRequired,
+                detail: "interaction_required - consent".to_string(),
+            },
             TeamsApiError::Transient("server error 503: <html>".to_string()),
             TeamsApiError::Other(418, body.to_string()),
         ];
@@ -2979,13 +3711,9 @@ mod tests {
             .user_message()
             .contains("Insufficient privileges"));
 
-        // The 403 remedy names the permission AND the licence, and says why
-        // re-authenticating is not the answer.
+        // The 403 remedy names the licence and says why re-authenticating is
+        // not the answer on its own.
         let forbidden = TeamsApiError::Forbidden(403, body.to_string()).user_message();
-        assert!(
-            forbidden.contains("Presence.ReadWrite"),
-            "the permission must be named: {forbidden}"
-        );
         assert!(
             forbidden.to_lowercase().contains("licen"),
             "the licence must be named: {forbidden}"
@@ -2995,15 +3723,31 @@ mod tests {
             "the 403 must rule out re-auth: {forbidden}"
         );
 
-        // All dead-token variants share the re-auth sentence, and `Other`
-        // keeps the status code for diagnosis.
+        // A scope failure names the permission and asks for a reconnect.
+        let scope = TeamsApiError::Forbidden(403, r#"{"error":"insufficient_claims"}"#.to_string())
+            .user_message();
+        assert!(
+            scope.to_lowercase().contains("permission"),
+            "the scope failure must name the permission: {scope}"
+        );
+        assert!(scope.contains("Reconnect Microsoft Teams"));
+
+        // Dead-token variants each name their own truthful remedy.
         assert_eq!(
             TeamsApiError::ExpiredToken(401).user_message(),
-            TeamsApiError::InvalidGrant.user_message()
+            super::TeamsFailureCode::SessionExpired.user_message()
         );
         assert_eq!(
-            TeamsApiError::ReauthRequired("interaction_required".to_string()).user_message(),
-            TeamsApiError::InvalidGrant.user_message()
+            TeamsApiError::InvalidGrant.user_message(),
+            super::TeamsFailureCode::RefreshTokenInvalid.user_message()
+        );
+        assert_eq!(
+            TeamsApiError::ReauthRequired {
+                code: super::TeamsFailureCode::ConditionalAccessRequired,
+                detail: "interaction_required".to_string(),
+            }
+            .user_message(),
+            super::TeamsFailureCode::ConditionalAccessRequired.user_message()
         );
         assert!(TeamsApiError::Other(418, body.to_string())
             .user_message()
@@ -3210,6 +3954,530 @@ mod tests {
             super::parse_offset_to_minutes("-99:00"),
             None,
             "hour 99 invalid"
+        );
+    }
+
+    // ── V6-14: stable failure classification + truthful health ──────────
+    fn classified(error: &str, description: &str) -> super::TeamsFailureCode {
+        super::classify_oauth_failure(error, description, &[], None)
+    }
+
+    #[test]
+    fn classifies_device_code_disabled_for_new_tenant_policy() {
+        // A tenant that turns the device-code flow off typically reports
+        // `unauthorized_client`/`invalid_client` plus a description naming
+        // the flow and that it is disabled. The description alone is enough;
+        // no AADSTS number is required for this classification.
+        for (error, description) in [
+            (
+                "unauthorized_client",
+                "Device code flow has been disabled by your administrator.",
+            ),
+            (
+                "invalid_client",
+                "The device flow is not enabled for this tenant.",
+            ),
+            (
+                "access_denied",
+                "Device code flow is blocked by a tenant policy.",
+            ),
+        ] {
+            assert_eq!(
+                classified(error, description),
+                super::TeamsFailureCode::DeviceCodeFlowDisabled,
+                "must classify {error} / {description}"
+            );
+        }
+    }
+
+    #[test]
+    fn classifies_admin_consent_from_description_and_suberror() {
+        assert_eq!(
+            classified(
+                "consent_required",
+                "AADSTS65001: The user or administrator has not consented to use the application. Send an interactive authorization request for this user and resource."
+            ),
+            super::TeamsFailureCode::AdminConsentRequired
+        );
+        // Some tenants put the actionable signal in `suberror` and use the
+        // generic `invalid_grant` code.
+        let body = r#"{"error":"invalid_grant","suberror":"consent_required","error_description":"user has not consented"}"#;
+        assert_eq!(
+            super::classify_oauth_error_body(body),
+            Some(super::TeamsFailureCode::AdminConsentRequired)
+        );
+        // AADSTS65001 with no suberror and generic `invalid_grant` still
+        // names the admin-consent condition in its description.
+        let body = r#"{"error":"invalid_grant","error_description":"AADSTS65001: The user or administrator has not consented to use the application. Send an interactive authorization request for this user and resource."}"#;
+        assert_eq!(
+            super::classify_oauth_error_body(body),
+            Some(super::TeamsFailureCode::AdminConsentRequired)
+        );
+        // Admin-approval phrasing without the OAuth code also classifies.
+        assert_eq!(
+            classified(
+                "access_denied",
+                "This app needs administrator approval for your organisation."
+            ),
+            super::TeamsFailureCode::AdminConsentRequired
+        );
+    }
+
+    #[test]
+    fn classifies_conditional_access_and_mfa() {
+        assert_eq!(
+            classified(
+                "interaction_required",
+                "AADSTS50076: Due to a configuration change made by your administrator, you must use multi-factor authentication to access the resource."
+            ),
+            super::TeamsFailureCode::ConditionalAccessRequired
+        );
+        assert_eq!(
+            classified(
+                "access_denied",
+                "Access blocked by a Conditional Access policy; strong authentication is required."
+            ),
+            super::TeamsFailureCode::ConditionalAccessRequired
+        );
+        // A Conditional Access signal carried only in the numeric error_codes
+        // array still classifies when error and description are generic.
+        for code in [50076, 50079, 50158] {
+            let body = format!(
+                r#"{{"error":"invalid_request","error_codes":[{code}],"error_description":"sign-in could not be completed"}}"#
+            );
+            assert_eq!(
+                super::classify_oauth_error_body(&body),
+                Some(super::TeamsFailureCode::ConditionalAccessRequired),
+                "error_codes [{code}] must classify as Conditional Access even with a generic description"
+            );
+        }
+        // Unknown numbers are not interpreted and near-miss values must not
+        // substring-match the three known codes.
+        for code in [500760, 150076, 700082] {
+            let body = format!(
+                r#"{{"error":"invalid_request","error_codes":[{code}],"error_description":"sign-in could not be completed"}}"#
+            );
+            assert_eq!(
+                super::classify_oauth_error_body(&body),
+                Some(super::TeamsFailureCode::Unknown),
+                "error_codes [{code}] must stay unclassified"
+            );
+        }
+    }
+
+    #[test]
+    fn classifies_expired_code_refresh_token_and_network_failures() {
+        assert_eq!(
+            classified("expired_token", "the code expired"),
+            super::TeamsFailureCode::CodeExpired
+        );
+        assert_eq!(
+            classified(
+                "invalid_grant",
+                "AADSTS700082: The refresh token has expired due to inactivity."
+            ),
+            super::TeamsFailureCode::RefreshTokenInvalid
+        );
+        assert_eq!(
+            classified("invalid_grant", "refresh token was revoked"),
+            super::TeamsFailureCode::RefreshTokenInvalid
+        );
+        assert_eq!(
+            classified("temporarily_unavailable", "try again shortly"),
+            super::TeamsFailureCode::NetworkError
+        );
+        assert_eq!(
+            classified("server_error", "the service is unavailable"),
+            super::TeamsFailureCode::NetworkError
+        );
+    }
+
+    #[test]
+    fn classifies_missing_scope_and_permission_licence() {
+        assert_eq!(
+            classified(
+                "invalid_scope",
+                "the requested scope Presence.ReadWrite was not granted"
+            ),
+            super::TeamsFailureCode::MissingTeamsScope
+        );
+        assert_eq!(
+            super::teams_failure_code(&super::TeamsApiError::Forbidden(
+                403,
+                r#"{"error":{"code":"Forbidden","message":"Insufficient privileges to complete the operation."}}"#.to_string()
+            )),
+            super::TeamsFailureCode::PermissionOrLicence
+        );
+        assert_eq!(
+            super::teams_failure_code(&super::TeamsApiError::Forbidden(
+                403,
+                r#"{"error":{"code":"Forbidden","message":"insufficient_claims"}}"#.to_string()
+            )),
+            super::TeamsFailureCode::MissingTeamsScope
+        );
+    }
+
+    /// Build a decodable Teams access token whose `scp` claim is `scopes`.
+    fn fake_token_with_scopes(scopes: &str) -> String {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine as _;
+        let payload = URL_SAFE_NO_PAD.encode(format!(r#"{{"scp":"{scopes}"}}"#));
+        format!("h.{payload}.s")
+    }
+
+    /// A recorded failure with a fixed timestamp, for the pure builder.
+    fn failure(code: super::TeamsFailureCode) -> super::RecordedFailure {
+        super::RecordedFailure {
+            code,
+            message: code.user_message().to_string(),
+            at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn connection_health_is_truthful_about_dead_sessions() {
+        let healthy = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+        let health = super::connection_health_from(Some(&healthy), None, None);
+        assert_eq!(health.session_state, super::TeamsSessionState::Connected);
+        assert!(health.token_present);
+        assert!(health.missing_required_scopes.is_empty());
+        assert!(health.last_failure_code.is_none());
+
+        // A dead refresh token must never report Connected.
+        let revoked = failure(super::TeamsFailureCode::RefreshTokenInvalid);
+        let health = super::connection_health_from(Some(&healthy), Some(&revoked), None);
+        assert_eq!(
+            health.session_state,
+            super::TeamsSessionState::ReauthRequired
+        );
+        assert!(!health.token_expired);
+        assert_eq!(
+            health.last_failure_code,
+            Some(super::TeamsFailureCode::RefreshTokenInvalid)
+        );
+        assert!(health.last_failure_message.is_some());
+
+        // An admin/licence failure is ActionRequired, not a user reconnect loop.
+        let consent = failure(super::TeamsFailureCode::AdminConsentRequired);
+        let health = super::connection_health_from(Some(&healthy), Some(&consent), None);
+        assert_eq!(
+            health.session_state,
+            super::TeamsSessionState::ActionRequired
+        );
+
+        // A network failure is not a dead session: the token stays Connected
+        // and the verdict is still visible for the card to explain.
+        let offline = failure(super::TeamsFailureCode::NetworkError);
+        let health = super::connection_health_from(Some(&healthy), Some(&offline), None);
+        assert_eq!(health.session_state, super::TeamsSessionState::Connected);
+        assert_eq!(
+            health.last_failure_code,
+            Some(super::TeamsFailureCode::NetworkError)
+        );
+
+        // A scope missing from the stored token is visible, but only the
+        // required scopes are flagged (optional scopes stay optional).
+        let narrow = super::TeamsTokens {
+            access_token: fake_token_with_scopes("Presence.Read offline_access"),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+        let health = super::connection_health_from(Some(&narrow), None, None);
+        assert_eq!(
+            health.missing_required_scopes,
+            vec!["Presence.ReadWrite".to_string()]
+        );
+        assert_eq!(health.session_state, super::TeamsSessionState::Connected);
+
+        // No token is disconnected, never "connected".
+        let health = super::connection_health_from(None, None, None);
+        assert_eq!(health.session_state, super::TeamsSessionState::Disconnected);
+        assert!(!health.token_present);
+    }
+
+    #[test]
+    fn expired_access_token_is_expired_not_connected() {
+        let expired = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: chrono::Utc::now() - chrono::Duration::minutes(5),
+        };
+        let health = super::connection_health_from(Some(&expired), None, None);
+        assert!(health.token_expired);
+        assert_eq!(health.session_state, super::TeamsSessionState::Expired);
+    }
+
+    #[test]
+    fn refresh_verdict_is_reported_without_a_token_value() {
+        const SECRET_REFRESH: &str = "rt-SECRET-0987654321";
+        let healthy = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some(SECRET_REFRESH.to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+        let refresh = super::RecordedRefresh {
+            outcome: "ok".to_string(),
+            at: chrono::Utc::now(),
+        };
+        let health = super::connection_health_from(Some(&healthy), None, Some(&refresh));
+        assert_eq!(health.last_refresh_outcome.as_deref(), Some("ok"));
+        assert!(health.last_refresh_at.is_some());
+
+        // The whole health payload must be safe to paste into a bug report:
+        // nothing in its serialized form may be either token value.
+        let json = serde_json::to_string(&health).expect("serialize health");
+        assert!(!json.contains(&healthy.access_token));
+        assert!(!json.contains(SECRET_REFRESH));
+        // …but it does carry the presence flag the card reads.
+        assert!(json.contains("\"refreshTokenPresent\":true"));
+    }
+
+    /// Serve one HTTP response on loopback and return (url, server handle).
+    fn loopback_responder(
+        status_line: &'static str,
+        body: &'static str,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port must be available");
+        let port = listener
+            .local_addr()
+            .expect("a bound listener has an address")
+            .port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("the client must connect");
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let response = format!(
+                "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("the loopback response must write");
+            stream.flush().ok();
+        });
+        (format!("http://127.0.0.1:{port}/test"), server)
+    }
+
+    /// A verified Graph read or write clears a previously recorded transient
+    /// failure, so one offline poll cannot leave "Microsoft could not be
+    /// reached" guidance on the card after the session is working again.
+    #[test]
+    fn successful_graph_calls_clear_a_recorded_transient_failure() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        let failure = || {
+            super::record_teams_failure(
+                super::TeamsFailureCode::NetworkError,
+                "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+            );
+            assert!(super::failure_snapshot().is_some());
+        };
+
+        failure();
+        let (url, server) = loopback_responder("200 OK", "");
+        let body = super::status_message_request("track", None);
+        assert!(
+            super::post_status_message_to(&client, &url, "token", &body, "set").is_ok(),
+            "a 200 status-message write is a verified success"
+        );
+        server.join().expect("loopback thread must not panic");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful status-message POST must clear the prior failure"
+        );
+
+        failure();
+        let (url, server) = loopback_responder("200 OK", "");
+        let presence_body = serde_json::json!({});
+        super::post_presence(&client, "token", &url, &presence_body, "set presence")
+            .expect("a 200 presence write is a verified success");
+        server.join().expect("loopback thread must not panic");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful presence POST must clear the prior failure"
+        );
+
+        failure();
+        let (url, server) = loopback_responder(
+            "200 OK",
+            r#"{"availability":"Available","activity":"Available"}"#,
+        );
+        let presence = super::get_teams_presence_from(&client, &url, "token")
+            .expect("a 200 presence read with a valid body succeeds");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(presence.availability, "available");
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful presence GET must clear the prior failure"
+        );
+    }
+
+    /// V6-14 reviewer-2: the refresh path must record the code the full
+    /// token-endpoint envelope classified, not a re-parse of the truncated
+    /// `detail`. `error_codes: [50076]` with a generic description is
+    /// Conditional Access, and a generic `unauthorized_client` is a
+    /// permission/licence failure — neither may land as `Unknown`.
+    #[test]
+    fn refresh_records_the_classified_token_endpoint_code() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let tokens = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some("refresh-token".to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+
+        let (url, server) = loopback_responder(
+            "400 Bad Request",
+            r#"{"error":"invalid_request","error_codes":[50076],"error_description":"sign-in could not be completed"}"#,
+        );
+        let err = super::refresh_teams_token_against(&tokens, &url)
+            .expect_err("a 400 token response must fail the refresh");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::ConditionalAccessRequired
+        );
+        let recorded = super::failure_snapshot().expect("the failure must be recorded");
+        assert_eq!(
+            recorded.code,
+            super::TeamsFailureCode::ConditionalAccessRequired
+        );
+        let refresh = super::refresh_snapshot().expect("the refresh verdict must be recorded");
+        assert_eq!(refresh.outcome, "ConditionalAccessRequired");
+
+        let (url, server) = loopback_responder(
+            "400 Bad Request",
+            r#"{"error":"unauthorized_client","error_description":"The client is not authorised"}"#,
+        );
+        let err = super::refresh_teams_token_against(&tokens, &url)
+            .expect_err("a 400 token response must fail the refresh");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::PermissionOrLicence
+        );
+        let recorded = super::failure_snapshot().expect("the failure must be recorded");
+        assert_eq!(
+            recorded.code,
+            super::TeamsFailureCode::PermissionOrLicence,
+            "generic unauthorized_client must record PermissionOrLicence, not Unknown"
+        );
+        let refresh = super::refresh_snapshot().expect("the refresh verdict must be recorded");
+        assert_eq!(refresh.outcome, "PermissionOrLicence");
+    }
+
+    /// V6-14 reviewer-2: `MailboxSettings.Read` is an optional fail-open scope.
+    /// A tenant refusing working hours must not poison the process-wide Teams
+    /// health snapshot (no Forbidden -> MissingTeamsScope/PermissionOrLicence
+    /// -> ReauthRequired/ActionRequired on a healthy presence session), and an
+    /// existing recorded failure must stay as it was.
+    #[test]
+    fn optional_working_hours_failure_does_not_poison_teams_health() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        let healthy = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+
+        super::clear_teams_failure();
+        let (url, server) = loopback_responder(
+            "403 Forbidden",
+            r#"{"error":{"code":"ErrorAccessDenied","message":"Insufficient scope: MailboxSettings.Read"}}"#,
+        );
+        let err = super::get_working_hours_from(&client, &url, "token")
+            .expect_err("a 403 working-hours response must fail the import");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::MissingTeamsScope
+        );
+        assert!(
+            super::failure_snapshot().is_none(),
+            "an optional working-hours 403 must not record a Teams failure"
+        );
+        let health =
+            super::connection_health_from(Some(&healthy), super::failure_snapshot().as_ref(), None);
+        assert_eq!(health.session_state, super::TeamsSessionState::Connected);
+        assert!(health.last_failure_code.is_none());
+
+        super::record_teams_failure(
+            super::TeamsFailureCode::NetworkError,
+            "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+        );
+        let before = super::failure_snapshot().expect("the seeded failure must exist");
+        let (url, server) = loopback_responder(
+            "403 Forbidden",
+            r#"{"error":{"code":"ErrorAccessDenied","message":"MailboxSettings.Read denied"}}"#,
+        );
+        let err = super::get_working_hours_from(&client, &url, "token")
+            .expect_err("a 403 working-hours response must fail the import");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::PermissionOrLicence
+        );
+        let after = super::failure_snapshot().expect("the seeded failure must remain");
+        assert_eq!(
+            after.code, before.code,
+            "an optional working-hours failure must not overwrite the recorded failure"
+        );
+        assert_eq!(after.at, before.at);
+    }
+
+    /// A successful optional working-hours read is still a verified Graph
+    /// call, so it clears any previously recorded Teams failure.
+    #[test]
+    fn successful_working_hours_read_clears_a_recorded_failure() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        super::record_teams_failure(
+            super::TeamsFailureCode::NetworkError,
+            "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+        );
+        assert!(super::failure_snapshot().is_some());
+
+        let (url, server) = loopback_responder(
+            "200 OK",
+            r#"{
+                "daysOfWeek": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                "startTime": "09:00:00.0000000",
+                "endTime": "17:00:00.0000000"
+            }"#,
+        );
+        let working = super::get_working_hours_from(&client, &url, "token")
+            .expect("a 200 working-hours read with a valid body succeeds");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(working.start_minutes, 9 * 60);
+        assert_eq!(working.end_minutes, 17 * 60);
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful working-hours GET must clear the prior failure"
         );
     }
 }

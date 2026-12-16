@@ -141,7 +141,13 @@ pub fn require_main_window(window: &tauri::Window) -> Result<(), String> {
 /// `preview_status` (Settings preview but read-only pure computation),
 /// `get_sync_status` (Dashboard/Settings status read),
 /// `get_spotify_granted_scopes`/`get_teams_granted_scopes` (Settings scope
-/// readers, no side effect), `clear_failed_update_install` (Diagnostics
+/// readers, no side effect), `get_teams_connection_health` (V6-14: the
+/// Settings Teams card's read-only health snapshot -- token presence flags,
+/// timestamps, granted/missing scopes and the last failure code, no token
+/// value and no mutation -- called from `TeamsCard.svelte`, which is hosted
+/// in Settings; like the scope readers it is a pure projection over the
+/// token slot, so a popped-out Settings pane reading it is safe),
+/// `clear_failed_update_install` (Diagnostics
 /// dismiss; deletes only the marker file), `is_onboarding_complete`
 /// (issue #770: the boot gate in `src/routes/+page.svelte`, a main-window
 /// route; Onboarding.svelte's remount probe runs in the same main-window
@@ -675,8 +681,8 @@ mod tests {
         // pinned so a quiet add/remove cannot slip past review.
         assert_eq!(
             registered.len(),
-            59,
-            "generate_handler! must register exactly 59 commands -- if this \
+            60,
+            "generate_handler! must register exactly 60 commands -- if this \
              changed, update the matrix, the submodule map, and this count \
              together (issue #771)"
         );

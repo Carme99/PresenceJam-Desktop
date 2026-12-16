@@ -17,18 +17,24 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 import {
   authFlow,
+  applyTeamsHealth,
+  clearTeamsFailure,
   expiresAtFromResponse,
   formatCountdownMs,
   isCurrentTeamsPoll,
   isSafeHttpUrl,
   pollTeamsAuth,
+  refreshTeamsHealth,
   releaseTeamsPoll,
   resetAuthFlow,
   resetSpotifyAuthFlow,
   resetTeamsAuthFlow,
   setTeamsDeviceCode,
+  setTeamsFailure,
+  setTeamsPhase,
   teamsPollMutex,
-  tryAcquireTeamsPoll
+  tryAcquireTeamsPoll,
+  type TeamsConnectionHealth
 } from '#lib/stores/authFlow.svelte';
 
 describe('isSafeHttpUrl (#410)', () => {
@@ -218,10 +224,12 @@ describe('pollTeamsAuth (#785)', () => {
     storeCode();
     let settlePoll: () => void = () => {};
     invoke.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          settlePoll = resolve;
-        })
+      (cmd: string) =>
+        cmd === 'get_teams_connection_health'
+          ? Promise.resolve(null)
+          : new Promise<void>((resolve) => {
+              settlePoll = resolve;
+            })
     );
 
     const firstDone = vi.fn();
@@ -282,5 +290,269 @@ describe('pollTeamsAuth (#785)', () => {
     expect(onDone).not.toHaveBeenCalled();
     expect(authFlow.teams.phase).toBe('waiting');
     expect(teamsPollMutex.inFlight).toBe(false);
+  });
+});
+
+/**
+ * V6-14 — truthful session health and stable failure classification.
+ *
+ * The Settings card must never render a dead session as Connected, and it
+ * explains a failure from the stable backend code rather than sniffing the
+ * English message. These pin the store seam between the two: the code is
+ * recorded once by the backend, the phase stays `error`, and a health
+ * snapshot is authoritative over the parent's cached `teamsConnected` flag.
+ */
+describe('teams failure classification and health (V6-14)', () => {
+  /** A complete, well-formed health payload (all fields the backend sends). */
+  function health(
+    overrides: Partial<TeamsConnectionHealth> = {}
+  ): TeamsConnectionHealth {
+    return {
+      sessionState: 'connected',
+      tokenPresent: true,
+      tokenExpired: false,
+      refreshTokenPresent: true,
+      expiresAt: '2026-12-15T12:00:00+00:00',
+      grantedScopes: ['Presence.Read', 'Presence.ReadWrite'],
+      missingRequiredScopes: [],
+      lastFailureCode: null,
+      lastFailureMessage: null,
+      lastFailureAt: null,
+      lastRefreshOutcome: 'ok',
+      lastRefreshAt: '2026-12-15T11:00:00+00:00',
+      ...overrides
+    };
+  }
+
+  beforeEach(() => {
+    invoke.mockReset();
+    resetAuthFlow();
+  });
+
+  it('keeps the stable code while the phase is error', () => {
+    setTeamsFailure('admin_consent_required', 'admin must approve');
+
+    expect(authFlow.teams.phase).toBe('error');
+    expect(authFlow.teams.failureCode).toBe('admin_consent_required');
+    expect(authFlow.teams.error).toBe('admin must approve');
+
+    // A plain error write must not silently drop the classification it is
+    // describing, or the card loses its actionable copy.
+    setTeamsPhase('error', 'still the same failure');
+    expect(authFlow.teams.failureCode).toBe('admin_consent_required');
+
+    // Leaving the error phase does: the old failure no longer describes
+    // the live flow.
+    setTeamsPhase('waiting');
+    expect(authFlow.teams.failureCode).toBeNull();
+  });
+
+  it('clears the code without touching the phase', () => {
+    setTeamsFailure('code_expired');
+
+    clearTeamsFailure();
+
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.phase).toBe('error');
+  });
+
+  it('adopts the backend code only for an unhealthy snapshot', () => {
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid',
+        lastFailureMessage: 'refresh token revoked'
+      })
+    );
+
+    expect(authFlow.teams.health?.sessionState).toBe('reauth_required');
+    expect(authFlow.teams.failureCode).toBe('refresh_token_invalid');
+
+    // An admin action is not a user reconnect: the code must survive too,
+    // or the card would offer a reconnect that cannot succeed.
+    applyTeamsHealth(
+      health({
+        sessionState: 'action_required',
+        lastFailureCode: 'device_code_flow_disabled'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBe('device_code_flow_disabled');
+
+    // A healthy snapshot is the proof a previous failure is over.
+    applyTeamsHealth(health());
+    expect(authFlow.teams.failureCode).toBeNull();
+  });
+
+  it('refuses a malformed snapshot instead of blanking the card', () => {
+    applyTeamsHealth(health({ sessionState: 'expired' }));
+    expect(authFlow.teams.health?.sessionState).toBe('expired');
+
+    for (const bad of [null, undefined, {}, { sessionState: 42 }, 'connected']) {
+      applyTeamsHealth(bad as unknown as TeamsConnectionHealth);
+      // The last real snapshot stays: a partial IPC payload must not be
+      // adopted as "no token", which would render as Not connected.
+      expect(authFlow.teams.health?.sessionState).toBe('expired');
+    }
+  });
+
+  it('reads health from the backend and leaves the last one on failure', async () => {
+    invoke.mockResolvedValueOnce(
+      health({ sessionState: 'expired', tokenExpired: true })
+    );
+
+    const read = await refreshTeamsHealth();
+
+    expect(invoke).toHaveBeenCalledWith('get_teams_connection_health');
+    expect(read?.sessionState).toBe('expired');
+    expect(authFlow.teams.health?.sessionState).toBe('expired');
+
+    // An older backend without the command (or a transient IPC error) is
+    // not a reason to throw inside a poll's error path.
+    invoke.mockRejectedValueOnce(new Error('command not found'));
+    await expect(refreshTeamsHealth()).resolves.toBeNull();
+    expect(authFlow.teams.health?.sessionState).toBe('expired');
+  });
+
+  it('asks for health after a failed poll so the card can explain it', async () => {
+    setTeamsDeviceCode({
+      userCode: 'ABCD-EFGH',
+      verificationUrl: 'https://microsoft.com/devicelogin',
+      deviceCode: 'device-code',
+      interval: 5,
+      expiresAt: Date.now() + 60_000
+    });
+    invoke
+      .mockRejectedValueOnce(
+        'Your organisation has disabled the Microsoft device-code sign-in flow.'
+      )
+      .mockResolvedValueOnce(
+        health({
+          sessionState: 'action_required',
+          tokenPresent: false,
+          refreshTokenPresent: false,
+          lastFailureCode: 'device_code_flow_disabled'
+        })
+      );
+
+    await pollTeamsAuth();
+
+    expect(invoke).toHaveBeenNthCalledWith(1, 'poll_teams_auth', {
+      deviceCode: 'device-code',
+      interval: 5
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'get_teams_connection_health');
+    expect(authFlow.teams.phase).toBe('error');
+    expect(authFlow.teams.failureCode).toBe('device_code_flow_disabled');
+    expect(authFlow.teams.health?.sessionState).toBe('action_required');
+    // A failed sign-in never leaves the shared mutex claimed.
+    expect(teamsPollMutex.inFlight).toBe(false);
+  });
+
+  it('drops the code on every flow reset', () => {
+    setTeamsFailure('network_error');
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
+    resetTeamsAuthFlow();
+
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.error).toBeNull();
+    expect(authFlow.teams.phase).toBe('idle');
+    // The old session's health snapshot must not survive into the fresh flow.
+    expect(authFlow.teams.health).toBeNull();
+  });
+
+  it('refreshes health after a successful poll so the card leaves its failed state', async () => {
+    // The stale failed session the user is reconnecting from.
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBe('refresh_token_invalid');
+
+    // Reconnect starts: the reset clears both the code and the old health.
+    resetTeamsAuthFlow();
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.health).toBeNull();
+
+    // A stale unhealthy health payload arriving while waiting must not
+    // resurrect the old failure on the card.
+    setTeamsPhase('waiting');
+    applyTeamsHealth(
+      health({
+        sessionState: 'reauth_required',
+        lastFailureCode: 'refresh_token_invalid'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBeNull();
+
+    // Restart the device-code flow and let the poll succeed.
+    setTeamsDeviceCode({
+      userCode: 'ABCD-EFGH',
+      verificationUrl: 'https://microsoft.com/devicelogin',
+      deviceCode: 'device-code',
+      interval: 5,
+      expiresAt: Date.now() + 60_000
+    });
+    invoke
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(health({ sessionState: 'connected' }));
+
+    const onDone = vi.fn();
+    await pollTeamsAuth(onDone);
+
+    expect(invoke).toHaveBeenNthCalledWith(1, 'poll_teams_auth', {
+      deviceCode: 'device-code',
+      interval: 5
+    });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'get_teams_connection_health');
+    expect(authFlow.teams.phase).toBe('done');
+    expect(authFlow.teams.failureCode).toBeNull();
+    expect(authFlow.teams.health?.sessionState).toBe('connected');
+    expect(authFlow.teams.healthStale).toBe(false);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('honours a dead-session health snapshot after a successful reconnect', async () => {
+    resetTeamsAuthFlow();
+    setTeamsDeviceCode({
+      userCode: 'ABCD-EFGH',
+      verificationUrl: 'https://microsoft.com/devicelogin',
+      deviceCode: 'device-code',
+      interval: 5,
+      expiresAt: Date.now() + 60_000
+    });
+    invoke
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(
+        health({
+          sessionState: 'reauth_required',
+          lastFailureCode: 'refresh_token_invalid',
+          lastFailureMessage: 'refresh token revoked'
+        })
+      );
+
+    await pollTeamsAuth();
+
+    // The post-success health refresh is applied and the stale guard clears,
+    // so the freshly observed dead session is not ignored forever.
+    expect(authFlow.teams.phase).toBe('done');
+    expect(authFlow.teams.healthStale).toBe(false);
+    expect(authFlow.teams.health?.sessionState).toBe('reauth_required');
+    expect(authFlow.teams.failureCode).toBe('refresh_token_invalid');
+
+    // A later health snapshot is also honoured while the phase stays done.
+    applyTeamsHealth(
+      health({
+        sessionState: 'action_required',
+        lastFailureCode: 'admin_consent_required'
+      })
+    );
+    expect(authFlow.teams.failureCode).toBe('admin_consent_required');
   });
 });

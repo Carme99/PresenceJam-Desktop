@@ -42,7 +42,7 @@ import Settings from '#lib/components/Settings.svelte';
 import { currentView } from '#lib/stores/app';
 import { configStore, defaultConfig } from '#lib/stores/config';
 import { notificationPreferences } from '#lib/stores/notifications';
-import { authFlow, resetSpotifyAuthFlow, resetTeamsAuthFlow, setSpotifyPhase, setTeamsPhase } from '#lib/stores/authFlow.svelte';
+import { authFlow, resetSpotifyAuthFlow, resetTeamsAuthFlow, setSpotifyPhase, setTeamsFailure, setTeamsPhase } from '#lib/stores/authFlow.svelte';
 import { theme, density } from '#lib/stores/theme';
 import { t, i18n, type TKey, type Locale } from '#lib/i18n';
 // #955: the presence dropdown's labels are dictionary entries, so the test
@@ -1387,12 +1387,36 @@ describe('Settings Teams reconnect failure (#816)', () => {
     expect(teamsCard.querySelector('.ui-badge--success')?.textContent).toContain(
       t('common.connected')
     );
-    expect(teamsCard.querySelector('.error-message')?.textContent).toBe('device code rejected');
+    // V6-14: an unclassified failure (no stable code from the backend) is
+    // still rendered on the card, in the failure block rather than the old
+    // `.error-message` paragraph.
+    expect(teamsCard.querySelector('.failure-guidance .failure-body')?.textContent).toBe(
+      'device code rejected'
+    );
 
     // The retry the card offers clears the reason and starts a new attempt.
     await fireEvent.click(getByRole('button', { name: t('reconnect.reconnectTeams') }));
     await waitFor(() => expect(authFlow.teams.error).toBeNull());
     expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'reconnect_teams')).toBe(true);
+  });
+
+  it('shows localised copy without the raw backend English sentence for a classified failure', async () => {
+    const rawBackend =
+      'Microsoft revoked or expired the saved sign-in. Reconnect Microsoft Teams to sign in again.';
+    setTeamsFailure('refresh_token_invalid', rawBackend);
+    const { container } = await mountSettings();
+
+    const teamsCard = [...container.querySelectorAll('.ui-card')].find(
+      (card) =>
+        card.querySelector('.ui-card__title')?.textContent?.trim() ===
+        t('settings.sectionTeams')
+    ) as HTMLElement;
+    expect(teamsCard.querySelector('.failure-guidance')?.textContent).toContain(
+      t('teams.failure.refresh_token_invalid.title')
+    );
+    // The localised copy explains the failure; the backend's English message
+    // must not leak into the card beside it.
+    expect(teamsCard.textContent).not.toContain(rawBackend);
   });
 });
 

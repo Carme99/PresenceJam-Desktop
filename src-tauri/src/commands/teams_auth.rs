@@ -4,7 +4,9 @@
 //! PKCE/redirect flow that Spotify uses.
 
 use crate::polling::{cas_refresh_teams, CasOutcome};
-use crate::teams::{decode_teams_granted_scopes, DeviceCodeResponse, TeamsApiError};
+use crate::teams::{
+    decode_teams_granted_scopes, DeviceCodeResponse, TeamsApiError, TeamsConnectionHealth,
+};
 use crate::token_io;
 use crate::AppState;
 use parking_lot::Mutex;
@@ -448,6 +450,18 @@ pub fn get_teams_granted_scopes(state: tauri::State<'_, Arc<AppState>>) -> Vec<S
         Some(tokens) => decode_teams_granted_scopes(&tokens.access_token),
         None => Vec::new(),
     }
+}
+
+/// Truthful, non-secret Teams connection health for the Settings card and
+/// Diagnostics. Reads the token slot only for timestamps, presence flags and
+/// the decoded `scp` claim; no token value leaves the process.
+#[tauri::command]
+pub fn get_teams_connection_health(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> TeamsConnectionHealth {
+    log::debug!("{CMD} get_teams_connection_health: ENTRY");
+    let tokens = state.tokens.teams().clone();
+    crate::teams::connection_health(tokens.as_ref())
 }
 
 #[cfg(test)]

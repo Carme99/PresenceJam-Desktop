@@ -252,6 +252,11 @@ pub struct TokenMetadata {
     /// Whether a Teams refresh token exists (Spotify's refresh token is
     /// mandatory whenever connected, so no flag is needed for it).
     pub teams_refresh_token_present: Option<bool>,
+    /// Additive Teams connection health: token presence/expiry, granted and
+    /// missing scopes, the last refresh verdict and the last classified
+    /// failure. Contains no token value (V6-14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teams_health: Option<crate::teams::TeamsConnectionHealth>,
 }
 
 /// Presence of the two keychain slots the app owns. Booleans only — the
@@ -693,6 +698,11 @@ fn token_metadata(state: &crate::AppState) -> TokenMetadata {
             ),
             None => (false, None, false, None),
         };
+    // Clone the slot, then drop the guard before building health: the clone
+    // carries token material only inside this function, while `connection_health`
+    // extracts timestamps, flags and the non-secret `scp` claim.
+    let teams_tokens = state.tokens.teams().clone();
+    let teams_health = Some(crate::teams::connection_health(teams_tokens.as_ref()));
     TokenMetadata {
         spotify_connected,
         spotify_expires_at,
@@ -701,6 +711,7 @@ fn token_metadata(state: &crate::AppState) -> TokenMetadata {
         teams_expires_at,
         teams_expired,
         teams_refresh_token_present,
+        teams_health,
     }
 }
 /// Issue #863: assemble the poll-loop block from live state. `is_syncing`
@@ -1870,6 +1881,15 @@ mod tests {
         assert!(meta.teams_connected);
         assert!(!meta.spotify_expired);
         assert_eq!(meta.teams_refresh_token_present, Some(false));
+        // V6-14: the additive health block reports presence and state only.
+        // `scp` is the one token claim it decodes, and a token that is not a
+        // decodable JWT yields an empty scope list rather than an error.
+        // (The last-failure fields live in process-wide state shared with the
+        // other tests, so only the per-slot facts are asserted here.)
+        let health = meta.teams_health.as_ref().expect("teams health present");
+        assert!(health.token_present);
+        assert!(!health.refresh_token_present);
+        assert!(health.granted_scopes.is_empty());
     }
 
     #[test]

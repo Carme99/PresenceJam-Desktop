@@ -85,9 +85,89 @@ The app polls Microsoft's token endpoint at the server-provided device-code `int
 
 The device-code flow does **not** use a PresenceJam-owned Microsoft Entra app registration. `teams.rs::MICROSOFT_GRAPH_CLIENT_ID` borrows the public-client id `14d82eec-204b-4c2f-b7e8-296a70dab67e` — *project assertion; the id itself is byte-exact and test-pinned, but this repository cannot verify whose tenant owns that registration, and it maintains no copy of the registration record.* The project treats it as Microsoft's first-party **Microsoft Graph Command Line Tools** registration. The id is not a secret, and this flow does not use a client secret or tenant credential.
 
-That shared identity has shared consequences: Microsoft consent, attribution, policy, and service changes apply to PresenceJam and other consumers together. A user grant or revocation entry *may* be labelled Microsoft Graph Command Line Tools even when PresenceJam initiated it — this is the project's expectation from the borrowed-id design rather than something confirmed against the Entra consent UI — and revoking that grant or the shared registration affects PresenceJam as well. When persistence succeeds, tokens issued to PresenceJam are stored in the encrypted local token store; if persistence fails, they remain only in `AppState` until restart. Runtime token-endpoint logging is bounded by `truncate_for_log`: bodies of 256 characters or fewer are logged unchanged, while longer bodies retain their first 256 Unicode scalar values plus a suffix containing the original byte count. The same helper bounds server-supplied descriptions before they are placed in user-visible sign-in failure messages. The helper does not separately redact `access_token` or `refresh_token` fields, so logs may contain those values in either an unchanged short body or a retained prefix.
+That shared identity has shared consequences: Microsoft consent, attribution, policy, and service changes apply to PresenceJam and other consumers together. A user grant or revocation entry *may* be labelled Microsoft Graph Command Line Tools even when PresenceJam initiated it — this is the project's expectation from the borrowed-id design rather than something confirmed against the Entra consent UI — and revoking that grant or the shared registration affects PresenceJam as well. When persistence succeeds, tokens issued to PresenceJam are stored in the encrypted local token store; if persistence fails, they remain only in `AppState` until restart. Runtime token-endpoint logging is bounded by `truncate_for_log`: bodies of 256 characters or fewer are logged unchanged, while longer bodies retain their first 256 Unicode scalar values plus a suffix containing the original byte count. The helper does not separately redact `access_token` or `refresh_token` fields, so logs may contain those values in either an unchanged short body or a retained prefix. Since V6-14 the *user-visible* sign-in failure text no longer carries a server-supplied description at all — it is a classified sentence chosen from a fixed set (see [Failure classification and session health](#failure-classification-and-session-health-v6-14)), so an untrusted `error_description` reaches only the log, never the card.
 
 The exact delegated scope set in `MICROSOFT_GRAPH_SCOPES` is `Presence.ReadWrite Presence.Read Calendars.ReadBasic MailboxSettings.Read openid profile offline_access`.
+
+#### Failure classification and session health (V6-14)
+
+A Teams sign-in can fail for reasons whose remedies are not interchangeable: a
+revoked refresh token is fixed by signing in again, a tenant that blocks the
+device-code flow is fixed by an administrator, and a throttled response is
+fixed by waiting. A single "Teams sign-in failed, reconnect" message therefore
+sent users round a loop that could not work, and the Settings card rendered
+Connected off one `get_sync_status` flag even when Microsoft had already
+rejected the token.
+
+Both problems are now solved at the seam between classification and display.
+
+`teams.rs::TeamsFailureCode` is the wire contract: a `#[serde(rename_all =
+"snake_case")]` enum whose variants are stable, language-neutral codes. The
+frontend maps each code to localised copy
+(`src/lib/components/settings/teamsFailureCopy.ts`, a `Record<TeamsFailureCode,
+…>` so a new Rust variant fails `npm run check`, plus
+`tests/teams-failure-copy.test.ts`, which parses the Rust enum and asserts both
+directions of the mapping). The eleven codes are
+`device_code_flow_disabled`, `admin_consent_required`,
+`conditional_access_required`, `code_expired`, `code_declined`, `network_error`,
+`refresh_token_invalid`, `session_expired`, `missing_teams_scope`,
+`permission_or_licence` and `unknown`.
+
+`classify_oauth_failure` reads the signals a response can actually carry: the
+OAuth `error` code, its `error_description`, the `subError`/`suberror` field and
+the numeric `error_codes` array. Only the three known Conditional Access/MFA
+`AADSTS` numbers (50076, 50079, 50158) are interpreted, matched numerically and
+used as corroborating signals when the textual fields are generic; arbitrary
+`AADSTS` numbers are deliberately not interpreted — the numbering is not a
+complete documented stable contract, and pinning meaning to an unknown number
+would turn a future Microsoft change into a confidently wrong message.
+Device-code policy blocks are matched before consent
+problems, because a tenant that disables the flow commonly reports
+`invalid_client`/`unauthorized_client`, and treating that as a consent problem
+sends the user to an administrator who cannot help.
+
+Two booleans on the enum decide what the UI may offer. `requires_reconnect`
+excludes `network_error` on purpose: a dropped connection is not a dead
+session, and discarding the stored sign-in over one throttled response would be
+a regression. `requires_admin_action` marks the three codes
+(`device_code_flow_disabled`, `admin_consent_required`,
+`permission_or_licence`) whose remedy is an administrator or a licence change
+rather than another sign-in attempt.
+
+`teams.rs::connection_health` builds `TeamsConnectionHealth`, the truthful
+snapshot behind both the card and Diagnostics. A session is `Connected` only
+when a token is present, unexpired and no terminal failure is recorded;
+`Expired` marks a token past its `expires_at`, `ReauthRequired` a recorded
+reconnect-remedy failure, `ActionRequired` an admin/licence one, and
+`Disconnected` the absence of a token. Every field is safe to paste publicly:
+timestamps, presence flags, the decoded `scp` claim and the last failure code —
+never an access or refresh token value. `REQUIRED_TEAMS_SCOPES` restricts the
+"missing permission" warning to `Presence.ReadWrite` and `Presence.Read`, so a
+tenant that refuses the optional `Calendars.ReadBasic` or
+`MailboxSettings.Read` is not told its connection is broken.
+
+The last failure and the last refresh verdict are recorded process-wide in
+`teams.rs` (a `parking_lot::Mutex` beside the API surface rather than in
+`AppState`) so every call site — the device-code poller, the token refresh, the
+Graph read and write paths and pure classifiers — records the same verdict. The
+refresh path carries the classified `TeamsFailureCode` on
+`TeamsApiError::ReauthRequired` so the recorded code is the one derived from the
+full token-endpoint envelope (including `error_codes` and `suberror`), not a
+re-parse of a truncated detail; every required-scope Graph error return —
+transport, parse and status — routes through `record_api_failure`, and a `/me`
+404 only records once the documented `/users/{oid}` fallback also fails. The
+optional fail-open working-hours read (`MailboxSettings.Read`) is deliberately
+different: its failures are returned only to the import caller and never touch
+the process-wide failure snapshot, because a tenant refusing an optional scope
+must not make the card or Diagnostics report the presence session as broken. A
+verified success clears the recorded failure, including a successful
+working-hours read. `get_teams_connection_health` exposes the snapshot over
+IPC; `diagnostics.rs` embeds it as the additive `teams_health` field on
+`TokenMetadata`. The Settings card renders the "What went wrong" guidance from
+an explicit sign-in failure or a non-connected health snapshot; a
+`lastFailureCode` on a `connected` snapshot (for example a transient network
+error that recovered) is shown only as the historical last-failure value in
+Connection details, not beside the green Connected badge.
 
 ### Teams Presence APIs (v3.0)
 

@@ -574,7 +574,9 @@ describe('mounted wizard command contracts (#763)', () => {
     expect(commands()).toEqual([
       'start_teams_auth_device_code',
       'open_external_url',
-      'poll_teams_auth'
+      'poll_teams_auth',
+      // V6-14: a successful poll refreshes health before declaring done.
+      'get_teams_connection_health'
     ]);
     expect(invoke).toHaveBeenCalledWith('open_external_url', {
       url: 'https://microsoft.com/devicelogin'
