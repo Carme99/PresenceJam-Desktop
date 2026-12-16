@@ -150,6 +150,7 @@
      DESIGN.md's #4d5a52 measures 2.56:1 / 2.43:1, so the dark field boundary
      is one step lighter (#5b6a60) to clear the 3:1 contract. */
   --border-input: #5b6a60;       /* 3.24:1 on --bg-surface, 3.08:1 on --bg-elevated */
+  --border-input-hover: #7a8a7f; /* hover edge, clears 3:1 on both surfaces */
 
   /* Brand */
   --accent: #44d18a;
@@ -192,6 +193,7 @@
   /* #740: 3.66:1 on --bg-surface, 3.42:1 on the --bg-elevated field fill.
      See the dark-theme note above for why this is a separate token. */
   --border-input: #8a857e;
+  --border-input-hover: #6f6a63; /* hover edge, clears 3:1 on both surfaces */
 
   --accent: #0f6b3f;           /* WCAG: --fg-on-accent white clears 6.57:1 on accent */
   --accent-hover: #0c5b35;
@@ -339,11 +341,11 @@ button:disabled {
 .btn-secondary {
   background: var(--bg-elevated);
   color: var(--fg);
-  border-color: var(--border);
+  border-color: var(--border-input);
 }
 .btn-secondary:hover:not(:disabled) {
   background: var(--bg-surface);
-  border-color: var(--border-strong);
+  border-color: var(--border-input-hover);
 }
 .btn-secondary:active:not(:disabled) {
   background: var(--bg-elevated);
@@ -385,6 +387,8 @@ button:disabled {
   color: var(--accent-text);
   border: none;
   padding: 0;
+  padding-block: var(--sp-1);
+  min-height: 24px;
   text-decoration: underline;
   text-underline-offset: 3px;
   width: auto;
@@ -418,13 +422,13 @@ button:disabled {
   padding: 0;
   background: transparent;
   color: var(--fg-muted);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--r-md);
 }
 .icon-btn:hover:not(:disabled) {
   background: var(--bg-elevated);
   color: var(--fg);
-  border-color: var(--border-strong);
+  border-color: var(--border-input-hover);
 }
 .icon-btn.is-on {
   background: var(--accent-soft);
@@ -460,7 +464,12 @@ select {
 input:hover,
 textarea:hover,
 select:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-input-hover);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--fg-subtle);
+  opacity: 1;
 }
 input:focus,
 textarea:focus,
@@ -686,3 +695,27 @@ code {
   background-clip: padding-box;
 }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--fg-subtle); background-clip: padding-box; border: 2px solid transparent; }
+
+
+/* Progressive-disclosure hint (V6-10): the first sentence stays inline;
+ * the quieter explanation is available behind a native disclosure. */
+details.hint-more {
+  margin: 0;
+}
+details.hint-more summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  width: fit-content;
+}
+details.hint-more summary:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+details.hint-more p {
+  margin: var(--sp-1) 0 0;
+  color: var(--fg-subtle);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
+}

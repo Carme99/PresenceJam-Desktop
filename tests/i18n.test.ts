@@ -722,3 +722,89 @@ describe('first-run language detection (#984)', () => {
     await reloaded.i18n.set('en');
   });
 });
+
+
+// V6-10: count-bearing copy is plural-aware across every locale, and a call
+// site can never fall back to `t('base')` for a key that has plural siblings.
+describe('plural copy for history and stats (V6-10)', () => {
+  const LOCALES = ['en', 'de', 'fr', 'es', 'it', 'pl', 'pt', 'nl'] as const;
+  const PLURAL_BASES = [
+    'history.clearConfirmBody',
+    'history.statsTimeDetail',
+    'stats.clockPeak',
+    'stats.hourAria',
+    'stats.weekTip'
+  ] as const;
+
+  it('every new plural key exists in all eight dictionaries with one/other/few', () => {
+    const sources = {
+      en: read('src/lib/i18n/en.ts'),
+      de: read('src/lib/i18n/de.ts'),
+      fr: read('src/lib/i18n/fr.ts'),
+      es: read('src/lib/i18n/es.ts'),
+      it: read('src/lib/i18n/it.ts'),
+      pl: read('src/lib/i18n/pl.ts'),
+      pt: read('src/lib/i18n/pt.ts'),
+      nl: read('src/lib/i18n/nl.ts')
+    } as const;
+    const missing: string[] = [];
+    for (const [locale, source] of Object.entries(sources)) {
+      const map = dictMap(source);
+      for (const base of PLURAL_BASES) {
+        for (const suffix of ['_one', '_other', '_few']) {
+          const key = `${base}${suffix}`;
+          const value = map.get(key);
+          if (!value || !value.includes('{count}')) missing.push(`${locale}: ${key}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('renders one vs other forms, and French puts zero in the singular', () => {
+    void i18n.set('en');
+    expect(tCount('history.clearConfirmBody', 1)).toContain('1 recorded play and');
+    expect(tCount('history.clearConfirmBody', 2)).toContain('2 recorded plays and');
+    expect(tCount('history.statsTimeDetail', 1)).toBe('summed from 1 play');
+    expect(tCount('history.statsTimeDetail', 3)).toBe('summed from 3 plays');
+    expect(tCount('stats.clockPeak', 1, { hour: '09:00' })).toBe('Busiest hour: 09:00 with 1 play');
+    expect(tCount('stats.hourAria', 2, { hour: '09:00' })).toBe('09:00: 2 plays');
+    expect(tCount('stats.weekTip', 1, { week: 'Mon' })).toBe('Week of Mon: 1 play');
+
+    void i18n.set('fr');
+    expect(tCount('history.clearConfirmBody', 0)).toContain('0 écoute enregistrée');
+    expect(tCount('history.clearConfirmBody', 2)).toContain('2 écoutes enregistrées');
+
+    void i18n.set('pl');
+    expect(tCount('stats.weekTip', 1, { week: 'Pon' })).toContain('1 odtworzenie');
+    expect(tCount('stats.weekTip', 2, { week: 'Pon' })).toContain('2 odtworzenia');
+    expect(tCount('stats.weekTip', 5, { week: 'Pon' })).toContain('5 odtworzeń');
+    void i18n.set('en');
+  });
+
+  it('never reads a plural base key through t() at a call site', () => {
+    const en = dictMap(read('src/lib/i18n/en.ts'));
+    const pluralBases = new Set(
+      [...en.keys()].filter((key) => key.endsWith('_one')).map((key) => key.slice(0, -4))
+    );
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (/\.(svelte|ts)$/.test(entry.name)) files.push(p);
+      }
+    };
+    walk(src);
+    const offenders: string[] = [];
+    for (const f of files) {
+      const body = readFileSync(f, 'utf8');
+      const re = /\bt\(\s*'([^']+)'/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(body)) !== null) {
+        if (pluralBases.has(m[1])) offenders.push(`${f.replace(root + '/', '')}: t('${m[1]}')`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

@@ -358,10 +358,10 @@
 <div class="reconnect">
   <PageHeader title={t('reconnect.title')} onBack={goToDashboard} showThemeToggle={false} />
 
-  <div class="content" id="main-content" tabindex="-1">
+  <main class="content" id="main-content" tabindex="-1">
     <p class="description">{t('reconnect.description')}</p>
 
-    <Card title={t('settings.sectionSpotify')} description={t('settings.spotifyOptionalHint')}>
+    <Card title={t('settings.sectionSpotify')} description={t('settings.spotifyOptionalHint')} headingLevel={2}>
       {#snippet actions()}
         <Badge tone={stateTone(spotifyState)} dot>{stateLabel(spotifyState)}</Badge>
       {/snippet}
@@ -394,6 +394,10 @@
         </div>
       {:else if spotifyState === 'keychain'}
         <p class="hint">{t('reconnect.keychainUnavailableHint')}</p>
+        <details class="hint-more">
+          <summary>{t('common.moreDetails')}</summary>
+          <p>{t('reconnect.keychainUnavailableHintMore')}</p>
+        </details>
         <!-- V6-13: the PKCE flow needs only the Client ID, so the keychain
              being unreadable does not block a fresh reconnect. -->
         <div class="actions-row">
@@ -423,7 +427,7 @@
       {/if}
     </Card>
 
-    <Card title={t('settings.sectionTeams')} description={t('settings.teamsRequiredHint')}>
+    <Card title={t('settings.sectionTeams')} description={t('settings.teamsRequiredHint')} headingLevel={2}>
       {#snippet actions()}
         <Badge tone={stateTone(teamsState)} dot>{stateLabel(teamsState)}</Badge>
       {/snippet}
@@ -498,7 +502,7 @@
       </div>
     {/if}
 
-    <Card title={t('reconnect.disconnectTitle')} description={t('reconnect.disconnectDescription')}>
+    <Card title={t('reconnect.disconnectTitle')} description={t('reconnect.disconnectDescription')} headingLevel={2}>
       {#if resetFeedback && resetSource === 'disconnect'}
         <p class="hint" role="status">{resetFeedback}</p>
       {/if}
@@ -523,7 +527,7 @@
     {#if authFlow.spotify.phase === 'done'}
       <Button variant="outline" fullWidth onclick={goToDashboard}>{t('common.backToDashboard')}</Button>
     {/if}
-  </div>
+  </main>
 </div>
 
 <style>

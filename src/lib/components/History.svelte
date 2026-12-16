@@ -392,7 +392,7 @@
   });
 </script>
 
-<div class="history" id="main-content" tabindex="-1">
+<main class="history" id="main-content" tabindex="-1">
   <header class="history__header">
     <div class="history__heading">
       <h1 data-view-heading tabindex="-1">{t('history.title')}</h1>
@@ -467,7 +467,7 @@
         {/if}
       </Card>
     {:else}
-      <Card title={t('history.statsLabel')}>
+      <Card title={t('history.statsLabel')} headingLevel={2}>
         <div class="history__stats">
           <Stat
             label={t('history.statsPlays')}
@@ -486,7 +486,7 @@
             value={formatSummaryTime(summary)}
             detail={summary.timedPlays === 0
               ? t('history.statsTimeUnknown')
-              : t('history.statsTimeDetail', { count: summary.timedPlays })}
+              : tCount('history.statsTimeDetail', summary.timedPlays)}
           />
           <Stat
             label={t('history.statsBusiestDay')}
@@ -629,7 +629,7 @@
               value={formatSummaryTime(recap)}
               detail={recap.timedPlays === recap.plays
                 ? t('history.recapTimeComplete')
-                : t('history.statsTimeDetail', { count: recap.timedPlays })}
+                : tCount('history.statsTimeDetail', recap.timedPlays)}
             />
             <Stat
               label={t('history.recapArtists')}
@@ -745,7 +745,7 @@
           <div class="history__action-group history__action-group--danger" bind:this={clearRegionEl}>
             {#if clearArmed}
               <Banner tone="danger" title={t('history.clearConfirmTitle')}>
-                {t('history.clearConfirmBody', { count: total })}
+                {tCount('history.clearConfirmBody', total)}
               </Banner>
               <div class="history__action-buttons">
                 <Button
@@ -838,7 +838,7 @@
       </div>
     </Card>
   {/if}
-</div>
+</main>
 
 <style>
   .history {
@@ -967,7 +967,7 @@
   }
   .history__search:focus-within {
     border-color: var(--accent);
-    outline: 2px solid var(--accent-soft);
+    outline: 2px solid var(--accent-text);
     outline-offset: 1px;
   }
   .history__search-input {
@@ -980,7 +980,7 @@
     font-family: var(--font-sans);
     font-size: var(--fs-base);
   }
-  .history__search-input:focus {
+  .history__search-input:focus:not(:focus-visible) {
     outline: none;
   }
   .history__filter-foot {

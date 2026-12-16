@@ -17,6 +17,10 @@
  * for the foundation.
  */
 
+// Glossary: "Client ID" and "Client Secret" are the product field names;
+// "sign-in" is the noun and "sign in" the verb; "Microsoft Teams" on first
+// mention in a view, "Teams" afterwards. Keep units like "{seconds}s" inline
+// for now — Intl unit formatting would change every translated layout.
 export const en = {
   // ── common ────────────────────────────────────────────────────────
   'common.back': 'Back',
@@ -24,6 +28,7 @@ export const en = {
   'common.checkNow': 'Check sign-in status',
   'common.connected': 'Connected',
   'common.dismiss': 'Dismiss',
+  'common.moreDetails': 'More details',
   'common.openSignInPage': 'Open the Microsoft sign-in page:',
   'common.enterCodeWhenAsked': 'Enter this code when asked:',
   'common.moreActions': 'More actions',
@@ -75,7 +80,7 @@ export const en = {
   'dashboard.nothingPlaying': 'Nothing playing',
   'dashboard.nothingPlayingHint':
     'Play something on Spotify and it will show in your Teams status.',
-  'dashboard.syncCrashed': 'Sync stopped unexpectedly. Press resume (▶) to restart it.',
+  'dashboard.syncCrashed': 'Sync stopped unexpectedly. Choose Resume sync to restart it.',
   'dashboard.credentialCheckFailed': "Couldn't check your credentials. Check your connection and try again.",
   'dashboard.syncToggleFailed': "Couldn't start/stop sync. Try again — if it persists, open Diagnostics from the dashboard header.",
   'dashboard.statusNotConfigured': 'Not configured',
@@ -332,9 +337,8 @@ export const en = {
   'onboarding.step1Title': 'Where should we listen?',
   'onboarding.step1Intro': 'PresenceJam reads what\'s playing and mirrors it into your Microsoft Teams status. Pick where it should listen — you can change this later in Settings.',
   'onboarding.getCredentials': 'Get your Spotify credentials',
-  'onboarding.instruction1':
-    'Open the Spotify developer dashboard and create an app.',
-  'onboarding.instruction2': 'Under Redirect URIs, add http://127.0.0.1:8899/callback (this tells Spotify where to send you back).',
+  'onboarding.instruction1': 'Open the Spotify developer dashboard and create an app for PresenceJam.',
+  'onboarding.instruction2': 'In the Redirect URI box, paste this address — that\'s how Spotify sends you back to PresenceJam.',
   'onboarding.instruction3':
     "Copy the Client ID from the app's settings. No Client Secret is needed.",
   'onboarding.clientIdPlaceholder': '32-character Spotify Client ID',
@@ -348,8 +352,7 @@ export const en = {
   'onboarding.connectedToSpotify': 'Connected to Spotify',
   'onboarding.continue': 'Continue →',
   'onboarding.step2Title': 'Connect Microsoft Teams',
-  'onboarding.step2Intro':
-    "We use Microsoft's device-code flow — a one-time code you enter at a Microsoft page. No extra setup required.",
+  'onboarding.step2Intro': 'You\'ll get a short code to type at microsoft.com/devicelogin. Nothing to install.',
   'onboarding.startMicrosoftSignIn': 'Connect Microsoft Teams',
   'onboarding.connectedToTeams': 'Connected to Microsoft Teams',
   'onboarding.settingUp': 'Setting up…',
@@ -357,7 +360,7 @@ export const en = {
   'onboarding.sourceLegend': 'Playback source',
   'onboarding.sourceSystemTitle': 'This computer',
   'onboarding.sourceSystemRecommended': 'Recommended',
-  'onboarding.sourceSystemHint': 'Reads the media session your system already tracks (Windows SMTC or Linux MPRIS). No Spotify account needed.',
+  'onboarding.sourceSystemHint': 'Uses the media controls this computer already shows (Windows and Linux only). No Spotify account needed.',
   'onboarding.sourceSpotifyTitle': 'Spotify account',
   'onboarding.sourceSpotifyOptional': 'Optional',
   'onboarding.sourceSpotifyHint': 'Uses your Spotify account through a Spotify Developer app you register yourself. Needs one sign-in.',
@@ -453,8 +456,8 @@ export const en = {
     'Podcasts and audiobooks use their own template — 🎙️ {show} - {episode} — so your music template above is not applied to them.',
   'reconnect.keychainUnavailableBadge':
     'Keychain unavailable',
-  'reconnect.keychainUnavailableHint':
-    'PresenceJam could not read your saved Spotify Client Secret: the system keychain is locked or missing. Unlock it (or install a Secret Service provider such as gnome-keyring), then try again — your secret is still stored, so you do not need to set Spotify up again.',
+  'reconnect.keychainUnavailableHint': 'PresenceJam could not read your saved Spotify Client Secret: the system keychain is locked or missing.',
+  'reconnect.keychainUnavailableHintMore': 'Unlock it (or install a Secret Service provider such as gnome-keyring), then try again — your secret is still stored, so you do not need to set Spotify up again.',
   'settings.secretKeychainUnavailable':
     'System keychain unavailable — it may be locked or missing. Unlock it (or install a Secret Service provider) to use your saved secret; it is still stored.',
   'diagnostics.quarantineTitle': 'Settings were reset',
@@ -520,8 +523,8 @@ export const en = {
   // re-resolves from the OS language on every boot (and on change) and
   // persists the resolution, so the tray and the native menu follow too.
   'settings.languageFollowSystemLabel': 'Follow the system language',
-  'settings.languageFollowSystemHint':
-    'When on, the language picker above is ignored: the app re-resolves from your operating system’s language on every launch. Unsupported system languages still fall back to English.',
+  'settings.languageFollowSystemHint': 'When on, the language picker above is ignored: the app re-resolves from your operating system’s language on every launch.',
+  'settings.languageFollowSystemHintMore': 'Unsupported system languages still fall back to English.',
 
   // Issue #932: the banner used to be Teams-only
   // (`settings.teamsPersistWarning`, added with #562). The new
@@ -532,13 +535,13 @@ export const en = {
     'Signed in, but this device could not save the {provider} session — it works until you quit. Reconnect {provider} to try saving it again.',
 
   // 4.7.0 — S4 (rules engine)
-  'rules.quietWindowHint':
-    'Quiet hours wrap over midnight — 22:00–07:00 runs through the night. Each half belongs to the night it starts on: with only Monday selected, the window covers Monday night into Tuesday morning. An end time of 00:00 means midnight (the end of the day), and a start equal to the end never matches.',
+  'rules.quietWindowHint': 'Quiet hours wrap over midnight — 22:00–07:00 runs through the night.',
+  'rules.quietWindowHintMore': 'Each half belongs to the night it starts on: with only Monday selected, the window covers Monday night into Tuesday morning. An end time of 00:00 means midnight (the end of the day), and a start equal to the end never matches.',
   'rules.pausePollingLabel': 'Stop polling during this window',
   'rules.pausePollingHint':
     'While this window is active Spotify is not queried at all — no status update and no Teams call. Polling resumes by itself when the window ends.',
-  'rules.trackRulesOrderHint':
-    'Rules are evaluated top to bottom — the first matching one wins. A rule with no weekdays applies every day, an end time of 00:00 means the end of the day, and a start equal to the end never matches. A midnight-crossing window belongs to the night it starts on: with only Monday selected, 22:00–07:00 covers Monday night into Tuesday morning.',
+  'rules.trackRulesOrderHint': 'Rules are evaluated top to bottom — the first matching one wins.',
+  'rules.trackRulesOrderHintMore': 'A rule with no weekdays applies every day, an end time of 00:00 means the end of the day, and a start equal to the end never matches. A midnight-crossing window belongs to the night it starts on: with only Monday selected, 22:00–07:00 covers Monday night into Tuesday morning.',
   'rules.ruleStart': 'Rule window start',
   'rules.ruleEnd': 'Rule window end',
   'rules.ruleDays': 'Active days for this rule (none selected = every day)',
@@ -556,8 +559,8 @@ export const en = {
   'settings.logLevelLabel': 'Log level',
   'settings.logMaxSizeLabel': 'Maximum log file size (MB)',
   'settings.logKeepFilesLabel': 'Archived log files to keep',
-  'settings.logRotationHint':
-    'The size limit and the number of archived files apply the next time PresenceJam starts. The log being written right now is not one of them: the log folder holds at most one more file than the number you set. Turning logging off or changing the level takes effect immediately.',
+  'settings.logRotationHint': 'The size limit and the number of archived files apply the next time PresenceJam starts.',
+  'settings.logRotationHintMore': 'The log being written right now is not one of them: the log folder holds at most one more file than the number you set. Turning logging off or changing the level takes effect immediately.',
   'settings.sectionBackup': 'Backup',
   'settings.backupHint':
     'Export writes a copy of these settings that you can keep or move to another machine. Your Spotify client secret stays in the system keychain and is never included — and a file that carries one is refused on import.',
@@ -668,7 +671,7 @@ export const en = {
   'dashboard.manualStatusRecentEmpty': 'No recent statuses yet',
   'dashboard.manualStatusFiltered': 'Status was rewritten by your profanity filter',
   'dashboard.activityTitle': 'Activity',
-  'dashboard.activityEmpty': 'No decisions yet — start sync to see what your app chose',
+  'dashboard.activityEmpty': 'Nothing sent to Teams yet — start sync to see what would be posted.',
   'dashboard.volumeLabel': 'Volume',
   'dashboard.volumeAria': 'Spotify volume slider',
   'dashboard.seekAria': 'Click to seek',
@@ -769,8 +772,8 @@ export const en = {
   'settings.shortcutToggleProfile': 'Cycle presence profiles',
 
   // --- 5.0 wave3 playback-source ---
-  'onboarding.playbackSourceMacNote':
-    "You're on macOS — only the Spotify playback source is available here. The system media-session source (Windows SMTC / Linux MPRIS) is not available on macOS, so PresenceJam falls back to Spotify automatically. Switch to Spotify if the wizard ever reports \"no track\" while music is playing in another app.",
+  'onboarding.playbackSourceMacNote': 'You\'re on macOS — only the Spotify playback source is available here.',
+  'onboarding.playbackSourceMacNoteMore': 'The system media-session source (Windows SMTC / Linux MPRIS) is not available on macOS, so PresenceJam falls back to Spotify automatically. Switch to Spotify if the wizard ever reports "no track" while music is playing in another app.',
 
   // --- #1120: the snooze entry announcement is count-aware. A one-minute
   // snooze used to announce "Sync paused for 1 minutes"; German needs
@@ -847,7 +850,9 @@ export const en = {
   'history.statsArtists': 'Artists',
   'history.statsArtistsDetail': 'distinct',
   'history.statsTime': 'Listening time',
-  'history.statsTimeDetail': 'summed from {count} plays',
+  'history.statsTimeDetail_one': 'summed from {count} play',
+  'history.statsTimeDetail_other': 'summed from {count} plays',
+  'history.statsTimeDetail_few': 'summed from {count} plays',
   'history.statsTimeUnknown': 'durations not reported',
   'history.statsBusiestDay': 'Busiest day',
   'history.statsBusiestDayNone': 'no plays yet',
@@ -888,7 +893,9 @@ export const en = {
   'history.clearBody': 'Delete every recorded play from this computer. Capture stops only if you switch it off above.',
   'history.clearAction': 'Clear history',
   'history.clearConfirmTitle': 'Delete all history?',
-  'history.clearConfirmBody': 'This removes {count} recorded plays and cannot be undone.',
+  'history.clearConfirmBody_one': 'This removes {count} recorded play and cannot be undone.',
+  'history.clearConfirmBody_other': 'This removes {count} recorded plays and cannot be undone.',
+  'history.clearConfirmBody_few': 'This removes {count} recorded plays and cannot be undone.',
   'history.clearConfirmAction': 'Delete everything',
   'history.clearCancel': 'Keep history',
   'history.cleared': 'History cleared.',
@@ -1094,11 +1101,17 @@ export const en = {
   'stats.noNamedTracks': 'No track titles in this range.',
   'stats.listeningClock': 'Listening clock',
   'stats.listeningClockHint': 'Plays by hour of day, in your local time.',
-  'stats.clockPeak': 'Busiest hour: {hour} with {count} plays',
-  'stats.hourAria': '{hour}: {count} plays',
+  'stats.clockPeak_one': 'Busiest hour: {hour} with {count} play',
+  'stats.clockPeak_other': 'Busiest hour: {hour} with {count} plays',
+  'stats.clockPeak_few': 'Busiest hour: {hour} with {count} plays',
+  'stats.hourAria_one': '{hour}: {count} play',
+  'stats.hourAria_other': '{hour}: {count} plays',
+  'stats.hourAria_few': '{hour}: {count} plays',
   'stats.weekly': 'Last 8 weeks',
   'stats.weeklyHint': 'Plays per week, oldest first.',
-  'stats.weekTip': 'Week of {week}: {count} plays',
+  'stats.weekTip_one': 'Week of {week}: {count} play',
+  'stats.weekTip_other': 'Week of {week}: {count} plays',
+  'stats.weekTip_few': 'Week of {week}: {count} plays',
   'stats.sources': 'Sources',
   'stats.sourceUnknown': 'Unreported',
   'stats.wrappedOpen': 'Open Wrapped',
@@ -1170,9 +1183,12 @@ export const en = {
   'teams.connectHint': 'Connect your Microsoft account to start syncing your status to Teams.',
   'teams.reconnectHint': 'Reconnect clears the dead session and starts a fresh Microsoft sign-in.',
   'teams.refreshHealth': 'Refresh connection details',
-  'teams.scope.asks': 'Presence.ReadWrite and Presence.Read read your Teams presence and update your status message and presence session. Calendars.ReadBasic reads basic properties of upcoming calendar events (subject, start and end time, show-as and all-day/cancelled flags) for the meeting gate — not event bodies or attachments. MailboxSettings.Read reads your working hours for the working-hours import.',
+  'teams.scope.asks': 'Reads your Teams presence to set your status, and your work hours and calendar busy/free only if you allow them.',
+  'teams.scope.permissions': 'Presence.ReadWrite and Presence.Read read your Teams presence and update your status message and presence session. Calendars.ReadBasic reads basic properties of upcoming calendar events (subject, start and end time, show-as and all-day/cancelled flags) for the meeting gate — not event bodies or attachments. MailboxSettings.Read reads your working hours for the working-hours import.',
+  'teams.scope.permissionsTitle': 'See each permission',
   'teams.scope.current': 'Granted permissions',
-  'teams.scope.intro': 'PresenceJam signs in with the Microsoft Graph Command Line Tools app and requests these Microsoft Graph permissions. The Teams presence permissions are required; the calendar and mailbox permissions are optional and simply stay off if your organisation refuses them.',
+  'teams.scope.intro': 'PresenceJam signs in with the Microsoft Graph Command Line Tools app and requests these Microsoft Graph permissions.',
+  'teams.scope.introMore': 'The Teams presence permissions are required; the calendar and mailbox permissions are optional and simply stay off if your organisation refuses them.',
   'teams.scope.none': 'No Microsoft Teams token is stored.',
   'teams.scope.notDoing': 'It does not read your chats, channels, files, mail, contacts or calendar event bodies, and it never posts on your behalf.',
   'teams.scope.title': 'What PresenceJam asks for',

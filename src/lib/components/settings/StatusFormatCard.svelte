@@ -58,7 +58,7 @@
   });
 </script>
 
-<Card title={t('settings.sectionStatusFormat')}>
+<Card title={t('settings.sectionStatusFormat')} headingLevel={2}>
   {#snippet actions()}
     <Button variant="ghost" size="sm" onclick={onreset}>{t('common.resetToDefault')}</Button>
   {/snippet}
@@ -101,6 +101,7 @@
         <input
           id="profanity-placeholder"
           type="text"
+          aria-describedby="profanity-placeholder-hint"
           value={placeholderDisplay}
           oninput={(e) => {
             teams.profanity_placeholder = (e.currentTarget as HTMLInputElement).value;
@@ -124,6 +125,7 @@
       <Field label={t('settings.extraWordsLabel')} hint={t('settings.extraWordsHint')} id="profanity-extra-words">
         <textarea
           id="profanity-extra-words"
+          aria-describedby="profanity-extra-words-hint"
           rows="3"
           value={extraWordsText}
           oninput={(e) => onExtraWordsInput((e.currentTarget as HTMLTextAreaElement).value)}

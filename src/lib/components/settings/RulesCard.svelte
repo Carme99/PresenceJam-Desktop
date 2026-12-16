@@ -595,6 +595,10 @@
         <div class="block-heading">
           <h3 id="rules-quiet-heading">{t('rules.quietHoursLabel')}</h3>
           <p class="hint">{t('rules.quietWindowHint')}</p>
+          <details class="hint-more">
+            <summary>{t('common.moreDetails')}</summary>
+            <p>{t('rules.quietWindowHintMore')}</p>
+          </details>
         </div>
         <div class="block-actions">
           <Button variant="outline" size="sm" icon="plus" onclick={openNewQuietHours}>
@@ -697,6 +701,10 @@
         <div class="block-heading">
           <h3 id="rules-track-heading">{t('rules.trackRulesLabel')}</h3>
           <p class="hint">{t('rules.trackRulesOrderHint')}</p>
+          <details class="hint-more">
+            <summary>{t('common.moreDetails')}</summary>
+            <p>{t('rules.trackRulesOrderHintMore')}</p>
+          </details>
         </div>
         <div class="block-actions">
           <Button variant="outline" size="sm" icon="plus" onclick={openNewTrackRule}>

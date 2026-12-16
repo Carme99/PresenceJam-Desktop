@@ -210,7 +210,7 @@
 
   <p class="feedback" role="status" aria-live="polite">{feedback}</p>
 
-  <div class="content" id="main-content" tabindex="-1">
+  <main class="content" id="main-content" tabindex="-1">
     {#if loading}
       <div class="empty-state">
         <div class="spinner" aria-hidden="true"></div>
@@ -384,7 +384,7 @@
         </div>
       </section>
     {/if}
-  </div>
+  </main>
 </div>
 
 <style>

@@ -14,6 +14,7 @@ export const nl: Dict = {
   'common.checkNow': 'Aanmeldstatus controleren',
   'common.connected': 'Verbonden',
   'common.dismiss': 'Sluiten',
+  'common.moreDetails': 'Meer details',
   'common.openSignInPage': 'Open de Microsoft-aanmeldpagina:',
   'common.enterCodeWhenAsked': 'Voer deze code in wanneer erom wordt gevraagd:',
   'common.moreActions': 'Meer acties',
@@ -65,7 +66,7 @@ export const nl: Dict = {
   'dashboard.nothingPlaying': 'Niets speelt af',
   'dashboard.nothingPlayingHint':
     'Speel iets af op Spotify en het verschijnt in uw Teams-status.',
-  'dashboard.syncCrashed': 'Synchronisatie onverwacht gestopt. Druk op hervatten (▶) om opnieuw te starten.',
+  'dashboard.syncCrashed': 'Synchronisatie onverwacht gestopt. Kies ‘Synchronisatie hervatten’ om opnieuw te starten.',
   'dashboard.credentialCheckFailed': 'Uw aanmeldgegevens konden niet worden gecontroleerd. Controleer uw verbinding en probeer het opnieuw.',
   'dashboard.syncToggleFailed': 'Synchronisatie kon niet worden gestart/gestopt. Probeer het opnieuw — als het aanhoudt, open Diagnose via de dashboardkop.',
   'dashboard.statusNotConfigured': 'Niet geconfigureerd',
@@ -322,9 +323,8 @@ export const nl: Dict = {
   'onboarding.step1Title': 'Waar moeten we luisteren?',
   'onboarding.step1Intro': 'PresenceJam leest wat er speelt en zet dat in je Microsoft Teams-status. Kies waar er geluisterd moet worden — je kunt dit later wijzigen in Instellingen.',
   'onboarding.getCredentials': 'Haal uw Spotify-aanmeldgegevens op',
-  'onboarding.instruction1':
-    'Open het Spotify-developerdashboard en maak een app.',
-  'onboarding.instruction2': "Voeg onder Redirect-URI's http://127.0.0.1:8899/callback toe (dit vertelt Spotify waar u naartoe moet worden teruggestuurd).",
+  'onboarding.instruction1': 'Open het Spotify-developerdashboard en maak een app voor PresenceJam.',
+  'onboarding.instruction2': 'Plak in het veld Redirect URI dit adres — zo stuurt Spotify u terug naar PresenceJam.',
   'onboarding.instruction3':
     'Kopieer de Client-ID uit de instellingen van de app. Een Clientgeheim is niet nodig.',
   'onboarding.clientIdPlaceholder': '32-teken Spotify Client-ID',
@@ -338,8 +338,7 @@ export const nl: Dict = {
   'onboarding.connectedToSpotify': 'Verbonden met Spotify',
   'onboarding.continue': 'Doorgaan →',
   'onboarding.step2Title': 'Microsoft Teams verbinden',
-  'onboarding.step2Intro':
-    'Wij gebruiken de apparaatcodestroom van Microsoft — een eenmalige code die u op een Microsoft-pagina invoert. Geen extra installatie vereist.',
+  'onboarding.step2Intro': 'U krijgt een korte code om in te voeren op microsoft.com/devicelogin. Niets te installeren.',
   'onboarding.startMicrosoftSignIn': 'Microsoft Teams verbinden',
   'onboarding.connectedToTeams': 'Verbonden met Microsoft Teams',
   'onboarding.settingUp': 'Instellen…',
@@ -347,7 +346,7 @@ export const nl: Dict = {
   'onboarding.sourceLegend': 'Afspeelbron',
   'onboarding.sourceSystemTitle': 'Deze computer',
   'onboarding.sourceSystemRecommended': 'Aanbevolen',
-  'onboarding.sourceSystemHint': 'Leest de mediasessie die je systeem al bijhoudt (SMTC op Windows of MPRIS op Linux). Geen Spotify-account nodig.',
+  'onboarding.sourceSystemHint': 'Gebruikt de mediaknoppen die deze computer al toont (alleen Windows en Linux). Geen Spotify-account nodig.',
   'onboarding.sourceSpotifyTitle': 'Spotify-account',
   'onboarding.sourceSpotifyOptional': 'Optioneel',
   'onboarding.sourceSpotifyHint': 'Gebruikt je Spotify-account via een Spotify-ontwikkelaarsapp die je zelf registreert. Vereist één keer inloggen.',
@@ -443,8 +442,8 @@ export const nl: Dict = {
     'Podcasts en audioboeken gebruiken hun eigen sjabloon — 🎙️ {show} - {episode} — dus uw muzieksjabloon hierboven wordt niet op hen toegepast.',
   'reconnect.keychainUnavailableBadge':
     'Sleutelhanger niet beschikbaar',
-  'reconnect.keychainUnavailableHint':
-    'PresenceJam kon uw opgeslagen Spotify Clientgeheim niet lezen: de systeemsleutelhanger is vergrendeld of ontbreekt. Ontgrendel deze (of installeer een Secret Service-provider zoals gnome-keyring) en probeer het opnieuw — uw geheim is nog opgeslagen, dus u hoeft Spotify niet opnieuw in te stellen.',
+  'reconnect.keychainUnavailableHint': 'PresenceJam kon uw opgeslagen Spotify Clientgeheim niet lezen: de systeemsleutelhanger is vergrendeld of ontbreekt.',
+  'reconnect.keychainUnavailableHintMore': 'Ontgrendel deze (of installeer een Secret Service-provider zoals gnome-keyring) en probeer het opnieuw — uw geheim is nog opgeslagen, dus u hoeft Spotify niet opnieuw in te stellen.',
   'settings.secretKeychainUnavailable':
     'Systeemsleutelhanger niet beschikbaar — mogelijk vergrendeld of ontbrekend. Ontgrendel deze (of installeer een Secret Service-provider) om uw opgeslagen geheim te gebruiken; het is nog opgeslagen.',
   'diagnostics.quarantineTitle': 'Instellingen zijn gereset',
@@ -508,8 +507,8 @@ export const nl: Dict = {
     'Geldt ook voor het vakmenu en het systeemeigen applicatiemenu.',
   // Best-effort translation (no native review yet) — see #984.
   'settings.languageFollowSystemLabel': 'De systeemtaal volgen',
-  'settings.languageFollowSystemHint':
-    'Wanneer ingeschakeld, wordt de taalkiezer hierboven genegeerd: de app neemt bij elke start de taal van uw besturingssysteem over. Niet-ondersteunde systeemtalen vallen nog steeds terug op het Engels.',
+  'settings.languageFollowSystemHint': 'Wanneer ingeschakeld, wordt de taalkiezer hierboven genegeerd: de app neemt bij elke start de taal van uw besturingssysteem over.',
+  'settings.languageFollowSystemHintMore': 'Niet-ondersteunde systeemtalen vallen nog steeds terug op het Engels.',
 
   // Issue #932: the banner used to be Teams-only
   // (`settings.teamsPersistWarning`, added with #562). The new
@@ -520,13 +519,13 @@ export const nl: Dict = {
     'Aangemeld, maar dit apparaat kon de {provider}-sessie niet opslaan — deze werkt tot u afsluit. Verbind {provider} opnieuw om het opslaan opnieuw te proberen.',
 
   // 4.7.0 — S4 (rules engine)
-  'rules.quietWindowHint':
-    'Stille uren lopen door over middernacht — 22:00–07:00 loopt door de nacht. Elke helft hoort bij de nacht waarin deze begint: met alleen maandag geselecteerd geldt het venster van maandagnacht tot dinsdagochtend. Een eindtijd van 00:00 betekent middernacht (het einde van de dag), en een start gelijk aan het einde komt nooit overeen.',
+  'rules.quietWindowHint': 'Stille uren lopen door over middernacht — 22:00–07:00 loopt door de nacht.',
+  'rules.quietWindowHintMore': 'Elke helft hoort bij de nacht waarin deze begint: met alleen maandag geselecteerd geldt het venster van maandagnacht tot dinsdagochtend. Een eindtijd van 00:00 betekent middernacht (het einde van de dag), en een start gelijk aan het einde komt nooit overeen.',
   'rules.pausePollingLabel': 'Polling stoppen tijdens dit venster',
   'rules.pausePollingHint':
     'Terwijl dit venster actief is wordt Spotify helemaal niet bevraagd — geen statusupdate en geen Teams-aanroep. Polling wordt vanzelf hervat wanneer het venster eindigt.',
-  'rules.trackRulesOrderHint':
-    'Regels worden van boven naar beneden geëvalueerd — de eerste overeenkomende wint. Een regel zonder weekdagen geldt elke dag, een eindtijd van 00:00 betekent het einde van de dag, en een start gelijk aan het einde komt nooit overeen. Een venster over middernacht hoort bij de nacht waarin het begint: met alleen maandag geselecteerd geldt 22:00–07:00 van maandagnacht tot dinsdagochtend.',
+  'rules.trackRulesOrderHint': 'Regels worden van boven naar beneden geëvalueerd — de eerste overeenkomende wint.',
+  'rules.trackRulesOrderHintMore': 'Een regel zonder weekdagen geldt elke dag, een eindtijd van 00:00 betekent het einde van de dag, en een start gelijk aan het einde komt nooit overeen. Een venster over middernacht hoort bij de nacht waarin het begint: met alleen maandag geselecteerd geldt 22:00–07:00 van maandagnacht tot dinsdagochtend.',
   'rules.ruleStart': 'Regelvenster start',
   'rules.ruleEnd': 'Regelvenster einde',
   'rules.ruleDays': 'Actieve dagen voor deze regel (niets geselecteerd = elke dag)',
@@ -544,8 +543,8 @@ export const nl: Dict = {
   'settings.logLevelLabel': 'Logniveau',
   'settings.logMaxSizeLabel': 'Maximale logbestandsgrootte (MB)',
   'settings.logKeepFilesLabel': 'Te bewaren gearchiveerde logbestanden',
-  'settings.logRotationHint':
-    'De groottelimiet en het aantal gearchiveerde bestanden gelden de volgende keer dat PresenceJam start. Het logboek dat nu wordt geschreven telt niet mee: de logboekmap bevat hoogstens één bestand meer dan het ingestelde aantal. Logboekregistratie uitschakelen of het niveau wijzigen werkt onmiddellijk.',
+  'settings.logRotationHint': 'De groottelimiet en het aantal gearchiveerde bestanden gelden de volgende keer dat PresenceJam start.',
+  'settings.logRotationHintMore': 'Het logboek dat nu wordt geschreven telt niet mee: de logboekmap bevat hoogstens één bestand meer dan het ingestelde aantal. Logboekregistratie uitschakelen of het niveau wijzigen werkt onmiddellijk.',
   'settings.sectionBackup': 'Back-up',
   'settings.backupHint':
     'Exporteren schrijft een kopie van deze instellingen die u kunt bewaren of naar een andere machine kunt verplaatsen. Uw Spotify-clientgeheim blijft in de systeemsleutelhanger en wordt nooit opgenomen — en een bestand dat er een bevat wordt bij import geweigerd.',
@@ -656,7 +655,7 @@ export const nl: Dict = {
   'dashboard.manualStatusRecentEmpty': 'Nog geen recente statussen',
   'dashboard.manualStatusFiltered': 'Status is herschreven door uw scheldwoordenfilter',
   'dashboard.activityTitle': 'Activiteit',
-  'dashboard.activityEmpty': 'Nog geen beslissingen — start synchronisatie om te zien wat uw app koos',
+  'dashboard.activityEmpty': 'Er is nog niets naar Teams gestuurd — start synchronisatie om te zien wat er zou worden geplaatst.',
   'dashboard.volumeLabel': 'Volume',
   'dashboard.volumeAria': 'Spotify-volumeschuif',
   'dashboard.seekAria': 'Klik om te zoeken',
@@ -757,8 +756,8 @@ export const nl: Dict = {
   'settings.shortcutToggleProfile': 'Aanwezigheidsprofielen doorlopen',
 
   // --- 5.0 wave3 playback-source ---
-  'onboarding.playbackSourceMacNote':
-    "U gebruikt macOS — hier is alleen de Spotify-afspeelbron beschikbaar. De systeemmediasessiebron (Windows SMTC / Linux MPRIS) is niet beschikbaar op macOS, dus valt PresenceJam automatisch terug op Spotify. Schakel over naar Spotify als de wizard ooit \"geen nummer\" meldt terwijl in een andere app muziek speelt.",
+  'onboarding.playbackSourceMacNote': 'U gebruikt macOS — hier is alleen de Spotify-afspeelbron beschikbaar.',
+  'onboarding.playbackSourceMacNoteMore': 'De systeemmediasessiebron (Windows SMTC / Linux MPRIS) is niet beschikbaar op macOS, dus valt PresenceJam automatisch terug op Spotify. Schakel over naar Spotify als de wizard ooit "geen nummer" meldt terwijl in een andere app muziek speelt.',
 
   // --- #1120: the snooze entry announcement is count-aware. A one-minute
   // snooze used to announce "Sync paused for 1 minutes"; German needs
@@ -835,7 +834,9 @@ export const nl: Dict = {
   'history.statsArtists': 'Artiesten',
   'history.statsArtistsDetail': 'verschillend',
   'history.statsTime': 'Luistertijd',
-  'history.statsTimeDetail': 'opgeteld uit {count} afspelingen',
+  'history.statsTimeDetail_one': 'opgeteld uit {count} afspeling',
+  'history.statsTimeDetail_other': 'opgeteld uit {count} afspelingen',
+  'history.statsTimeDetail_few': 'opgeteld uit {count} afspelingen',
   'history.statsTimeUnknown': 'geen duur gemeld',
   'history.statsBusiestDay': 'Drukste dag',
   'history.statsBusiestDayNone': 'nog geen afspelingen',
@@ -876,7 +877,9 @@ export const nl: Dict = {
   'history.clearBody': 'Verwijdert elke vastgelegde afspeling van deze computer. Vastleggen stopt alleen als je het hierboven uitzet.',
   'history.clearAction': 'Geschiedenis wissen',
   'history.clearConfirmTitle': 'Alle geschiedenis verwijderen?',
-  'history.clearConfirmBody': 'Dit verwijdert {count} vastgelegde afspelingen en kan niet ongedaan worden gemaakt.',
+  'history.clearConfirmBody_one': 'Dit verwijdert {count} vastgelegde afspeling en kan niet ongedaan worden gemaakt.',
+  'history.clearConfirmBody_other': 'Dit verwijdert {count} vastgelegde afspelingen en kan niet ongedaan worden gemaakt.',
+  'history.clearConfirmBody_few': 'Dit verwijdert {count} vastgelegde afspelingen en kan niet ongedaan worden gemaakt.',
   'history.clearConfirmAction': 'Alles verwijderen',
   'history.clearCancel': 'Geschiedenis bewaren',
   'history.cleared': 'Geschiedenis gewist.',
@@ -1081,11 +1084,17 @@ export const nl: Dict = {
   'stats.noNamedTracks': 'Geen nummertitels in deze periode.',
   'stats.listeningClock': 'Luisterklok',
   'stats.listeningClockHint': 'Weergaven per uur van de dag, in je lokale tijd.',
-  'stats.clockPeak': 'Drukste uur: {hour} met {count} weergaven',
-  'stats.hourAria': '{hour}: {count} weergaven',
+  'stats.clockPeak_one': 'Drukste uur: {hour} met {count} weergave',
+  'stats.clockPeak_other': 'Drukste uur: {hour} met {count} weergaven',
+  'stats.clockPeak_few': 'Drukste uur: {hour} met {count} weergaven',
+  'stats.hourAria_one': '{hour}: {count} weergave',
+  'stats.hourAria_other': '{hour}: {count} weergaven',
+  'stats.hourAria_few': '{hour}: {count} weergaven',
   'stats.weekly': 'Laatste 8 weken',
   'stats.weeklyHint': 'Weergaven per week, oudste eerst.',
-  'stats.weekTip': 'Week van {week}: {count} weergaven',
+  'stats.weekTip_one': 'Week van {week}: {count} weergave',
+  'stats.weekTip_other': 'Week van {week}: {count} weergaven',
+  'stats.weekTip_few': 'Week van {week}: {count} weergaven',
   'stats.sources': 'Bronnen',
   'stats.sourceUnknown': 'Niet gemeld',
   'stats.wrappedOpen': 'Wrapped openen',
@@ -1157,9 +1166,12 @@ export const nl: Dict = {
   'teams.connectHint': 'Verbind je Microsoft-account om je status met Teams te synchroniseren.',
   'teams.reconnectHint': 'Opnieuw verbinden wist de dode sessie en start een nieuwe Microsoft-aanmelding.',
   'teams.refreshHealth': 'Verbindingsdetails vernieuwen',
-  'teams.scope.asks': 'Presence.ReadWrite en Presence.Read lezen je Teams-aanwezigheid en werken je statusbericht en aanwezigheidssessie bij. Calendars.ReadBasic leest basisgegevens van aankomende agenda-afspraken (onderwerp, begin- en eindtijd, beschikbaarheidsstatus en vlaggen voor hele dag/geannuleerd) voor de vergadersperre — niet de tekst van afspraken of bijlagen. MailboxSettings.Read leest je werktijden voor de werktijden-import.',
+  'teams.scope.asks': 'Leest je Teams-aanwezigheid om je status in te stellen, en je werktijden en agenda-beschikbaarheid alleen als je dat toestaat.',
+  'teams.scope.permissions': 'Presence.ReadWrite en Presence.Read lezen je Teams-aanwezigheid en werken je statusbericht en aanwezigheidssessie bij. Calendars.ReadBasic leest basisgegevens van aankomende agenda-afspraken (onderwerp, begin- en eindtijd, beschikbaarheidsstatus en vlaggen voor hele dag/geannuleerd) voor de vergadersperre — niet de tekst van afspraken of bijlagen. MailboxSettings.Read leest je werktijden voor de werktijden-import.',
+  'teams.scope.permissionsTitle': 'Elke machtiging bekijken',
   'teams.scope.current': 'Verleende machtigingen',
-  'teams.scope.intro': 'PresenceJam meldt zich aan met de app Microsoft Graph Command Line Tools en vraagt deze Microsoft Graph-machtigingen. De Teams-aanwezigheidsmachtigingen zijn vereist; de agenda- en postbusmachtigingen zijn optioneel en blijven eenvoudig uit als je organisatie ze weigert.',
+  'teams.scope.intro': 'PresenceJam meldt zich aan met de app Microsoft Graph Command Line Tools en vraagt deze Microsoft Graph-machtigingen.',
+  'teams.scope.introMore': 'De Teams-aanwezigheidsmachtigingen zijn vereist; de agenda- en postbusmachtigingen zijn optioneel en blijven eenvoudig uit als je organisatie ze weigert.',
   'teams.scope.none': 'Er is geen Microsoft Teams-token opgeslagen.',
   'teams.scope.notDoing': 'Het leest geen chats, kanalen, bestanden, e-mail, contacten of de tekst van agenda-afspraken en plaatst nooit iets namens jou.',
   'teams.scope.title': 'Wat PresenceJam vraagt',

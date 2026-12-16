@@ -901,8 +901,8 @@
          with no way to act on it and the sole Save sat at the end of a
          twelve-card form. Both variants live here now: the pendingNav labels
          differ because those actions navigate as well as commit or discard. -->
-    <div class="dirty-banner" role="status">
-      <span>{t('settings.unsavedChanges')}</span>
+    <div class="dirty-banner">
+      <span role="status">{t('settings.unsavedChanges')}</span>
       <div class="dirty-actions">
         {#if pendingNav}
           <button type="button" class="btn-secondary" onclick={saveAndLeave} disabled={isSaving}>
@@ -930,7 +930,12 @@
        this view inside the detached route's own `#main-content` (#743), so
        carrying it here too would duplicate the id in that document. Only one
        view is mounted at a time, so the id stays unique per document. -->
-  <div class="sections" id={detached ? undefined : 'main-content'} tabindex="-1">
+  <svelte:element
+    this={detached ? 'div' : 'main'}
+    class="sections"
+    id={detached ? undefined : 'main-content'}
+    tabindex="-1"
+  >
     <div
       class="settings-nav"
       role="tablist"
@@ -1087,7 +1092,7 @@
         <p class="save-message" aria-live="polite">{saveMessage}</p>
       {/if}
     </section>
-  </div>
+  </svelte:element>
 </div>
 
 <style>

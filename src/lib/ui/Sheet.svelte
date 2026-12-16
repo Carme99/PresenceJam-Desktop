@@ -26,6 +26,7 @@
   const uid = $props.id();
   let titleId = $derived(`ui-sheet-title-${uid}`);
   let panel: HTMLDivElement | undefined = $state();
+  let root: HTMLDivElement | undefined = $state();
 
   let restoreTarget: HTMLElement | null = null;
   let previousOverflow = '';
@@ -89,18 +90,38 @@
     }
   }
 
-  // Modal lifecycle: remember focus, lock body scroll, restore both on close.
+  // Modal lifecycle: remember focus, lock body scroll, keep the rest of the
+  // document inert, and restore all three on close. The background is inerted
+  // by walking up from the overlay and marking each sibling along the ancestor
+  // chain, so a screen reader's virtual cursor cannot wander behind the sheet.
   $effect(() => {
     if (!open) return;
     restoreTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     scrollLocked = true;
+
+    const inerted: Element[] = [];
+    let node: Element | null = root ?? null;
+    while (node && node !== document.body) {
+      const parent: Element | null = node.parentElement;
+      if (!parent) break;
+      const siblings: Element[] = Array.from(parent.children);
+      for (const sibling of siblings) {
+        if (sibling === node || sibling.hasAttribute('inert')) continue;
+        if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
+        sibling.setAttribute('inert', '');
+        inerted.push(sibling);
+      }
+      node = parent;
+    }
+
     return () => {
       if (scrollLocked) {
         document.body.style.overflow = previousOverflow;
         scrollLocked = false;
       }
+      for (const el of inerted) el.removeAttribute('inert');
       const target = restoreTarget;
       restoreTarget = null;
       if (target && typeof target.focus === 'function') target.focus();
@@ -117,6 +138,7 @@
 
 {#if open}
   <div
+    bind:this={root}
     class="ui-sheet"
     class:ui-sheet--right={side === 'right'}
     class:ui-sheet--left={side === 'left'}

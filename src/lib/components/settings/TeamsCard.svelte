@@ -151,7 +151,7 @@
   }
 </script>
 
-<Card title={t('settings.sectionTeams')} description={t('settings.teamsRequiredHint')}>
+<Card title={t('settings.sectionTeams')} description={t('settings.teamsRequiredHint')} headingLevel={2}>
   {#snippet actions()}
     <Badge tone="neutral">{t('settings.connectionRequired')}</Badge>
     <Badge tone={waiting ? 'warning' : statusTone} dot>
@@ -255,6 +255,11 @@
       <div class="details-body">
         <p>{t('teams.scope.intro')}</p>
         <p>{t('teams.scope.asks')}</p>
+        <details class="scope-permissions">
+          <summary>{t('teams.scope.permissionsTitle')}</summary>
+          <p>{t('teams.scope.permissions')}</p>
+          <p class="details-muted">{t('teams.scope.introMore')}</p>
+        </details>
         <p class="details-muted">{t('teams.scope.notDoing')}</p>
         <p class="details-label">{t('teams.scope.current')}</p>
         {#if health?.grantedScopes?.length}
@@ -308,6 +313,11 @@
     min-width: 0;
   }
   .reconnect-hint,
+  .scope-permissions summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+    font-size: var(--fs-xs);
+  }
   .details-muted {
     margin: 0;
     color: var(--fg-muted);

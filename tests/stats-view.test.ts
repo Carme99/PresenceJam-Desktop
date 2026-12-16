@@ -210,7 +210,7 @@ describe('Stats view — aggregation on screen', () => {
     expect(container.querySelectorAll('[data-weeks] li')).toHaveLength(8);
     // The clock's peak summary carries the readable version of the chart.
     expect(container.querySelector('[data-clock-peak]')?.textContent).toMatch(
-      /^Busiest hour: \d{2}:00 with \d+ plays$/
+      /^Busiest hour: \d{2}:00 with \d+ plays?$/
     );
   });
 

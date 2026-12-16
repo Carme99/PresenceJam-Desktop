@@ -205,6 +205,10 @@
         onchange={changeFollowSystem}
       />
     </SettingRow>
+    <details class="hint-more">
+      <summary>{t('common.moreDetails')}</summary>
+      <p>{t('settings.languageFollowSystemHintMore')}</p>
+    </details>
     <SettingRow label={t('common.launchAtLogin')}>
       <Switch
         id="autostart"

@@ -17,7 +17,7 @@
   import { onMount, tick } from 'svelte';
   import { Banner, Button, Card, EmptyState, SegmentedControl, Stat } from '#lib/ui';
   import { currentView, type View } from '#lib/stores/app';
-  import { i18n, t, type TKey } from '#lib/i18n';
+  import { i18n, t, tCount, type TKey } from '#lib/i18n';
   import {
     STATS_RANGES,
     calendarDateLabel,
@@ -148,7 +148,7 @@
   });
 </script>
 
-<div class="stats" id="main-content" tabindex="-1" data-stats>
+<main class="stats" id="main-content" tabindex="-1" data-stats>
   <header class="stats__header">
     <div class="stats__heading">
       <h1 data-view-heading tabindex="-1">{t('stats.title')}</h1>
@@ -239,7 +239,7 @@
       </div>
 
       <div class="stats__grid">
-        <Card title={t('stats.topArtists')}>
+        <Card title={t('stats.topArtists')} headingLevel={2}>
           {#if summary.topArtists.length === 0}
             <p class="stats__muted">{t('stats.noNamedArtists')}</p>
           {:else}
@@ -255,7 +255,7 @@
           {/if}
         </Card>
 
-        <Card title={t('stats.topTracks')}>
+        <Card title={t('stats.topTracks')} headingLevel={2}>
           {#if summary.topTracks.length === 0}
             <p class="stats__muted">{t('stats.noNamedTracks')}</p>
           {:else}
@@ -277,7 +277,7 @@
         </Card>
       </div>
 
-      <Card title={t('stats.listeningClock')} description={t('stats.listeningClockHint')}>
+      <Card title={t('stats.listeningClock')} description={t('stats.listeningClockHint')} headingLevel={2}>
         <div class="stats__clock" aria-hidden="true" data-clock>
           {#each summary.hourly as count, hour (hour)}
             <span
@@ -296,27 +296,26 @@
         </div>
         {#if summary.peakHour !== null}
           <p class="stats__peak" data-clock-peak>
-            {t('stats.clockPeak', {
-              hour: hourLabel(summary.peakHour),
-              count: summary.hourly[summary.peakHour] ?? 0
+            {tCount('stats.clockPeak', summary.hourly[summary.peakHour] ?? 0, {
+              hour: hourLabel(summary.peakHour)
             })}
           </p>
         {/if}
         <ul class="sr-only">
           {#each summary.hourly as count, hour (hour)}
             {#if count > 0}
-              <li>{t('stats.hourAria', { hour: hourLabel(hour), count })}</li>
+              <li>{tCount('stats.hourAria', count, { hour: hourLabel(hour) })}</li>
             {/if}
           {/each}
         </ul>
       </Card>
 
-      <Card title={t('stats.weekly')} description={t('stats.weeklyHint')}>
+      <Card title={t('stats.weekly')} description={t('stats.weeklyHint')} headingLevel={2}>
         <ol class="stats__weeks" data-weeks>
           {#each summary.weekly as week (`week-${week.startDay}`)}
             <li
               class="stats__week"
-              aria-label={t('stats.weekTip', { week: weekLabel(week.date), count: week.count })}
+              aria-label={tCount('stats.weekTip', week.count, { week: weekLabel(week.date) })}
             >
               <span class="stats__week-count" aria-hidden="true">
                 {week.count === 0 ? '' : fmt(week.count)}
@@ -335,7 +334,7 @@
       </Card>
 
       {#if summary.hasSourceData}
-        <Card title={t('stats.sources')}>
+        <Card title={t('stats.sources')} headingLevel={2}>
           <ul class="stats__list" data-sources>
             {#each summary.sources as source (source.key)}
               <li class="stats__row">
@@ -350,7 +349,7 @@
       {/if}
     {/if}
   {/if}
-</div>
+</main>
 
 {#if wrappedOpen}
   <Wrapped

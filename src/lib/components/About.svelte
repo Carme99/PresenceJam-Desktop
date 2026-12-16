@@ -30,7 +30,7 @@
 
   <!-- #742: the skip link's target is the body below the header. Only one
        view mounts at a time, so the id stays unique per document. -->
-  <div class="about-card" id="main-content" tabindex="-1">
+  <main class="about-card" id="main-content" tabindex="-1">
     <header class="identity">
       <div class="logo-wrap"><Logo size={56} title={null} /></div>
       <div class="identity-text">
@@ -73,7 +73,7 @@
         </a>
       {/each}
     </nav>
-  </div>
+  </main>
 </div>
 
 <style>

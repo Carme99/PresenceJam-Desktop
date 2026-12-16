@@ -241,7 +241,7 @@ for (const size of SIZES) {
   });
 }
 
-for (const locale of ['de', 'fr'] as const) {
+for (const locale of ['de', 'fr', 'pl', 'pt'] as const) {
   test(`Now page has no horizontal overflow in ${locale} at 760x860`, async ({ browser }) => {
     const context = await browser.newContext({
       baseURL: 'http://127.0.0.1:4173',

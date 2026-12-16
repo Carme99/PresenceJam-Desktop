@@ -36,6 +36,7 @@
     <input
       id="history-retention-days"
       type="number"
+      aria-describedby="history-retention-days-hint"
       min={RETENTION_DAYS.min}
       max={RETENTION_DAYS.max}
       bind:value={history.retention_days}

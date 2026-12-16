@@ -99,7 +99,7 @@
   }
 </script>
 
-<Card title={t('settings.sectionSpotify')} description={t('settings.spotifyOptionalHint')}>
+<Card title={t('settings.sectionSpotify')} description={t('settings.spotifyOptionalHint')} headingLevel={2}>
   {#snippet actions()}
     <Badge tone="neutral">{t('settings.connectionOptional')}</Badge>
     <Badge tone={waiting ? 'warning' : isConnected ? 'success' : 'danger'} dot>
