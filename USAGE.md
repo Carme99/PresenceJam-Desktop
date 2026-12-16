@@ -4,8 +4,6 @@ Day-to-day guide to running PresenceJam.
 
 **V6 "Studio" screens.** The main window is a left-rail shell with primary destinations **Now**, **History**, **Stats** and **Settings**, and footer links for **Logs**, **Diagnostics** and **About**. The top bar carries the wordmark, a live sync-status badge (Idle / Syncing / On hold / Paused / Snoozed) and a light/dark toggle. Basic sync is local-first: **Now** reads your computer's media session unless you choose the optional Spotify account source. History and Stats are opt-in and stay on this device.
 
-> Screenshots on this page are from the **v5-era UI** and show the older layout; the features they illustrate are present in the V6 Studio screens.
-
 ## The System Tray
 
 PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray). The app window starts visible; it is hidden on launch only when `teams.start_minimized` is set or the autostart plugin passes `--minimized` (keeping the taskbar clean).
@@ -44,9 +42,7 @@ PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray)
 
 ## Now
 
-*Legacy screenshot (v5 Dashboard).*
-
-![Dashboard](docs/screenshots/dashboard.png)
+![Now](docs/screenshots/now.png)
 
 The **Now** page is the home screen: it shows what Microsoft Teams will show right now and what is driving it.
 

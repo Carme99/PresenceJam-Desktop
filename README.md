@@ -49,22 +49,30 @@ V6 ships **Windows and Linux only** — macOS is not in the V6 release matrix.
 
 ## Screenshots
 
-> **Note:** these images are from the **v5-era UI**, before the V6 "Studio"
-> redesign. They show the older Dashboard and Settings layout; the V6 app
-> presents the same features in the Studio shell (Now / History / Stats /
-> Settings).
+The V6 "Studio" interface — a left navigation rail over Now, History, Stats
+and Settings, shown in the default dark theme (a matching light theme is
+available in Settings → Appearance).
 
-![Dashboard](docs/screenshots/dashboard.png)
-*Legacy (v5) Dashboard — connection badges, currently playing card, and live Teams status.*
+![Now](docs/screenshots/now.png)
+*Now — your live Teams status, what is playing, and quick actions.*
+
+![History](docs/screenshots/history.png)
+*History — what you listened to, grouped by day, kept only on your computer.*
+
+![Stats](docs/screenshots/stats.png)
+*Stats — listening counts, top artists and tracks, and a listening clock.*
+
+![Settings](docs/screenshots/settings.png)
+*Settings — Connections, Presence, Rules, Appearance and Advanced.*
+
+![About](docs/screenshots/about.png)
+*About — version, sync/auth/storage summary, and support links.*
 
 ![Tray menu](docs/screenshots/tray-menu.png)
 *System tray menu — playback controls, Devices and Up Next submenus, Settings and Logs shortcuts.*
 
 ![Teams status toast](docs/screenshots/teams-status-toast.png)
 *The result in Teams — your status follows what's playing on Spotify.*
-
-![About page](docs/screenshots/about.png)
-*Legacy (v5) About page — version, sync/auth/storage summary, and support links.*
 
 ## Downloads
 
