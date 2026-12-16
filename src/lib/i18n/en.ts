@@ -334,7 +334,7 @@ export const en = {
     'Open the Spotify developer dashboard and create an app.',
   'onboarding.instruction2': 'Under Redirect URIs, add http://127.0.0.1:8899/callback (this tells Spotify where to send you back).',
   'onboarding.instruction3':
-    "Copy the Client ID and Client Secret from the app's settings.",
+    "Copy the Client ID from the app's settings. No Client Secret is needed.",
   'onboarding.clientIdPlaceholder': '32-character Spotify Client ID',
   'onboarding.clientSecretPlaceholder': 'Spotify Client Secret',
   'onboarding.connectSpotify': 'Connect Spotify',

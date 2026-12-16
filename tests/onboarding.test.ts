@@ -110,7 +110,7 @@ describe('mergeWizardConfig (#531, #542, V6-07b)', () => {
     expect(merged.spotify.client_secret_state).toBe('present');
   });
 
-  it('writes the source, the client id and the derived keychain pair on the Spotify path', () => {
+  it('writes the source and client id on the Spotify path, preserving stored secret flags', () => {
     const merged = mergeWizardConfig(storedConfig(), {
       playback_source: 'spotify',
       spotify_client_id: 'new-client-id'
@@ -118,8 +118,23 @@ describe('mergeWizardConfig (#531, #542, V6-07b)', () => {
 
     expect(merged.playback.source).toBe('spotify');
     expect(merged.spotify.client_id).toBe('new-client-id');
+    // The stored config had a legacy secret; the wizard must not clobber it.
     expect(merged.spotify.client_secret_set).toBe(true);
     expect(merged.spotify.client_secret_state).toBe('present');
+  });
+
+  it('leaves a fresh PKCE onboarding with no secret flagged present', () => {
+    const merged = mergeWizardConfig(structuredClone(defaultConfig), {
+      playback_source: 'spotify',
+      spotify_client_id: 'new-client-id'
+    });
+
+    expect(merged.playback.source).toBe('spotify');
+    expect(merged.spotify.client_id).toBe('new-client-id');
+    // Public-client PKCE stores no secret: the keychain-derived pair must
+    // stay absent/false so it agrees with is_spotify_client_secret_set.
+    expect(merged.spotify.client_secret_set).toBe(false);
+    expect(merged.spotify.client_secret_state).toBe('absent');
   });
 
   it('carries over every field the wizard does not own', () => {
@@ -445,7 +460,8 @@ describe('step 1 — where should we listen? (V6-07b)', () => {
 
     expect(selectedSource(container)).toBe('spotify');
     expect(container.querySelector('#client-id')).not.toBeNull();
-    expect(container.querySelector('#client-secret')).not.toBeNull();
+    // Public-client PKCE needs no client secret: the field is not rendered.
+    expect(container.querySelector('#client-secret')).toBeNull();
     expect(getByRole('button', { name: t('onboarding.connectSpotify') })).toBeTruthy();
 
     // Back to This computer: the Spotify UI goes away again.
@@ -478,7 +494,6 @@ describe('step 1 — where should we listen? (V6-07b)', () => {
 
 describe('mounted wizard command contracts (#763)', () => {
   const spotifyClientId = 'a'.repeat(32);
-  const spotifyClientSecret = 'b'.repeat(32);
 
   beforeEach(() => {
     invoke.mockReset();
@@ -500,7 +515,7 @@ describe('mounted wizard command contracts (#763)', () => {
     return rendered;
   }
 
-  it('starts Spotify auth with the credentials and canonical redirect URI', async () => {
+  it('starts Spotify auth with only the client id and canonical redirect URI', async () => {
     const { container, getByRole } = await renderWizard();
     await fireEvent.click(container.querySelector('input[value="spotify"]') as HTMLInputElement);
     await settle();
@@ -509,15 +524,13 @@ describe('mounted wizard command contracts (#763)', () => {
     await fireEvent.input(container.querySelector('#client-id') as HTMLInputElement, {
       target: { value: spotifyClientId }
     });
-    await fireEvent.input(container.querySelector('#client-secret') as HTMLInputElement, {
-      target: { value: spotifyClientSecret }
-    });
-    await fireEvent.click(getByRole('button', { name: t('onboarding.connectSpotify') }));
+    const connect = getByRole('button', { name: t('onboarding.connectSpotify') }) as HTMLButtonElement;
+    expect(connect.disabled).toBe(false);
+    await fireEvent.click(connect);
     await settle();
 
     expect(invoke).toHaveBeenCalledWith('start_spotify_auth', {
       clientId: spotifyClientId,
-      clientSecret: spotifyClientSecret,
       redirectUri: 'http://127.0.0.1:8899/callback'
     });
     expect(authFlow.spotify.phase).toBe('waiting');

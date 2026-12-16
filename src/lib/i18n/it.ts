@@ -324,7 +324,7 @@ export const it: Dict = {
     'Apri la dashboard per sviluppatori di Spotify e crea un\u2019app.',
   'onboarding.instruction2': 'In URI di reindirizzamento, aggiungi http://127.0.0.1:8899/callback (indica a Spotify dove rimandarti).',
   'onboarding.instruction3':
-    'Copia l\u2019ID client e il segreto client dalle impostazioni dell\u2019app.',
+    'Copia l\u2019ID client dalle impostazioni dell\u2019app. Non serve alcun segreto client.',
   'onboarding.clientIdPlaceholder': 'ID client Spotify di 32 caratteri',
   'onboarding.clientSecretPlaceholder': 'Segreto client di Spotify',
   'onboarding.connectSpotify': 'Collega Spotify',

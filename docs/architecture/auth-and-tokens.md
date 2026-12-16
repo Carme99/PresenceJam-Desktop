@@ -48,9 +48,11 @@ sequenceDiagram
   `http://127.0.0.1:8899/callback`. `start_spotify_auth` accepts any
   `http://127.0.0.1:<port>/callback` (port `0` requests an ephemeral port) and
   binds a **bounded** local listener for it (300 s, ignores stray/favicon
-  requests without a valid code, a minimal success page written only after the
-  token exchange succeeds). A busy fixed port retries binding on an ephemeral
-  loopback port and uses that effective URI — it does **not** switch schemes,
+  requests without a valid code, a short per-connection read/write timeout so
+  a silent local connection cannot hold the accept loop, a minimal success
+  page written only after the token exchange succeeds). A busy fixed port
+  retries binding on an ephemeral loopback port and uses that effective URI —
+  it does **not** switch schemes,
   because a public-client app registered with the loopback URI would reject an
   unregistered `presencejam://callback` redirect. The deep-link fallback is
   reserved for platforms where loopback cannot be bound at all, or callers that
@@ -58,8 +60,14 @@ sequenceDiagram
   still the CSRF token **and** the per-launch anti-hijack binding; the loopback
   listener redeems the code through the same `handle_spotify_callback` handler,
   so both redirect paths share the same validation ladder and token request.
-  An `error=`/`error_description=` redirect (e.g. `access_denied`) writes a
-  failure page and emits `spotify-auth-failed`.
+  An `error=`/`error_description=` redirect (e.g. `access_denied`) is terminal
+  only when its `state` matches the pending flow: it writes a failure page and
+  emits `spotify-auth-failed`. A stray error callback without the pending state
+  is ignored and the listener keeps waiting. The onboarding/Settings UI asks
+  for the Client ID only; no Client Secret field is shown and the keychain
+  flags are preserved rather than marked present after a PKCE onboarding. The
+  redirect allowlist accepts any `http://127.0.0.1:<port>/callback`, including
+  the default port 80 that `Url` normalises away.
 - **Legacy sessions keep refreshing.** A `tokens.json` written before V6-13 has
   no `auth_method`; it deserializes as `legacy_secret` and refreshes with the
   client secret held in the OS keychain, exactly as before. New PKCE sessions

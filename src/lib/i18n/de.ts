@@ -345,7 +345,7 @@ export const de: Dict = {
   'onboarding.instruction2':
     'Fügen Sie unter „Redirect URIs“ http://127.0.0.1:8899/callback hinzu (damit weiß Spotify, wohin Sie zurückkehren).',
   'onboarding.instruction3':
-    'Kopieren Sie die Client-ID und das Client-Secret aus den App-Einstellungen.',
+    'Kopieren Sie die Client-ID aus den App-Einstellungen. Ein Client-Secret wird nicht benötigt.',
   'onboarding.clientIdPlaceholder': '32-stellige Spotify-Client-ID',
   'onboarding.clientSecretPlaceholder': 'Spotify-Client-Secret',
   'onboarding.connectSpotify': 'Spotify verbinden',

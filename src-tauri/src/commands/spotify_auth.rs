@@ -218,9 +218,12 @@ fn is_loopback_callback_uri(uri: &str) -> bool {
     {
         return false;
     }
-    // `Url::port()` is `None` for the http default port 80; that is not the
-    // registered callback shape, so require an explicit parsed port.
-    parsed.port().is_some()
+    // `Url::port()` is `None` for the http default port 80 (it normalises
+    // `http://127.0.0.1:80/callback` to no explicit port), so fall back to
+    // the scheme's known default port. The scheme is already pinned to
+    // `http` above, so this accepts exactly the port-80 loopback shape and
+    // still rejects any other scheme.
+    parsed.port().is_some() || parsed.port_or_known_default() == Some(80)
 }
 
 /// Validates the Spotify `redirect_uri` at the IPC boundary (issue #349,
@@ -332,7 +335,9 @@ fn prepare_loopback_listener(redirect_uri: &str) -> (String, Option<std::net::Tc
         Ok(parsed) => parsed,
         Err(_) => return (DEEP_LINK_REDIRECT_URI.to_string(), None),
     };
-    let requested_port = parsed.port().unwrap_or(8899);
+    // `Url::port()` drops the explicit `:80` on an http URL, so resolve the
+    // scheme default before falling back to the configured 8899.
+    let requested_port = parsed.port_or_known_default().unwrap_or(8899);
     let bind_effective = |listener: std::net::TcpListener, fallback_port: u16| {
         let actual_port = listener
             .local_addr()
@@ -380,11 +385,14 @@ fn prepare_loopback_listener(redirect_uri: &str) -> (String, Option<std::net::Tc
 enum LoopbackRequest {
     /// `GET /callback?code=...&state=...` — the success redirect.
     Callback { code: String, state: Option<String> },
-    /// `GET /callback?error=...&error_description=...` — Spotify refused
-    /// consent (for example `access_denied`). Terminal, with a failure page.
+    /// `GET /callback?error=...&error_description=...&state=...` — Spotify
+    /// refused consent (for example `access_denied`). Terminal only when the
+    /// echoed `state` matches the pending flow; a stray error callback is
+    /// ignored like any other invalid request.
     Error {
         error: String,
         description: Option<String>,
+        state: Option<String>,
     },
     /// Stray request (favicon, pre-connect probe, wrong path/method). The
     /// listener keeps waiting for the real callback.
@@ -429,6 +437,7 @@ fn parse_loopback_head(head: &str) -> LoopbackRequest {
         return LoopbackRequest::Error {
             error,
             description: query("error_description"),
+            state: query("state"),
         };
     }
     LoopbackRequest::Invalid
@@ -477,16 +486,22 @@ fn write_loopback_response(stream: &mut std::net::TcpStream, status: &str, body:
 /// `error=` redirect is terminal: failure page + error callback. A valid
 /// `code=` callback hands the stream to `on_callback` (which responds only
 /// after the exchange outcome is known) and stops.
-fn serve_loopback_listener<F, G>(
+fn serve_loopback_listener<F, G, H>(
     listener: std::net::TcpListener,
     deadline: std::time::Instant,
     mut on_callback: F,
     mut on_error: G,
+    mut error_state_matches: H,
 ) where
     F: FnMut(String, Option<String>, std::net::TcpStream),
     G: FnMut(String, Option<String>),
+    H: FnMut(Option<&str>) -> bool,
 {
     use std::io::Read as _;
+    // Short per-connection I/O bound: a silent local process must not hold
+    // the single-threaded accept loop for long. The overall listen window is
+    // still bounded by `deadline` (300 s in production).
+    const IO_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
     if listener.set_nonblocking(true).is_err() {
         log::warn!("{CMD} loopback listener could not be made non-blocking; stopping");
         return;
@@ -498,12 +513,16 @@ fn serve_loopback_listener<F, G>(
         }
         match listener.accept() {
             Ok((mut stream, _addr)) => {
-                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+                let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+                let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
                 let mut buffer = [0u8; 8192];
                 let mut head = Vec::new();
                 // One read is normally the whole request head; loop only
-                // until the terminator or the bound is hit.
+                // until the terminator, the bound, or the short timeout.
                 while head.len() < buffer.len() {
+                    if std::time::Instant::now() >= deadline {
+                        break;
+                    }
                     match stream.read(&mut buffer) {
                         Ok(0) => break,
                         Ok(n) => {
@@ -524,7 +543,22 @@ fn serve_loopback_listener<F, G>(
                         on_callback(code, state, stream);
                         return;
                     }
-                    LoopbackRequest::Error { error, description } => {
+                    LoopbackRequest::Error {
+                        error,
+                        description,
+                        state,
+                    } => {
+                        if !error_state_matches(state.as_deref()) {
+                            write_loopback_response(
+                                &mut stream,
+                                "400 Bad Request",
+                                "<!doctype html><meta charset=\"utf-8\"><p>PresenceJam: invalid callback.</p>",
+                            );
+                            log::warn!(
+                                "{CMD} loopback listener ignored an error redirect whose state does not match the pending flow"
+                            );
+                            continue;
+                        }
                         write_loopback_response(&mut stream, "200 OK", LOOPBACK_FAILURE_HTML);
                         log::warn!(
                             "{CMD} loopback listener received a Spotify error redirect (error len={})",
@@ -563,6 +597,10 @@ fn spawn_loopback_listener(listener: std::net::TcpListener, app: tauri::AppHandl
         .name("spotify-loopback".to_string())
         .spawn(move || {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+            let app_state = {
+                use tauri::Manager as _;
+                app.state::<Arc<AppState>>().inner().clone()
+            };
             let app_for_callback = app.clone();
             let app_for_error = app.clone();
             serve_loopback_listener(
@@ -608,6 +646,15 @@ fn spawn_loopback_listener(listener: std::net::TcpListener, app: tauri::AppHandl
                         "spotify-auth-failed",
                         format!("Spotify authorization failed: {detail}"),
                     );
+                },
+                move |state_param| {
+                    let guard = app_state.pending.spotify();
+                    match (state_param, guard.as_ref()) {
+                        (Some(candidate), Some(pending)) => {
+                            crate::pkce::ct_eq(candidate, &pending.state)
+                        }
+                        _ => false,
+                    }
                 },
             );
         });
@@ -2541,6 +2588,10 @@ mod tests {
         );
         assert!(validate_spotify_redirect_uri("http://127.0.0.1:8899/callback").is_ok());
         assert!(validate_spotify_redirect_uri("http://127.0.0.1:0/callback").is_ok());
+        // Url normalises the implicit http default port away, so the port-80
+        // loopback shape must still validate.
+        assert!(validate_spotify_redirect_uri("http://127.0.0.1:80/callback").is_ok());
+        assert!(validate_spotify_redirect_uri("http://127.0.0.1/callback").is_ok());
         assert!(validate_spotify_redirect_uri("presencejam://callback").is_ok());
         for rejected in [
             "presencejam://other",
@@ -2665,11 +2716,12 @@ mod tests {
         );
         assert_eq!(
             parse_loopback_head(
-                "GET /callback?error=access_denied&error_description=User%20denied%20access HTTP/1.1\r\n\r\n"
+                "GET /callback?error=access_denied&error_description=User%20denied%20access&state=csrf.secret HTTP/1.1\r\n\r\n"
             ),
             LoopbackRequest::Error {
                 error: "access_denied".to_string(),
-                description: Some("User denied access".to_string())
+                description: Some("User denied access".to_string()),
+                state: Some("csrf.secret".to_string())
             }
         );
         assert_eq!(
@@ -2698,6 +2750,7 @@ mod tests {
                     let _ = tx.send((code, state));
                 },
                 |_, _| panic!("an invalid request must not be reported as an error redirect"),
+                |_| true,
             );
         });
         // Stray request first.
@@ -2746,5 +2799,90 @@ mod tests {
             !body.contains("store_spotify_client_secret"),
             "start_spotify_auth must not store a client secret on the public-client PKCE flow"
         );
+    }
+
+    /// A stray unauthenticated `error=` callback from another local process
+    /// carries no matching state and must be ignored, not end the pending
+    /// flow. Only a genuine denial echoing the pending state is terminal.
+    #[test]
+    fn loopback_error_redirect_is_terminal_only_for_a_matching_state() {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("local addr");
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Option<String>)>();
+        let (err_tx, err_rx) = std::sync::mpsc::channel::<String>();
+        let handle = std::thread::spawn(move || {
+            serve_loopback_listener(
+                listener,
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+                move |code, state, _stream| {
+                    let _ = tx.send((code, state));
+                },
+                move |error, _description| {
+                    let _ = err_tx.send(error);
+                },
+                |state| state == Some("csrf.secret"),
+            );
+        });
+        // Stray error redirect with a wrong state, and one with no state.
+        let mut stray = std::net::TcpStream::connect(addr).expect("connect stray");
+        let _ = stray.write_all(
+            b"GET /callback?error=access_denied&state=someone-else HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        let mut stateless = std::net::TcpStream::connect(addr).expect("connect stateless");
+        let _ = stateless
+            .write_all(b"GET /callback?error=access_denied HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        // Then the genuine error redirect with the pending state.
+        let mut real = std::net::TcpStream::connect(addr).expect("connect real error");
+        let _ = real.write_all(
+            b"GET /callback?error=access_denied&state=csrf.secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        let error = err_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("a state-matching error redirect must be reported");
+        assert_eq!(error, "access_denied");
+        assert!(
+            rx.try_recv().is_err(),
+            "no code callback may be reported for an error redirect"
+        );
+        handle.join().expect("listener thread must finish");
+    }
+
+    /// A silent local connection must not monopolise the single-threaded
+    /// accept loop for a long stream timeout; the real callback still lands
+    /// promptly and the listener remains bounded.
+    #[test]
+    fn silent_loopback_connection_does_not_block_the_accept_loop() {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("local addr");
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Option<String>)>();
+        let handle = std::thread::spawn(move || {
+            serve_loopback_listener(
+                listener,
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+                move |code, state, _stream| {
+                    let _ = tx.send((code, state));
+                },
+                |_, _| panic!("must not report an error"),
+                |_| true,
+            );
+        });
+        // Silent connection: connect and send nothing.
+        let _silent = std::net::TcpStream::connect(addr).expect("connect silent");
+        let started = std::time::Instant::now();
+        let mut real = std::net::TcpStream::connect(addr).expect("connect callback");
+        let _ = real.write_all(
+            b"GET /callback?code=after-silent&state=csrf.secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        );
+        let (code, _) = rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("real callback must still arrive after a silent connection");
+        assert_eq!(code, "after-silent");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "a silent connection must not stall the accept loop for long"
+        );
+        handle.join().expect("listener thread must finish");
     }
 }

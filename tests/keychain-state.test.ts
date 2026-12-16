@@ -216,14 +216,24 @@ describe('Settings credential row (#560)', () => {
   });
 });
 
-describe('wizard merge keeps the derived keychain pair consistent (#560)', () => {
-  it('reports the freshly stored secret as present, not absent', () => {
-    // The set-up wizard stores the secret in the OS keychain, then hands the
-    // merged config straight to the store. `clientSecretStateOf` prioritises
-    // the state, so if only `client_secret_set` were written the pair would
-    // disagree and Settings' credential row would read "Not configured" until
-    // the next `load_config`.
+describe('wizard merge keeps the derived keychain pair consistent (V6-13, #560)', () => {
+  it('does not claim a secret is present after a fresh PKCE onboarding', () => {
+    // Public-client PKCE onboarding stores no client secret. The merged
+    // config must keep the keychain-derived pair as the stored config
+    // reported it, or Settings' credential row would disagree with
+    // `is_spotify_client_secret_set` / the OS keychain.
     const merged = mergeWizardConfig(configWith('absent'), {
+      playback_source: 'spotify',
+      spotify_client_id: CLIENT_ID
+    });
+
+    expect(merged.spotify.client_secret_set).toBe(false);
+    expect(merged.spotify.client_secret_state).toBe('absent');
+    expect(clientSecretStateOf(merged)).toBe('absent');
+  });
+
+  it('preserves a legacy stored secret pair on the Spotify branch', () => {
+    const merged = mergeWizardConfig(configWith('present'), {
       playback_source: 'spotify',
       spotify_client_id: CLIENT_ID
     });

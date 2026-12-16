@@ -324,7 +324,7 @@ export const nl: Dict = {
     'Open het Spotify-developerdashboard en maak een app.',
   'onboarding.instruction2': "Voeg onder Redirect-URI's http://127.0.0.1:8899/callback toe (dit vertelt Spotify waar u naartoe moet worden teruggestuurd).",
   'onboarding.instruction3':
-    'Kopieer de Client-ID en het Clientgeheim uit de instellingen van de app.',
+    'Kopieer de Client-ID uit de instellingen van de app. Een Clientgeheim is niet nodig.',
   'onboarding.clientIdPlaceholder': '32-teken Spotify Client-ID',
   'onboarding.clientSecretPlaceholder': 'Spotify Clientgeheim',
   'onboarding.connectSpotify': 'Spotify verbinden',

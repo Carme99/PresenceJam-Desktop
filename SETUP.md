@@ -91,13 +91,14 @@ The Create dialog has no Redirect URIs field — you add those after creation:
 ### Copy your credentials
 
 From the app overview page, copy:
-- **Client ID** — required; you'll paste this into PresenceJam during onboarding
-- **Client Secret** — optional. New installations use public-client PKCE and
-  never send or store it; it is only needed to keep a pre-V6-13 confidential
-  session refreshing. The current onboarding form still accepts the field for
-  compatibility, but the PKCE flow does not store it.
+- **Client ID** — required; you'll paste this into PresenceJam during onboarding.
+- **Client Secret** — **not needed**. New installations use public-client PKCE
+  (client ID + redirect URI only) and never send or store a secret, and the
+  onboarding form no longer asks for one. A pre-V6-13 confidential session
+  keeps refreshing with the secret already held in the OS keychain; you never
+  paste it into the wizard.
 
-> **Keep your Client Secret private.** If a legacy session still needs it, it authenticates your app to Spotify. If you accidentally expose it publicly, click **ROTATE** on the app overview page to regenerate it immediately.
+> **Keep your Client Secret private anyway.** If a legacy session still needs it, it authenticates your app to Spotify. If you accidentally expose it publicly, click **ROTATE** on the app overview page to regenerate it immediately.
 
 ---
 

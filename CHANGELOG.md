@@ -110,9 +110,17 @@ renamed to the released version and a fresh empty one is opened on top (see
   uses authorization-code + PKCE as a public client: `start_spotify_auth` takes
   a client ID and redirect URI, never requires a client secret, and the token
   exchange/refresh send `client_id` + `code_verifier` with no Basic auth. The
-  default redirect is the RFC 8252 loopback listener
-  `http://127.0.0.1:8899/callback` (ephemeral port supported; one-shot bounded
-  listener), with `presencejam://callback` retained as the fallback. New
+  onboarding Spotify branch now asks for the Client ID only (the Client Secret
+  field is gone; all eight locales updated) and sends no secret, and
+  `mergeWizardConfig` preserves the stored keychain-derived secret flags
+  instead of marking a fresh PKCE onboarding as `present`. The default redirect
+  is the RFC 8252 loopback listener `http://127.0.0.1:8899/callback`
+  (ephemeral port supported; one-shot bounded listener with a short
+  per-connection I/O timeout so a silent local connection cannot stall the
+  accept loop; `error=` redirects are terminal only with a matching pending
+  `state`), with `presencejam://callback` retained as the fallback. The
+  redirect allowlist also accepts the default-port-80 loopback shape that `Url`
+  normalises. New
   `get_spotify_auth_status` exposes the stored auth method, the authorization
   instant, the derived six-month refresh-token expiry and a ~5.5-month warning
   code/guidance. Tokens record `auth_method` and `authorized_at`; a pre-V6-13
