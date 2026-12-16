@@ -684,9 +684,9 @@ jobs:
 
   # Rust line-coverage gate (issue #838, V6-17): publishes lcov + enforces a
   # line floor and per-file floors calibrated from the measured baseline on
-  # HEAD dba0ccc (2026-12-16, rust 1.96.1, cargo-llvm-cov 0.9.1, Linux,
-  # CARGO_INCREMENTAL=0, --lcov): 29,461 / 40,490 lines = 72.761% (fresh runs
-  # 72.756-72.764%). The overall
+  # base dba0ccc (Rust lib unchanged at 56ace52; 2026-12-16, rust 1.96.1,
+  # cargo-llvm-cov 0.9.1, Linux, CARGO_INCREMENTAL=0, --lcov): 29,461 / 40,490
+  # lines = 72.761% (fresh runs 72.75-72.77%, 29,459-29,463 lines). The overall
   # floor sits ~0.06pp below so a same-toolchain run passes and any drop fails;
   # raise a floor only in the PR that raises the number (#443, #681).
   # Baseline per-file measurements: polling/iteration.rs 36.414%,

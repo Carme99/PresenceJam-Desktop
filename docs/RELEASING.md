@@ -134,7 +134,7 @@ jobs (the Name column is the check context shown on the PR's checks list):
 | `dep-audit` | Dependency audit (cargo + npm) | npm production audit gates; `cargo audit` gates on vulnerabilities and on drift from the pinned advisory inventory (`src-tauri/tests/fixtures/accepted-advisories.json`); the full npm tree is advisory |
 | `no-vendored-binaries` | No vendored binaries | Fails on untracked, unignored root paths |
 | `cargo-deny` | Cargo deny (licenses + sources) | Cargo-deny checks licenses and sources |
-| `rust-coverage` | Rust coverage (llvm-cov) | Line coverage ≥ 72.7% plus per-file floors (polling/iteration.rs 36.0, polling/clocks.rs 95.9, config/mod.rs 96.6, token_io.rs 78.7), calibrated from the measured baseline on HEAD dba0ccc |
+| `rust-coverage` | Rust coverage (llvm-cov) | Line coverage ≥ 72.7% plus per-file floors (polling/iteration.rs 36.0, polling/clocks.rs 95.9, config/mod.rs 96.6, token_io.rs 78.7), calibrated from the measured baseline on base dba0ccc |
 | `release-tooling-checks` | Release tooling checks | `bash -n scripts/release/cut.sh` plus `tests/release-yaml-packaging-checks.test.sh`, `tests/release-cut-script.test.sh`, `tests/version-consistency-gate.test.sh` and `tests/advisory-inventory-check.test.sh` — the regression suites for the release YAML, the cut script, the PR-time version gate and the advisory pin. Failable, so a change to any tool is gated at PR time. |
 
 The Rust test suite runs on **Linux only** — the `rust` job executes
