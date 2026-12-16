@@ -488,6 +488,39 @@ describe('Now page connection and health states', () => {
     expect(spotifyRow?.querySelector('.ui-badge--danger')).toBeNull();
   });
 
+  it('warns when auto has a configured Spotify client but the session is disconnected', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: true });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      spotify: { ...defaultConfig.spotify, client_id: 'a'.repeat(32) },
+      playback: { source: 'auto' }
+    };
+    configStore.set(loadConfigResult);
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
+    expect(container.textContent).not.toContain(t('dashboard.setupRequired'));
+    const spotifyRow = container.querySelector('[data-health-provider="spotify"]');
+    expect(spotifyRow?.textContent).toContain(t('common.notConnected'));
+    expect(spotifyRow?.textContent).not.toContain(t('onboarding.sourceSpotifyOptional'));
+    expect(spotifyRow?.querySelector('.ui-badge--warning')).not.toBeNull();
+    expect(spotifyRow?.querySelector('.ui-badge--danger')).toBeNull();
+  });
+
+  it('keeps a configured Spotify optional when the source is fixed to this computer', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: true });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      spotify: { ...defaultConfig.spotify, client_id: 'a'.repeat(32) },
+      playback: { source: 'system' }
+    };
+    configStore.set(loadConfigResult);
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
+    const spotifyRow = container.querySelector('[data-health-provider="spotify"]');
+    expect(spotifyRow?.textContent).toContain(t('onboarding.sourceSpotifyOptional'));
+    expect(spotifyRow?.querySelector('.ui-badge--warning')).toBeNull();
+  });
+
   it('routes Continue setup to reconnect when credentials are stored', async () => {
     status = syncStatus({ teams_connected: false });
     loadConfigResult = {

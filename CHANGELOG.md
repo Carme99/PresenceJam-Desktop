@@ -250,10 +250,13 @@ PR-time version-consistency gate).
   required only when `playback.source` is `spotify`; `system` and `auto` render
   the Now page without a Spotify session or client id. The connection strip
   shows a disconnected Spotify as a neutral *Optional* badge when the source
-  does not need it, instead of a red *Not connected* failure. **Continue setup**
-  still routes to Reconnect when a Spotify client id is stored and to onboarding
-  otherwise. Regression tests in `tests/now-page.test.ts` cover the `system`,
-  `auto`, `spotify` and Teams-disconnected combinations.
+  does not need it, instead of a red *Not connected* failure; a configured
+  Spotify client id under `auto` (which falls back to Spotify when no OS media
+  session is playing) shows a warning *Not connected* for the degraded fallback.
+  **Continue setup** still routes to Reconnect when a Spotify client id is
+  stored and to onboarding otherwise. Regression tests in `tests/now-page.test.ts`
+  cover the `system`, `auto` (configured and unconfigured), `spotify` and
+  Teams-disconnected combinations.
 - **An all-day quiet-hours window now covers 23:59 (#1260).** `quiet_entry_contains`
   clamped `end_minutes` to 1439 as well as the clock and start minutes, so the
   documented end-of-day bound `1440` lost its last minute and a `00:00–00:00`

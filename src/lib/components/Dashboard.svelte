@@ -953,7 +953,15 @@
   // when the configured playback source is Spotify itself. `system` and
   // `auto` both work without a Spotify session/client id, so a local-first
   // user must not be bounced to the setup card.
-  let spotifyRequired = $derived(($configStore.playback?.source ?? 'auto') === 'spotify');
+  let playbackSource = $derived($configStore.playback?.source ?? 'auto');
+  let spotifyRequired = $derived(playbackSource === 'spotify');
+  let spotifyConfigured = $derived(($configStore.spotify?.client_id ?? '').trim() !== '');
+  // `auto` falls back to Spotify when the OS media session is empty, so a
+  // configured-but-disconnected Spotify is a degraded fallback, not merely
+  // "optional"; it gets a warning badge instead of the neutral Optional one.
+  let spotifyExpected = $derived(
+    spotifyRequired || (playbackSource === 'auto' && spotifyConfigured)
+  );
   let setupRequired = $derived(
     !hydrating && (!teamsConnected || (spotifyRequired && !spotifyConnected))
   );
@@ -1475,15 +1483,21 @@
             <div class="health__row" data-health-provider="spotify">
               <span class="health__label">
                 <Icon name="spotify" size={14} />
-                {spotifyConnected || !spotifyRequired ? 'Spotify' : t('dashboard.spotifyOff')}
+                {spotifyConnected || !spotifyExpected ? 'Spotify' : t('dashboard.spotifyOff')}
               </span>
               <Badge
-                tone={spotifyConnected ? 'success' : spotifyRequired ? 'danger' : 'neutral'}
-                dot={spotifyConnected || spotifyRequired}
+                tone={spotifyConnected
+                  ? 'success'
+                  : spotifyRequired
+                    ? 'danger'
+                    : spotifyExpected
+                      ? 'warning'
+                      : 'neutral'}
+                dot={spotifyConnected || spotifyExpected}
               >
                 {spotifyConnected
                   ? t('common.connected')
-                  : spotifyRequired
+                  : spotifyExpected
                     ? t('common.notConnected')
                     : t('onboarding.sourceSpotifyOptional')}
               </Badge>
