@@ -94,7 +94,7 @@ Settings is a keyboard-accessible **five-section shell** — **Connections**, **
 | Appearance | Theme, density, language + follow-system, launch at login |
 | Advanced | Polling, notifications, logging, backup, shortcuts, updates, listening history, support links and confirm-gated Restore defaults |
 
-Each section has a **Reset** action that restores the shipped defaults for its settings, and values outside the allowed ranges (e.g. polling intervals) are clamped with inline feedback before saving.
+**Reset** actions sit on the Presence cards (Status format and Presence), Rules, Appearance and the Polling card in Advanced, each restoring shipped defaults for its own settings; the global **Restore defaults** action lives in **Advanced**, and Connections has no Reset. Values outside the allowed ranges (e.g. polling intervals) are clamped with inline feedback before saving.
 
 ### Status Format
 
@@ -216,12 +216,12 @@ family.
 
 ### Activity — the status-decision history
 
-The Now page's **Today** feed shows the last 20 presence decisions
+The Now page's **Today** feed shows at most **3** recent presence decisions
 (presence updated, presence gated, snooze started or ended, preferred presence
-armed or cleared), and the full bounded history sits behind **View history**.
-The ring is bounded at **200** entries; the Diagnostics
-snapshot surfaces the same history as `redact_sensitive`-passed lines, so a
-credential-shaped `note` cannot reach a public paste.
+armed or cleared), and **View history** opens the listening **History** view.
+The full presence-decision ring is bounded at **200** entries and is surfaced in
+Diagnostics as `redact_sensitive`-passed lines, so a credential-shaped `note`
+cannot reach a public paste.
 
 An optional JSONL mirror (`presence-history.jsonl`, written beside the log file)
 is gated by `logging.presence_history`, **off by default**, so a noisy rule set
@@ -313,9 +313,10 @@ connected, so a non-Premium user gets a working status from whatever else is
 playing on the desktop. macOS is not shipped in V6; the dormant macOS code
 path has no OS implementation (Apple exposes no public API for another app's
 now-playing), so on that platform the onboarding wizard would surface a
-Spotify-only note. A kind change from Settings rebuilds the source on
-the next poll, dropping the Spotify ETag cache and the system-source singletons
-with the old source.
+Spotify-only note. The source is chosen in onboarding step 1 (or by editing
+`playback.source` in `config.json`); Settings has no playback-source control. A
+kind change in the config rebuilds the source on the next poll, dropping the
+Spotify ETag cache and the system-source singletons with the old source.
 
 ### Working-hours import
 
@@ -526,7 +527,7 @@ The first recognised flag wins if you pass more than one.
 
 ## Status Expiry
 
-Teams custom status messages automatically expire. PresenceJam sets the message's expiry (`expiryDateTime`) to the **track's end time + a buffer** (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). This is an app-side choice — the Graph API doesn't shorten it. When playback pauses or stops, PresenceJam replaces the message with the pause/stop placeholder — by default `🎵 Paused` and `🎵 Nothing playing on Spotify`, both editable in Settings → Status rules → *Pause and stop status text* (`teams.paused_status_format` / `teams.stopped_status_format`; the 🎵 is added for you, and clearing a field restores these defaults) — and that placeholder **expires 60 s after it is posted** (`placeholder_expiry_str()` in `src-tauri/src/polling/timing.rs` sets a fixed now + 60 s, on both the paused and the no-track path). The pause placeholder does *not* inherit the track-end buffer. Graph has no "clear status message" action, so the short-lived placeholder is the documented clear mechanism: it self-removes ~1 min after the last successful post even if the app quits.
+Teams custom status messages automatically expire. PresenceJam sets the message's expiry (`expiryDateTime`) to the **track's end time + a buffer** (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). This is an app-side choice — the Graph API doesn't shorten it. When playback pauses or stops, PresenceJam replaces the message with the pause/stop placeholder — by default `🎵 Paused` and `🎵 Nothing playing on Spotify`, both editable in Settings → Rules → *Pause and stop status text* (`teams.paused_status_format` / `teams.stopped_status_format`; the 🎵 is added for you, and clearing a field restores these defaults) — and that placeholder **expires 60 s after it is posted** (`placeholder_expiry_str()` in `src-tauri/src/polling/timing.rs` sets a fixed now + 60 s, on both the paused and the no-track path). The pause placeholder does *not* inherit the track-end buffer. Graph has no "clear status message" action, so the short-lived placeholder is the documented clear mechanism: it self-removes ~1 min after the last successful post even if the app quits.
 
 ---
 

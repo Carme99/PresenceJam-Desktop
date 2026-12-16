@@ -39,19 +39,23 @@ PR-time version-consistency gate).
   `Button`, `IconButton`, `Switch`, `SegmentedControl`, `Field`, `Select`,
   `Card`, `Badge`, `Banner`, `EmptyState`, `Sheet`, `Stepper`, `NavRail`,
   `SettingRow`, `RuleCard`, `Timeline`, `Stat`, `Toast`, `Tooltip` and
-  `StatusPreview` — each covering its default, hover, active, focus-visible,
-  disabled, loading, error and empty states, with inline monoline SVG icons and
-  a focus-trapped `Sheet`. Pinned by `tests/design-tokens.test.ts` and
+  `StatusPreview` — built on the shared Studio tokens, with the global
+  focus-visible ring and disabled states on interactive controls, loading
+  states on `Button`/`IconButton`, error states on
+  `Banner`/`Field`/`Select`/`Stepper`, and `EmptyState` as the empty-state
+  primitive, with inline monoline SVG icons and a focus-trapped `Sheet`. Pinned
+  by `tests/design-tokens.test.ts` and
   `tests/ui-primitives.test.ts`, plus `tests/browser/heading-focus.spec.ts`.
 - **Studio app shell with rail navigation (V6-03a).** `AppShell.svelte` replaces
   the old page chrome with a left `NavRail` and a top bar carrying the wordmark,
   a live sync-status badge (idle / syncing / on hold / paused / snoozed, with
   the gate reason on hover) and a theme toggle. Primary destinations are Now,
-  History and Settings; Logs, Diagnostics and About sit at the rail foot. The
-  shell adds the History route and view scaffold (rebuilt on the local history
-  store in V6-08), a `history-appended` event so History refreshes as plays
-  arrive, and one `gateReasonKey` mapping so raw backend gate tokens never reach
-  the UI. Covered by `tests/app-shell.test.ts` and
+  History, Stats and Settings; Logs, Diagnostics and About sit at the rail foot.
+  The shell adds the History view branch in `+page.svelte` (no separate route
+  file; rebuilt on the local history store in V6-08), a `history-appended`
+  event consumed by the Now page's Today feed so new plays refresh the feed,
+  and one `gateReasonKey` mapping so raw backend gate tokens never reach the UI.
+  Covered by `tests/app-shell.test.ts` and
   `tests/browser/app-shell.spec.ts`.
 - **Quality gates: calibrated Rust coverage floor, pinned advisory inventory, PR-time version gate (V6-17).** `rust-coverage` now enforces an overall line floor of 72.7% (measured baseline 29,461/40,490 = 72.76% on `--lcov` at base dba0ccc, fresh runs 29,459-29,463/40,490 = 72.75-72.77%, rust 1.96.1 / cargo-llvm-cov 0.9.1) plus per-file floors set ~0.3–0.4pp below their measured baselines for `polling/iteration.rs` (36.0), `polling/clocks.rs` (95.9), `config/mod.rs` (96.6) and `token_io.rs` (78.7), with the lcov artifact retained. `dep-audit` now pins the accepted advisory inventory in `src-tauri/tests/fixtures/accepted-advisories.json`, guarded by `src-tauri/tests/advisory_inventory.rs` (count, packages and id+version pin, asserted against `SECURITY.md` and the `ci.yml` comment) and by `scripts/ci/check-advisory-inventory.py`, which compares the live `cargo audit --json` run and writes the generated step summary. The `version-consistency` job now runs `scripts/ci/check-version-consistency.sh` at PR time (all six version literals, newest AppStream release, CHANGELOG invariants, `cut.sh` anchors), with fixture suites for both gates in `release-tooling-checks`.
 - **System media source hardening + the Now page's source chip (V6-15).**
@@ -170,7 +174,8 @@ PR-time version-consistency gate).
   Token-endpoint 403 / `QUOTA_EXCEEDED` now maps to actionable guidance instead
   of a raw HTTP status, and the local OS media-session source no longer needs a
   Spotify session (Teams-only installs poll normally). Exported ts-rs types
-  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are ready for the V6-13b UI.
+  (`SpotifyAuthMethod`, `SpotifyAuthStatus`) are consumed by the V6-13b
+  onboarding/Settings UI.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
@@ -207,7 +212,7 @@ PR-time version-consistency gate).
   that disagree would bounce a Teams-only install straight back into the wizard,
   so a test walks every (source, platform, session) combination and asserts they
   agree.
-- **macOS removed from the V6 release matrix.** V6 ships **Windows and Linux
+- **macOS removed from the V6 release matrix (V6-16).** V6 ships **Windows and Linux
   only**: `release.yml` no longer builds a `macos-latest` leg or publishes a
   `.dmg`/`.app.tar.gz`, `latest.json` drops the `darwin-aarch64` key, the
   Homebrew tap job and cask template are gone, the `packaging/launchd` unit is
@@ -240,6 +245,15 @@ PR-time version-consistency gate).
 
 ### Fixed
 
+- **The Now page no longer demands Spotify from a local-first install.** The
+  Now-page setup gate is source-aware: Teams is always required, but Spotify is
+  required only when `playback.source` is `spotify`; `system` and `auto` render
+  the Now page without a Spotify session or client id. The connection strip
+  shows a disconnected Spotify as a neutral *Optional* badge when the source
+  does not need it, instead of a red *Not connected* failure. **Continue setup**
+  still routes to Reconnect when a Spotify client id is stored and to onboarding
+  otherwise. Regression tests in `tests/now-page.test.ts` cover the `system`,
+  `auto`, `spotify` and Teams-disconnected combinations.
 - **An all-day quiet-hours window now covers 23:59 (#1260).** `quiet_entry_contains`
   clamped `end_minutes` to 1439 as well as the clock and start minutes, so the
   documented end-of-day bound `1440` lost its last minute and a `00:00–00:00`

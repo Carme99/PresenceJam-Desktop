@@ -436,5 +436,5 @@ the artifacts, and the `release` job re-uploads them (`--clobber`, release actio
 `allowUpdates: true`). This is the recovery path for a failed or partial publish
 — it is not a way to move a release onto different code. If the tag itself is
 wrong, delete and re-push it deliberately (the tag decides the version written
-into `latest.json`, and `resolve-tag` verifies it against the three version
-files before anything builds).
+into `latest.json`, and `resolve-tag` verifies it against all six version
+literals in §1 before anything builds).

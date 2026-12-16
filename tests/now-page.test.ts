@@ -421,13 +421,21 @@ describe('Now page Today feed', () => {
 });
 
 describe('Now page connection and health states', () => {
-  it('shows setup required with one continue action and routes by stored credentials', async () => {
+  it('shows setup required for source spotify when disconnected and routes by stored credentials', async () => {
     status = syncStatus({ spotify_connected: false });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      playback: { source: 'spotify' }
+    };
+    configStore.set(loadConfigResult);
     const { container } = render(Dashboard);
     await waitFor(() => expect(container.textContent).toContain(t('dashboard.setupRequired')));
     expect(container.querySelector('[data-health-provider="spotify"]')?.textContent).toContain(
       t('common.notConnected')
     );
+    expect(
+      container.querySelector('[data-health-provider="spotify"] .ui-badge--danger')
+    ).not.toBeNull();
     const continueSetup = [...container.querySelectorAll('button')].find((b) =>
       b.textContent?.includes(t('dashboard.continueSetup'))
     ) as HTMLButtonElement;
@@ -436,10 +444,76 @@ describe('Now page connection and health states', () => {
     await waitFor(() => expect(get(currentView)).toBe('onboarding'));
   });
 
+  it('shows setup required when Teams is disconnected for a system source', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: false });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      playback: { source: 'system' }
+    };
+    configStore.set(loadConfigResult);
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.textContent).toContain(t('dashboard.setupRequired')));
+    expect(container.querySelector('[data-health-provider="teams"]')?.textContent).toContain(
+      t('common.notConnected')
+    );
+    // Spotify is not required for the system source, so it stays neutral.
+    const spotifyRow = container.querySelector('[data-health-provider="spotify"]');
+    expect(spotifyRow?.textContent).toContain(t('onboarding.sourceSpotifyOptional'));
+    expect(spotifyRow?.textContent).not.toContain(t('common.notConnected'));
+    expect(spotifyRow?.querySelector('.ui-badge--danger')).toBeNull();
+  });
+
+  it('renders the Now page without a setup card for a local-first system source', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: true });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      playback: { source: 'system' }
+    };
+    configStore.set(loadConfigResult);
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
+    expect(container.textContent).not.toContain(t('dashboard.setupRequired'));
+    const spotifyRow = container.querySelector('[data-health-provider="spotify"]');
+    expect(spotifyRow?.textContent).toContain(t('onboarding.sourceSpotifyOptional'));
+    expect(spotifyRow?.querySelector('.ui-badge--danger')).toBeNull();
+  });
+
+  it('does not require Spotify for the auto source', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: true });
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.querySelector('.track-card')).not.toBeNull());
+    expect(container.textContent).not.toContain(t('dashboard.setupRequired'));
+    const spotifyRow = container.querySelector('[data-health-provider="spotify"]');
+    expect(spotifyRow?.textContent).toContain(t('onboarding.sourceSpotifyOptional'));
+    expect(spotifyRow?.querySelector('.ui-badge--danger')).toBeNull();
+  });
+
   it('routes Continue setup to reconnect when credentials are stored', async () => {
     status = syncStatus({ teams_connected: false });
     loadConfigResult = {
       ...structuredClone(defaultConfig),
+      spotify: {
+        ...defaultConfig.spotify,
+        client_id: 'a'.repeat(32),
+        client_secret_set: true,
+        client_secret_state: 'present'
+      }
+    };
+    configStore.set(loadConfigResult);
+    const { container } = render(Dashboard);
+    await waitFor(() => expect(container.textContent).toContain(t('dashboard.setupRequired')));
+    const continueSetup = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes(t('dashboard.continueSetup'))
+    ) as HTMLButtonElement;
+    await fireEvent.click(continueSetup);
+    await waitFor(() => expect(get(currentView)).toBe('reconnect'));
+  });
+
+  it('routes Continue setup to reconnect for a disconnected Spotify source with a client id', async () => {
+    status = syncStatus({ spotify_connected: false, teams_connected: true });
+    loadConfigResult = {
+      ...structuredClone(defaultConfig),
+      playback: { source: 'spotify' },
       spotify: {
         ...defaultConfig.spotify,
         client_id: 'a'.repeat(32),

@@ -66,7 +66,7 @@ Before diving in, check these basics:
 
 **Cause:** The OS media source is only available on Windows (SMTC) and Linux (MPRIS), and a session must be registered by a running player. A paused-only desktop is a valid answer; a stopped or unreadable session is ignored.
 
-**Fix:** 1. Start playback in a media player on this computer (Windows media session or an MPRIS-compatible Linux player) and use **Refresh** on the Now page. 2. The Now source chip names the state — *No media session* (no registered players) or *No active media session* (players registered but none answerable) — with the backend detail in its tooltip. 3. If you would rather use Spotify, switch the playback source in Settings → Connections (requires the optional Spotify account).
+**Fix:** 1. Start playback in a media player on this computer (Windows media session or an MPRIS-compatible Linux player) and use **Refresh status** on the Now page. 2. The Now source chip names the state — *No media session* (no registered players) or *No active media session* (players registered but none answerable) — with the backend detail in its tooltip. 3. If you would rather use Spotify, re-run onboarding (Settings → Connections → **Run Onboarding** on the Spotify card) and choose **Spotify account** in step 1 (requires the optional Spotify account), or set `playback.source` to `spotify` in `config.json`.
 
 ### Tray playback controls do nothing ("no active device")
 
@@ -267,7 +267,7 @@ The log records the same verdicts — `[POLLING] process_track: quiet hours acti
 
 ### Status shows but disappears quickly
 
-**Cause:** PresenceJam sets a playing track's status expiry (`expiryDateTime`) to the track's end time plus a buffer (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). When the track ends, pauses, or stops, the app replaces the status on the next poll with the pause/stop placeholder — by default `Paused` and `Nothing playing on Spotify`, both posted with the 🎵 prefix — and that placeholder has its **own fixed 60 s expiry** (`placeholder_expiry_str()`), so it self-removes about a minute after posting. Since 4.7 both texts are yours to edit (`teams.paused_status_format` / `teams.stopped_status_format`, Settings → Status rules → *Pause and stop status text*; clearing a field restores the default). There is no server-side 24-hour cap — the Teams client's "Clear status message after" dropdown (which includes 24 h) affects only messages you set in the Teams UI, not Graph-set messages.
+**Cause:** PresenceJam sets a playing track's status expiry (`expiryDateTime`) to the track's end time plus a buffer (default 10 s; `polling.expiry_buffer_seconds` in `config.json`). When the track ends, pauses, or stops, the app replaces the status on the next poll with the pause/stop placeholder — by default `Paused` and `Nothing playing on Spotify`, both posted with the 🎵 prefix — and that placeholder has its **own fixed 60 s expiry** (`placeholder_expiry_str()`), so it self-removes about a minute after posting. Since 4.7 both texts are yours to edit (`teams.paused_status_format` / `teams.stopped_status_format`, Settings → Rules → *Pause and stop status text*; clearing a field restores the default). There is no server-side 24-hour cap — the Teams client's "Clear status message after" dropdown (which includes 24 h) affects only messages you set in the Teams UI, not Graph-set messages.
 
 **Fix:**
 This is the app's own expiry/clear mechanism, not a Teams limitation. To keep the status visible longer, raise the buffer in `config.json` (`polling.expiry_buffer_seconds`) or set `teams.clear_on_pause` to `false` in `config.json` (there is no Settings toggle for it).
@@ -293,7 +293,7 @@ The list is in `src-tauri/src/profanity.rs` and covers common English profanity.
 - Leetspeak variants: `sh1t`, `$hit`, `d@mn`, `p1ss`, `n1gg3r`
 - Repeated-character variants: `shiiit`, `fuuuuck`
 - "fucking", "fucked", "fucker" variants
-- Any words you add under Settings → Profanity filter → *Custom words to filter*
+- Any words you add under Settings → Presence → Profanity filter → *Custom words to filter*
   (one per line, up to 64 entries of 32 characters). Your words go through the
   same boundary and evasion rules as the list above — adding `spam` does not flag
   `spamalot`, and `s.p.a.m` / `5pam` are still caught — and the status preview
