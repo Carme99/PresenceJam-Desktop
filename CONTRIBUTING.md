@@ -36,6 +36,9 @@ npm run tauri dev
 | `cargo fmt` | Format Rust code |
 | `npm run check` | Type-check Svelte/TypeScript |
 | `npm test` | Run frontend unit tests (vitest, `tests/*.test.ts`); run it for any change under `src/`. CI's `frontend` job runs `npm run test:coverage` instead — the same suite through the v8 provider, which fails the job when any of the four measured percentages in `vitest.config.js` drops (the ratchet). |
+| `bash scripts/ci/check-version-consistency.sh` | Run the PR-time version gate locally: all six literals, the newest AppStream metainfo `<release>`, the CHANGELOG `[Unreleased]`/top-section/link invariants, and the `scripts/release/cut.sh` anchors. |
+| `python3 scripts/ci/check-advisory-inventory.py <audit.json>` | Compare a live `cargo audit --json` run with `src-tauri/tests/fixtures/accepted-advisories.json`; fails on a new or stale advisory (issue #1233). |
+| `cargo llvm-cov --lib` | Measure Rust line coverage locally. CI's `rust-coverage` job gates overall lines at 72.8% and per-file floors for `polling/iteration.rs`, `polling/clocks.rs`, `config/mod.rs` and `token_io.rs` (calibrated on `main@23115b0`). |
 
 `cargo test` also regenerates `src/lib/types-generated/` — ts-rs output, gitignored, and produced by the `#[ts(export)]` derives at test time. Run the Rust tests **before** `npm run check` whenever an exported struct changed, or the frontend type-check reads stale generated types (CI does `cargo test --lib` first for the same reason).
 

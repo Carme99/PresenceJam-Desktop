@@ -524,10 +524,11 @@ in-place: **`tokio` 1.52.3 → 1.54.1** (RUSTSEC-2026-0386, `AsyncFd::new`
 I/O-safety) and **`async-executor` 1.14.0 → 1.14.1** (yanked; pulled by `zbus`
 through `notify-rust`, `tauri-plugin-opener` and `tauri-plugin-single-instance`).
 
-**The unmaintained family — accepted.** Four crates in the tree are flagged
-`unmaintained` (7 advisory entries: `zbus_names`, `zvariant` and
-`zvariant_derive` are reported twice each, plus `proc-macro-error`). They have no
-fix available short of a `zbus` major, and `zbus` **is** a direct dependency
+**The unmaintained family — accepted.** Five crates in the tree are flagged
+`unmaintained` (8 advisory entries: `zbus_names`, `zvariant` and
+`zvariant_derive` are reported twice each, plus `proc-macro-error` and
+`chrono` — see chrono's own entry below). The `zbus` family has no fix
+available short of a `zbus` major, and `zbus` **is** a direct dependency
 (`src-tauri/Cargo.toml`, Linux target) used for MPRIS playback detection —
 `src-tauri/src/sources/mpris.rs` imports `zbus::blocking::{Connection, Proxy}`.
 The same honest statement as `event-listener` below applies: the crates sit on a
