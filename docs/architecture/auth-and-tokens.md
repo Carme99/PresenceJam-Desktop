@@ -153,12 +153,21 @@ Graph read and write paths and pure classifiers — records the same verdict. Th
 refresh path carries the classified `TeamsFailureCode` on
 `TeamsApiError::ReauthRequired` so the recorded code is the one derived from the
 full token-endpoint envelope (including `error_codes` and `suberror`), not a
-re-parse of a truncated detail; every Graph error return — transport, parse and
-status — routes through `record_api_failure`, and a `/me` 404 only records once
-the documented `/users/{oid}` fallback also fails. A verified success clears
-it. `get_teams_connection_health` exposes the snapshot over IPC;
-`diagnostics.rs` embeds it as the additive `teams_health` field on
-`TokenMetadata`.
+re-parse of a truncated detail; every required-scope Graph error return —
+transport, parse and status — routes through `record_api_failure`, and a `/me`
+404 only records once the documented `/users/{oid}` fallback also fails. The
+optional fail-open working-hours read (`MailboxSettings.Read`) is deliberately
+different: its failures are returned only to the import caller and never touch
+the process-wide failure snapshot, because a tenant refusing an optional scope
+must not make the card or Diagnostics report the presence session as broken. A
+verified success clears the recorded failure, including a successful
+working-hours read. `get_teams_connection_health` exposes the snapshot over
+IPC; `diagnostics.rs` embeds it as the additive `teams_health` field on
+`TokenMetadata`. The Settings card renders the "What went wrong" guidance from
+an explicit sign-in failure or a non-connected health snapshot; a
+`lastFailureCode` on a `connected` snapshot (for example a transient network
+error that recovered) is shown only as the historical last-failure value in
+Connection details, not beside the green Connected badge.
 
 ### Teams Presence APIs (v3.0)
 

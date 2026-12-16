@@ -71,14 +71,6 @@
   // the verdict. `healthStale` clears once that fresh read is applied, so a
   // later dead-session snapshot is never ignored forever.
   const healthStale = $derived(phase === 'waiting' || authFlow.teams.healthStale);
-  const failureCode = $derived(
-    phase === 'waiting'
-      ? null
-      : authFlow.teams.failureCode ??
-        (healthStale ? null : health?.lastFailureCode ?? null)
-  );
-  const failureCopy = $derived(failureCode ? TEAMS_FAILURE_COPY[failureCode] : null);
-  const adminFailure = $derived(failureCode ? TEAMS_ADMIN_FAILURE_CODES.has(failureCode) : false);
 
   /**
    * The health snapshot wins over the parent's cached flag for an established
@@ -96,6 +88,19 @@
           : 'disconnected'
       : health?.sessionState ?? (teamsConnected ? 'connected' : 'disconnected')
   );
+  // An explicit flow failure still belongs on the card (e.g. a failed
+  // reconnect), but a `lastFailureCode` recorded in a health snapshot for a
+  // session health itself calls `connected` is historical (a recovered
+  // NetworkError): it stays visible in Connection details, not as "What went
+  // wrong" beside a green Connected badge.
+  const failureCode = $derived(
+    phase === 'waiting'
+      ? null
+      : authFlow.teams.failureCode ??
+        (healthStale || sessionState === 'connected' ? null : health?.lastFailureCode ?? null)
+  );
+  const failureCopy = $derived(failureCode ? TEAMS_FAILURE_COPY[failureCode] : null);
+  const adminFailure = $derived(failureCode ? TEAMS_ADMIN_FAILURE_CODES.has(failureCode) : false);
   const deadSession = $derived(
     sessionState === 'reauth_required' ||
       sessionState === 'action_required' ||

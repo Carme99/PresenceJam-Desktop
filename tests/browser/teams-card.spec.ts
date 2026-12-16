@@ -355,6 +355,38 @@ test('a classified failure renders localised, actionable copy', async ({ browser
   }
 });
 
+test('a connected session does not show a recorded transient failure as broken', async ({
+  browser
+}) => {
+  const context = await browser.newContext({
+    baseURL: baseUrl(),
+    viewport: { width: 760, height: 860 }
+  });
+  const page = await context.newPage();
+  try {
+    await openConnections(page, {
+      reportedConnected: true,
+      health: health({
+        sessionState: 'connected',
+        lastFailureCode: 'network_error',
+        lastFailureMessage: 'Microsoft Teams is temporarily unavailable. Retrying shortly.'
+      })
+    });
+
+    const card = teamsCard(page);
+    // The session is healthy: Connected badge, no "What went wrong" alert.
+    await expect(card.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(card.locator('.failure-guidance')).toHaveCount(0);
+    await expect(card.getByText('What went wrong')).toHaveCount(0);
+    // The historical verdict stays truthful in Connection details.
+    await card.locator('summary', { hasText: 'Connection details' }).click();
+    const details = card.locator('.health-grid');
+    await expect(details.getByText('network_error', { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('an administrator-remedy failure does not ask for a reconnect alone', async ({
   browser
 }) => {

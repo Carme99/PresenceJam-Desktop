@@ -2023,18 +2023,33 @@ fn get_teams_presence_from(
 /// refuses the scope fails with a [`TeamsApiError::Forbidden`] which the
 /// import command translates into the "try reconnecting Teams" message
 /// rather than a panic.
+///
+/// `MailboxSettings.Read` is an optional fail-open scope, so a failure here is
+/// returned to the caller without recording it as the process-wide Teams
+/// failure — a tenant refusing working hours must not mark a healthy presence
+/// session as broken. A successful read still clears any prior recorded
+/// failure, like every other verified Graph call.
 pub fn get_working_hours(access_token: &str) -> Result<WorkingHours, TeamsApiError> {
     let client = build_teams_client().map_err(TeamsApiError::Transient)?;
+    get_working_hours_from(
+        &client,
+        "https://graph.microsoft.com/v1.0/me/mailboxSettings/workingHours",
+        access_token,
+    )
+}
 
+/// The working-hours GET with its URL injected so tests can exercise the
+/// optional-scope failure and success paths against a loopback listener.
+fn get_working_hours_from(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    access_token: &str,
+) -> Result<WorkingHours, TeamsApiError> {
     let response = client
-        .get("https://graph.microsoft.com/v1.0/me/mailboxSettings/workingHours")
+        .get(url)
         .header("Authorization", format!("Bearer {}", access_token))
         .send()
-        .map_err(|e| {
-            let error = TeamsApiError::Transient(format!("Failed to get working hours: {}", e));
-            record_api_failure(&error);
-            error
-        })?;
+        .map_err(|e| TeamsApiError::Transient(format!("Failed to get working hours: {}", e)))?;
 
     let status = response.status();
     let status_code = status.as_u16();
@@ -2052,16 +2067,14 @@ pub fn get_working_hours(access_token: &str) -> Result<WorkingHours, TeamsApiErr
         // session that has not yet re-consented gets `insufficient_scope`
         // for `MailboxSettings.Read`. The import command maps it to a
         // user-visible reconnect prompt; we keep the typed error here.
-        let error = classify_teams_status(status_code, None, &body_text);
-        record_api_failure(&error);
-        return Err(error);
+        // Deliberately no record_api_failure: this is an optional scope.
+        return Err(classify_teams_status(status_code, None, &body_text));
     }
 
-    parse_working_hours_body(&body_text).map_err(|e| {
-        let error = TeamsApiError::Other(200, format!("Failed to parse working hours: {}", e));
-        record_api_failure(&error);
-        error
-    })
+    let working = parse_working_hours_body(&body_text)
+        .map_err(|e| TeamsApiError::Other(200, format!("Failed to parse working hours: {}", e)))?;
+    clear_teams_failure();
+    Ok(working)
 }
 
 /// Issue #876: the parsed `mailboxSettings.workingHours` payload. Only the
@@ -4365,5 +4378,106 @@ mod tests {
         );
         let refresh = super::refresh_snapshot().expect("the refresh verdict must be recorded");
         assert_eq!(refresh.outcome, "PermissionOrLicence");
+    }
+
+    /// V6-14 reviewer-2: `MailboxSettings.Read` is an optional fail-open scope.
+    /// A tenant refusing working hours must not poison the process-wide Teams
+    /// health snapshot (no Forbidden -> MissingTeamsScope/PermissionOrLicence
+    /// -> ReauthRequired/ActionRequired on a healthy presence session), and an
+    /// existing recorded failure must stay as it was.
+    #[test]
+    fn optional_working_hours_failure_does_not_poison_teams_health() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        let healthy = super::TeamsTokens {
+            access_token: fake_token_with_scopes(super::MICROSOFT_GRAPH_SCOPES),
+            refresh_token: Some("refresh".to_string()),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        };
+
+        super::clear_teams_failure();
+        let (url, server) = loopback_responder(
+            "403 Forbidden",
+            r#"{"error":{"code":"ErrorAccessDenied","message":"Insufficient scope: MailboxSettings.Read"}}"#,
+        );
+        let err = super::get_working_hours_from(&client, &url, "token")
+            .expect_err("a 403 working-hours response must fail the import");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::MissingTeamsScope
+        );
+        assert!(
+            super::failure_snapshot().is_none(),
+            "an optional working-hours 403 must not record a Teams failure"
+        );
+        let health =
+            super::connection_health_from(Some(&healthy), super::failure_snapshot().as_ref(), None);
+        assert_eq!(health.session_state, super::TeamsSessionState::Connected);
+        assert!(health.last_failure_code.is_none());
+
+        super::record_teams_failure(
+            super::TeamsFailureCode::NetworkError,
+            "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+        );
+        let before = super::failure_snapshot().expect("the seeded failure must exist");
+        let (url, server) = loopback_responder(
+            "403 Forbidden",
+            r#"{"error":{"code":"ErrorAccessDenied","message":"MailboxSettings.Read denied"}}"#,
+        );
+        let err = super::get_working_hours_from(&client, &url, "token")
+            .expect_err("a 403 working-hours response must fail the import");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(
+            super::teams_failure_code(&err),
+            super::TeamsFailureCode::PermissionOrLicence
+        );
+        let after = super::failure_snapshot().expect("the seeded failure must remain");
+        assert_eq!(
+            after.code, before.code,
+            "an optional working-hours failure must not overwrite the recorded failure"
+        );
+        assert_eq!(after.at, before.at);
+    }
+
+    /// A successful optional working-hours read is still a verified Graph
+    /// call, so it clears any previously recorded Teams failure.
+    #[test]
+    fn successful_working_hours_read_clears_a_recorded_failure() {
+        let _guard = super::tests::GLOBAL_FAILURE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .expect("a loopback client must build");
+        super::record_teams_failure(
+            super::TeamsFailureCode::NetworkError,
+            "Microsoft Teams is temporarily unavailable. Retrying shortly.",
+        );
+        assert!(super::failure_snapshot().is_some());
+
+        let (url, server) = loopback_responder(
+            "200 OK",
+            r#"{
+                "daysOfWeek": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                "startTime": "09:00:00.0000000",
+                "endTime": "17:00:00.0000000"
+            }"#,
+        );
+        let working = super::get_working_hours_from(&client, &url, "token")
+            .expect("a 200 working-hours read with a valid body succeeds");
+        server.join().expect("loopback thread must not panic");
+        assert_eq!(working.start_minutes, 9 * 60);
+        assert_eq!(working.end_minutes, 17 * 60);
+        assert!(
+            super::failure_snapshot().is_none(),
+            "a successful working-hours GET must clear the prior failure"
+        );
     }
 }
