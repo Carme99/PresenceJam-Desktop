@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "vulnerabilities": 0,
+  "warning_count": 11,
+  "warnings": [
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2024-0370",
+      "package": "proc-macro-error",
+      "version": "1.0.4"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0370",
+      "package": "zvariant",
+      "version": "4.2.0"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0370",
+      "package": "zvariant",
+      "version": "5.12.0"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0371",
+      "package": "zbus_names",
+      "version": "3.0.0"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0371",
+      "package": "zbus_names",
+      "version": "4.3.2"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0372",
+      "package": "zvariant_derive",
+      "version": "4.2.0"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0372",
+      "package": "zvariant_derive",
+      "version": "5.12.0"
+    },
+    {
+      "kind": "unmaintained",
+      "id": "RUSTSEC-2026-0543",
+      "package": "chrono",
+      "version": "0.4.45"
+    },
+    {
+      "kind": "unsound",
+      "id": "RUSTSEC-2024-0429",
+      "package": "glib",
+      "version": "0.18.5"
+    },
+    {
+      "kind": "unsound",
+      "id": "RUSTSEC-2026-0190",
+      "package": "anyhow",
+      "version": "1.0.102"
+    },
+    {
+      "kind": "unsound",
+      "id": "RUSTSEC-2026-0221",
+      "package": "event-listener",
+      "version": "5.4.1"
+    }
+  ]
+}

@@ -427,14 +427,17 @@ jobs:
           done
           exit $missing
 
-  # Version consistency (issue #605): the release tag decides the version
-  # written into latest.json, while the shipped binary self-reports
-  # whatever tauri.conf.json says (Cargo.toml and package.json are two more
-  # copies). A partial bump ships a binary whose self-reported version never
-  # matches latest.json, so tauri-plugin-updater re-offers the same update
-  # on every check and the prompt never goes away. release.yml gates the
-  # tag against all three sources; this leg catches the drift at PR time,
-  # before a tag exists to disagree with.
+  # Version consistency (issue #605, V6-17): the release tag decides the
+  # version written into latest.json, while the shipped binary self-reports
+  # whatever tauri.conf.json says. A partial bump ships a binary whose
+  # self-reported version never matches latest.json, so tauri-plugin-updater
+  # re-offers the same update on every check. release.yml gates the tag
+  # against all six literals; this leg now runs the same full check at PR
+  # time through scripts/ci/check-version-consistency.sh: the six literals
+  # (package.json, both package-lock.json entries, tauri.conf.json,
+  # Cargo.toml, Cargo.lock's presence-jam block), the newest AppStream
+  # metainfo <release>, the CHANGELOG [Unreleased]/top-section/link
+  # invariants, and the anchors scripts/release/cut.sh depends on.
   version-consistency:
     name: Version consistency
     runs-on: ubuntu-latest
@@ -445,25 +448,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check the three version sources agree
+      - name: Check every version-bearing file agrees
         run: |
           set -euo pipefail
-          CONFIG_VERSION=$(jq -r .version src-tauri/tauri.conf.json)
-          PKG_VERSION=$(jq -r .version package.json)
-          CARGO_VERSION=$(sed -nE 's/^version = "(.*)"/\1/p' src-tauri/Cargo.toml | head -1)
-          echo "src-tauri/tauri.conf.json : ${CONFIG_VERSION}"
-          echo "package.json              : ${PKG_VERSION}"
-          echo "src-tauri/Cargo.toml      : ${CARGO_VERSION}"
-          drift=0
-          for entry in "package.json:${PKG_VERSION}" "src-tauri/Cargo.toml:${CARGO_VERSION}"; do
-            file="${entry%:*}"
-            version="${entry##*:}"
-            if [ "$version" != "$CONFIG_VERSION" ]; then
-              echo "::error::version drift: ${file} says '${version}' but src-tauri/tauri.conf.json says '${CONFIG_VERSION}'"
-              drift=1
-            fi
-          done
-          exit "$drift"
+          bash scripts/ci/check-version-consistency.sh
 
   # Secret scan (issue #356): read-only gitleaks detect over all commits.
   # No SARIF upload (needs security-events:write); findings surface as
@@ -503,10 +491,12 @@ jobs:
   # Accepted risks live in SECURITY.md "Accepted transitive risks".
   #
   # Current `cargo audit` inventory (11 allowed warnings, 0 vulnerabilities):
-  # 8 unmaintained (chrono, proc-macro-error, zbus_names x2, zvariant x2,
-  # zvariant_derive x2) and 3 unsound (glib, anyhow, event-listener). Re-derive
-  # with `cargo audit --json` from src-tauri/. The glib acceptance is kept
-  # honest by src-tauri/tests/accepted_risk_currency.rs (issue #1197).
+  # 8 unmaintained (chrono, proc-macro-error, zbus_names x2, zvariant x2, zvariant_derive x2) and 3 unsound (anyhow, event-listener, glib).
+  # Re-derive with `cargo audit --json` from src-tauri/. The glib acceptance is kept honest by
+  # src-tauri/tests/accepted_risk_currency.rs (issue #1197); the inventory is pinned by
+  # src-tauri/tests/fixtures/accepted-advisories.json, asserted against this comment and
+  # SECURITY.md by src-tauri/tests/advisory_inventory.rs, and checked against the live run
+  # by scripts/ci/check-advisory-inventory.py (issue #1233).
   dep-audit:
     name: Dependency audit (cargo + npm)
     runs-on: ubuntu-latest
@@ -519,12 +509,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # Gating leg, mirroring the npm gating leg below. `cargo audit` exits 1
+      # Gating legs, mirroring the npm gating leg below. `cargo audit` exits 1
       # on ANY vulnerability regardless of severity and exits 0 when only
       # allowed warnings remain, so the accepted risks documented in
-      # SECURITY.md never block while a new advisory always does. `pipefail`
-      # keeps that exit status through `tee`; the summary block makes the
-      # advisory detail readable on the run page, replacing the old
+      # SECURITY.md never block while a new advisory always does.
+      #
+      # `cargo audit --json` is then checked against the pinned inventory in
+      # `src-tauri/tests/fixtures/accepted-advisories.json` (issue #1233):
+      # a new warning, a refreshed advisory database that changes a version,
+      # or a stale allowance all fail this step. Both statuses are kept and
+      # the human summary goes to $GITHUB_STEP_SUMMARY, replacing the old
       # RustSec/audit-check reporting leg (issue #1228).
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@6190aa5fb88a88ee71c12769924bbe63a9ab152e  # 1.96
@@ -534,19 +528,27 @@ jobs:
         with:
           tool: cargo-audit
 
-      - name: Cargo audit (vulnerabilities, gating; advisory summary)
+      - name: Cargo audit (vulnerabilities + pinned advisory inventory)
         working-directory: src-tauri
         run: |
-          set -o pipefail
-          cargo audit 2>&1 | tee audit-report.txt
-          status=${PIPESTATUS[0]}
+          set -uo pipefail
+          if cargo audit --json > audit.json; then
+            audit_status=0
+          else
+            audit_status=$?
+          fi
+          python3 ../scripts/ci/check-advisory-inventory.py audit.json \
+            --summary-file audit-summary.md
+          inventory_status=$?
           {
             echo '### Cargo audit advisory summary'
             echo '```text'
-            cat audit-report.txt
+            cat audit-summary.md 2>/dev/null || cat audit.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+          if [ "$audit_status" -ne 0 ] || [ "$inventory_status" -ne 0 ]; then
+            exit 1
+          fi
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
@@ -638,6 +640,27 @@ jobs:
           bash -n scripts/release/cut.sh
           bash tests/release-cut-script.test.sh
 
+      # Version-literal gate (V6-17): scripts/ci/check-version-consistency.sh
+      # is what the version-consistency job runs; its fixture suite proves
+      # each literal, the metainfo entry and the CHANGELOG invariants fail
+      # independently, and that the real checkout passes.
+      - name: Run the version-consistency gate checks
+        run: |
+          set -euo pipefail
+          bash -n scripts/ci/check-version-consistency.sh
+          bash tests/version-consistency-gate.test.sh
+
+      # Advisory-inventory pin (issue #1233): the dep-audit job compares a
+      # live `cargo audit --json` against the checked-in baseline through
+      # scripts/ci/check-advisory-inventory.py. Its suite proves a new
+      # advisory, a stale allowance, a version bump and a live vulnerability
+      # all fail, while a clean run passes.
+      - name: Run the advisory-inventory check suite
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ci/check-advisory-inventory.py
+          bash tests/advisory-inventory-check.test.sh
+
   # License + source gate (issue #776): `dep-audit` covers advisories only, so
   # a new dependency with an incompatible license (or a git/non-crates.io
   # source) changes what the project ships with no CI signal. `licenses` +
@@ -659,11 +682,20 @@ jobs:
           command: check
           command-arguments: licenses sources
 
-  # Rust line-coverage gate (issue #838): publishes lcov + enforces a line
-  # floor so new untested code cannot slip in silently. The floor and the
-  # per-file floors below are 0 with a calibration TODO because the floor
-  # must be measured on the merged head (running coverage in a parallel
-  # worktree would measure the wrong tree). Calibrate in the PR body.
+  # Rust line-coverage gate (issue #838, V6-17): publishes lcov + enforces a
+  # line floor and per-file floors calibrated from the measured baseline on
+  # base dba0ccc (Rust lib unchanged at 56ace52; 2026-12-16, rust 1.96.1,
+  # cargo-llvm-cov 0.9.1, Linux, CARGO_INCREMENTAL=0, --lcov): 29,461 / 40,490
+  # lines = 72.761% (fresh runs 72.75-72.77%, 29,459-29,463 lines). The overall
+  # floor sits ~0.06pp below so a same-toolchain run passes and any drop fails;
+  # raise a floor only in the PR that raises the number (#443, #681).
+  # Baseline per-file measurements: polling/iteration.rs 36.414%,
+  # polling/clocks.rs 96.226%, config/mod.rs 96.980%, token_io.rs 79.092%.
+  # Per-file floors are set ~0.3-0.4pp below baseline (conservatively rounded
+  # down, with margin rather than a knife-edge) so small run-to-run variation
+  # does not fail them while deleting a file's tests still does:
+  # polling/iteration.rs 36.0, polling/clocks.rs 95.9, config/mod.rs 96.6,
+  # token_io.rs 78.7.
   rust-coverage:
     name: Rust coverage (llvm-cov)
     runs-on: ubuntu-latest
@@ -712,15 +744,12 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      # TODO(#838): calibrate floor to the exact line coverage measured on
-      # the merged head (see PR body). Floor is 0 until then so the job
-      # publishes the report without gating.
-      - name: Coverage (fail under floor once calibrated)
+      - name: Coverage (fail under 72.7% lines)
         env:
           CARGO_INCREMENTAL: 0
         run: |
           cargo llvm-cov --manifest-path src-tauri/Cargo.toml --lib \
-            --fail-under-lines 0 --lcov --output-path lcov.info
+            --fail-under-lines 72.7 --lcov --output-path lcov.info
 
       - name: Upload lcov artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -729,9 +758,9 @@ jobs:
           path: lcov.info
 
       # Structural per-file floors: deleting e.g. the token_io.rs tests
-      # lowers that file's number and fails this step once calibrated.
-      # TODO(#838): calibrate each floor to the merged-head measurement
-      # (see PR body). Floors are 0 until then (report-only).
+      # lowers that file's number and fails this step. Each floor is the
+      # measured baseline conservatively rounded down with ~0.3-0.4pp of
+      # margin (see the job header) rather than a knife-edge decimal.
       - name: Per-file floors (polling slices, config, token_io)
         run: |
           cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --json \
@@ -743,12 +772,12 @@ jobs:
                    end) as $pct
                 | if $pct < want then
                     "below floor: \(name) \($pct)% < \(want)%" | halt_error(1)
-                  else ("ok: \(name) \($pct)% >= \(want)%" | stderr | true)
+                  else (("ok: \(name) \($pct)% >= \(want)%" | stderr) | true)
                   end;
-              floor("polling/iteration.rs"; 0),
-              floor("polling/clocks.rs"; 0),
-              floor("config/mod.rs"; 0),
-              floor("token_io.rs"; 0)
+              floor("polling/iteration.rs"; 36.0),
+              floor("polling/clocks.rs"; 95.9),
+              floor("config/mod.rs"; 96.6),
+              floor("token_io.rs"; 78.7)
             ' > /dev/null
 
   # Docs links (issue #831): stdlib-only `docs/link-audit.py` checks every

@@ -50,21 +50,30 @@ jq -r .version package.json                                 # and must match thi
 
 ### How the six literals are gated
 
-The PR-time and tag-time gates compare different sets of version literals:
+The PR-time and tag-time gates now check the same set of version-bearing sites
+at different moments:
 
-- `ci.yml`, job `version-consistency` — the PR-time gate compares the three
-  release-facing manifests: `src-tauri/tauri.conf.json`, `package.json`, and
-  `src-tauri/Cargo.toml`. It fails on the first disagreement.
+- `ci.yml`, job `version-consistency` — runs
+  [`scripts/ci/check-version-consistency.sh`](../scripts/ci/check-version-consistency.sh),
+  which compares all six literals (the three manifests plus both
+  `package-lock.json` literals and `Cargo.lock`'s `presence-jam` entry), the
+  newest `<release version="…">` in the AppStream metainfo, and the CHANGELOG's
+  `[Unreleased]` / top released section / link-definition invariants. It also
+  checks the single-line anchors `scripts/release/cut.sh` relies on and runs
+  `cut.sh verify` as a cross-check, so a literal a cut script cannot edit fails
+  at PR time rather than at a tag. The fixture suite
+  [`tests/version-consistency-gate.test.sh`](../tests/version-consistency-gate.test.sh)
+  proves each site fails independently and that the real tree passes; it runs
+  in the `release-tooling-checks` job.
 - `release.yml`, step "Verify version consistency" in the `resolve-tag` job —
-  the tag-time gate compares all six literals: the three manifests plus both
-  lockfiles' root versions. It runs before the build matrix, so a tag cannot
-  publish a lock that disagrees with the binary it ships.
+  the tag-time gate compares the six literals against the tag being cut. It runs
+  before the build matrix, so a tag cannot publish a lock that disagrees with the
+  binary it ships.
 
-The PR-time job does not read either lockfile; the tag-time job does. The cargo
-steps also run with `--locked` (fmt takes no such flag), so a `Cargo.lock` that
-has drifted from `Cargo.toml` fails the run instead of being quietly rewritten
-on the runner. A legitimate dependency update therefore lands in the PR that
-changes the lock, never in a release build.
+The cargo steps also run with `--locked` (fmt takes no such flag), so a
+`Cargo.lock` that has drifted from `Cargo.toml` fails the run instead of being
+quietly rewritten on the runner. A legitimate dependency update therefore lands
+in the PR that changes the lock, never in a release build.
 
 
 Bump all six literals, every time.
@@ -120,13 +129,13 @@ jobs (the Name column is the check context shown on the PR's checks list):
 | `rust-clippy` | Rust clippy | `cargo clippy -- -D warnings` |
 | `changelog-links` | CHANGELOG link definitions | Every `## [X]` header needs a matching `[X]:` definition |
 | `docs-links` | Docs links | Relative markdown links and `#anchor` targets resolve |
-| `version-consistency` | Version consistency | The three release-facing manifest versions agree at PR time |
+| `version-consistency` | Version consistency | All six literals, the metainfo release entry and the CHANGELOG invariants agree at PR time (`scripts/ci/check-version-consistency.sh`) |
 | `secret-scan` | Secret scan (gitleaks) | Gitleaks scans repository history |
-| `dep-audit` | Dependency audit (cargo + npm) | npm production audit gates; Cargo audit and the full npm tree are advisory |
+| `dep-audit` | Dependency audit (cargo + npm) | npm production audit gates; `cargo audit` gates on vulnerabilities and on drift from the pinned advisory inventory (`src-tauri/tests/fixtures/accepted-advisories.json`); the full npm tree is advisory |
 | `no-vendored-binaries` | No vendored binaries | Fails on untracked, unignored root paths |
 | `cargo-deny` | Cargo deny (licenses + sources) | Cargo-deny checks licenses and sources |
-| `rust-coverage` | Rust coverage (llvm-cov) | Line coverage and per-file floors |
-| `release-tooling-checks` | Release tooling checks | `bash -n scripts/release/cut.sh` plus `tests/release-yaml-packaging-checks.test.sh` and `tests/release-cut-script.test.sh` — the regression suites for the release YAML and the cut script. Failable, so a change to either tool is gated at PR time. |
+| `rust-coverage` | Rust coverage (llvm-cov) | Line coverage ≥ 72.7% plus per-file floors (polling/iteration.rs 36.0, polling/clocks.rs 95.9, config/mod.rs 96.6, token_io.rs 78.7), calibrated from the measured baseline on base dba0ccc |
+| `release-tooling-checks` | Release tooling checks | `bash -n scripts/release/cut.sh` plus `tests/release-yaml-packaging-checks.test.sh`, `tests/release-cut-script.test.sh`, `tests/version-consistency-gate.test.sh` and `tests/advisory-inventory-check.test.sh` — the regression suites for the release YAML, the cut script, the PR-time version gate and the advisory pin. Failable, so a change to any tool is gated at PR time. |
 
 The Rust test suite runs on **Linux only** — the `rust` job executes
 `cargo test --all-targets`. The Windows leg (`rust-platform-check`) keeps
