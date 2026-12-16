@@ -11,6 +11,7 @@ pub mod schema;
 pub mod snooze;
 pub mod transfer;
 
+pub(crate) use clamp::QUIET_HOURS_DAY_MINUTES;
 pub use clamp::{
     clamp_presence_profiles, clamp_profile_id, clamp_rule_text, effective_config,
     effective_snapshot, normalize_presence_pair, preferred_presence_expiry_duration,

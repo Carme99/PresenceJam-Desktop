@@ -37,8 +37,9 @@ pub(crate) fn ooo_gate_enabled(
 /// in so the pure predicate stays unit-testable without clock injection.
 /// An entry matches when it is enabled and the schedule window (see
 /// [`schedule_window_contains`] for the night-owning weekday rule) contains
-/// the local clock. Minutes are clamped to 0..=1439 so a hand-edited config
-/// can't wedge the comparison.
+/// the local clock. The clock minute is clamped to 0..=1439 and the window
+/// bounds to their documented ranges (start 0..=1439, end 0..=1440) so a
+/// hand-edited config can't wedge the comparison.
 pub(crate) fn quiet_hours_active(
     rules: &crate::config::StatusRulesConfig,
     now_minutes: u16,
@@ -56,8 +57,9 @@ pub(crate) fn quiet_hours_active(
 /// number 1 (Mon)..=7 (Sun), passed in so the predicate stays unit-testable
 /// without clock injection. An entry matches when it is enabled and the
 /// schedule window (see [`schedule_window_contains`] for the night-owning
-/// weekday rule) contains the local clock. Minutes are clamped to 0..=1439
-/// so a hand-edited config can't wedge the comparison.
+/// weekday rule) contains the local clock. The clock minute is clamped to
+/// 0..=1439 and the window bounds to their documented ranges (start 0..=1439,
+/// end 0..=1440) so a hand-edited config can't wedge the comparison.
 pub(crate) fn matching_quiet_hours(
     rules: &crate::config::StatusRulesConfig,
     now_minutes: u16,
@@ -107,8 +109,10 @@ pub(crate) fn schedule_window_contains(
 
 /// Whether ONE quiet-hours entry is active at the given local time: enabled,
 /// and the schedule window (see [`schedule_window_contains`] for the
-/// night-owning weekday rule) contains the local clock. Minutes are clamped
-/// to 0..=1439 so a hand-edited config cannot wedge the comparison, and a
+/// night-owning weekday rule) contains the local clock. `now_minutes` and
+/// `start_minutes` are clamped to 0..=1439 and `end_minutes` to the documented
+/// end-of-day bound 0..=1440 so a hand-edited config cannot wedge the
+/// comparison (a `0 → 1440` all-day window therefore covers 23:59), and a
 /// zero-length window (`start == end`) matches nothing. Extracted (S4, issue
 /// #672) so the "pause polling" gate can ask the question per entry instead
 /// of only of the first match.
@@ -120,9 +124,15 @@ pub(crate) fn quiet_entry_contains(
     if !entry.enabled {
         return false;
     }
-    let now = u32::from(now_minutes.min(1439));
-    let start = u32::from(entry.start_minutes.min(1439));
-    let end = u32::from(entry.end_minutes.min(1439));
+    let day = crate::config::QUIET_HOURS_DAY_MINUTES;
+    let now = u32::from(now_minutes.min(day - 1));
+    let start = u32::from(entry.start_minutes.min(day - 1));
+    // `end_minutes == 1440` is the documented end-of-day bound (see
+    // `QuietHoursEntry` and `clamp_quiet_hours_window`): clamping it to
+    // `day - 1` would silently drop the last minute of the day, so a
+    // `0 → 1440` all-day window stopped covering 23:59 (`[start, end)` excludes
+    // end). Keep the full day bound intact.
+    let end = u32::from(entry.end_minutes.min(day));
     schedule_window_contains(&entry.days, start, end, now, weekday)
 }
 
@@ -733,6 +743,52 @@ mod tests {
         );
         // No config loaded: nothing can pause the poll.
         assert_eq!(quiet_pause_at(&None, 1380, 3), None);
+    }
+
+    /// Regression: `end_minutes == 1440` is the documented end-of-day bound
+    /// (the Settings picker saves `00:00–00:00` as `start 0, end 1440`).
+    /// Clamping the end down to 1439 dropped the last minute of the day, so an
+    /// all-day quiet window was inactive at 23:59 — which is exactly when the
+    /// wall-clock `test_status` tests ran and failed in CI.
+    #[test]
+    fn all_day_quiet_window_covers_the_last_minute_of_the_day() {
+        use crate::config::{AppConfig, QuietHoursEntry, StatusRulesConfig};
+        let entry = QuietHoursEntry {
+            enabled: true,
+            start_minutes: 0,
+            end_minutes: 1440,
+            ..QuietHoursEntry::default()
+        };
+        assert!(quiet_entry_contains(&entry, 0, 1));
+        assert!(quiet_entry_contains(&entry, 720, 1));
+        assert!(
+            quiet_entry_contains(&entry, 1439, 1),
+            "23:59 is inside a 00:00–00:00 all-day window"
+        );
+        assert!(quiet_hours_active(
+            &StatusRulesConfig {
+                quiet_hours: vec![entry.clone()],
+                ..StatusRulesConfig::default()
+            },
+            1439,
+            7
+        ));
+        let cfg = std::sync::Arc::new(AppConfig {
+            status_rules: StatusRulesConfig {
+                quiet_hours: vec![QuietHoursEntry {
+                    pause_polling: true,
+                    ..entry
+                }],
+                track_rules: Vec::new(),
+                ..StatusRulesConfig::default()
+            },
+            ..AppConfig::default()
+        });
+        assert_eq!(
+            quiet_pause_at(&Some(cfg), 1439, 1),
+            Some((60, 1440)),
+            "the pause gate must still be active at 23:59 for an all-day window"
+        );
     }
 
     /// S4 (issue #672): the pause and the resume are each logged exactly once —
