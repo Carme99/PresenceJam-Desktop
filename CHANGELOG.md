@@ -13,6 +13,7 @@ renamed to the released version and a fresh empty one is opened on top (see
 
 ### Added
 
+- **Quality gates: calibrated Rust coverage floor, pinned advisory inventory, PR-time version gate (V6-17).** `rust-coverage` now enforces an overall line floor of 72.7% (measured baseline 29,461-29,462/40,490 = 72.76% on `--lcov`, rust 1.96.1 / cargo-llvm-cov 0.9.1) plus per-file floors set ~0.3–0.4pp below their measured baselines for `polling/iteration.rs` (36.0), `polling/clocks.rs` (95.9), `config/mod.rs` (96.6) and `token_io.rs` (78.7), with the lcov artifact retained. `dep-audit` now pins the accepted advisory inventory in `src-tauri/tests/fixtures/accepted-advisories.json`, guarded by `src-tauri/tests/advisory_inventory.rs` (count, packages and id+version pin, asserted against `SECURITY.md` and the `ci.yml` comment) and by `scripts/ci/check-advisory-inventory.py`, which compares the live `cargo audit --json` run and writes the generated step summary. The `version-consistency` job now runs `scripts/ci/check-version-consistency.sh` at PR time (all six version literals, newest AppStream release, CHANGELOG invariants, `cut.sh` anchors), with fixture suites for both gates in `release-tooling-checks`.
 - **System media source hardening + the Now page's source chip (V6-15).**
   Both OS media-session sources now enumerate **every** session and pick the
   answer through one pure, cross-platform policy

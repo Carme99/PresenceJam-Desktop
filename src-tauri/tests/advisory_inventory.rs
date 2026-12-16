@@ -120,6 +120,71 @@ fn kind_groups(entries: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// Embedded copy of the accepted inventory's `(kind, id, package, version)`
+/// tuples. Editing a fixture entry's version (or id/package/kind) without
+/// updating this list fails `baseline_entries_match_pinned_versions` here,
+/// even before the live Python comparison runs.
+const PINNED: &[(&str, &str, &str, &str)] = &[
+    (
+        "unmaintained",
+        "RUSTSEC-2024-0370",
+        "proc-macro-error",
+        "1.0.4",
+    ),
+    ("unmaintained", "RUSTSEC-2026-0370", "zvariant", "4.2.0"),
+    ("unmaintained", "RUSTSEC-2026-0370", "zvariant", "5.12.0"),
+    ("unmaintained", "RUSTSEC-2026-0371", "zbus_names", "3.0.0"),
+    ("unmaintained", "RUSTSEC-2026-0371", "zbus_names", "4.3.2"),
+    (
+        "unmaintained",
+        "RUSTSEC-2026-0372",
+        "zvariant_derive",
+        "4.2.0",
+    ),
+    (
+        "unmaintained",
+        "RUSTSEC-2026-0372",
+        "zvariant_derive",
+        "5.12.0",
+    ),
+    ("unmaintained", "RUSTSEC-2026-0543", "chrono", "0.4.45"),
+    ("unsound", "RUSTSEC-2024-0429", "glib", "0.18.5"),
+    ("unsound", "RUSTSEC-2026-0190", "anyhow", "1.0.102"),
+    ("unsound", "RUSTSEC-2026-0221", "event-listener", "5.4.1"),
+];
+
+#[test]
+fn baseline_entries_match_pinned_versions() {
+    let base = baseline();
+    let entries = entries(&base);
+    let actual: std::collections::BTreeSet<(String, String, String, String)> = entries
+        .iter()
+        .map(|entry| {
+            (
+                entry["kind"].as_str().expect("kind").to_string(),
+                entry["id"].as_str().expect("id").to_string(),
+                entry["package"].as_str().expect("package").to_string(),
+                entry["version"].as_str().expect("version").to_string(),
+            )
+        })
+        .collect();
+    let expected: std::collections::BTreeSet<(String, String, String, String)> = PINNED
+        .iter()
+        .map(|(kind, id, package, version)| {
+            (
+                kind.to_string(),
+                id.to_string(),
+                package.to_string(),
+                version.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual, expected,
+        "fixture entries (including versions) must match the pinned inventory in this test"
+    );
+}
+
 #[test]
 fn baseline_count_matches_its_own_entries() {
     let base = baseline();
