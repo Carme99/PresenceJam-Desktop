@@ -147,7 +147,7 @@ const PINNED: &[(&str, &str, &str, &str)] = &[
         "zvariant_derive",
         "5.12.0",
     ),
-    ("unmaintained", "RUSTSEC-2026-0543", "chrono", "0.4.45"),
+    ("unmaintained", "RUSTSEC-2026-0543", "chrono", "0.4.46"),
     ("unsound", "RUSTSEC-2024-0429", "glib", "0.18.5"),
     ("unsound", "RUSTSEC-2026-0190", "anyhow", "1.0.102"),
     ("unsound", "RUSTSEC-2026-0221", "event-listener", "5.4.1"),

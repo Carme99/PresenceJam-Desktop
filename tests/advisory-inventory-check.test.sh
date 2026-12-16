@@ -94,7 +94,7 @@ r["warnings"]["unmaintained"] = [
 ]
 json.dump(r, open(sys.argv[2], "w"))
 PY
-run_expect "stale allowance fails" 1 "stale baseline allowance (no longer reported): unmaintained RUSTSEC-2026-0543 chrono 0.4.45" \
+run_expect "stale allowance fails" 1 "stale baseline allowance (no longer reported): unmaintained RUSTSEC-2026-0543 chrono 0.4.46" \
   "$TMPROOT/stale.json"
 
 # A version change is drift too: bumping past an advisory must be deliberate.

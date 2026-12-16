@@ -603,7 +603,7 @@ Both are `informational = "unsound"` in the RustSec database, so `cargo audit`
 reports them as allowed warnings and still exits 0. They are recorded here so
 the `dep-audit` job's warning count is explained rather than merely tolerated.
 
-**`chrono` 0.4.45 (RUSTSEC-2026-0543) — accepted, no patched version exists.**
+**`chrono` 0.4.46 (RUSTSEC-2026-0543) — accepted, no patched version exists.**
 This one is a *direct* dependency (`src-tauri/Cargo.toml:71`, `features =
 ["serde"]`) and the app reaches it on real paths: token expiry in
 `src-tauri/src/cli.rs:339` and `src-tauri/src/deep_link.rs:42`, presence gating
