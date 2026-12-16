@@ -163,6 +163,11 @@ capture is off.
   blocking pool. `history` is a `#[serde(default)]` section on `AppConfig`
   with a `HistoryPatch` on `ConfigPatch`; unknown keys under it are retained
   like every other section.
+- **UI:** the Studio History page
+  ([frontend.md](frontend.md#history-page-v6-08)) is the only reader. It also
+  writes `history.enabled`, `retention_days` and `max_entries` back through the
+  `ConfigPatch::history` path, so Settings carries no duplicate controls and the
+  Rust clamp stays the single authority on the band.
 
 ## Startup Loading
 

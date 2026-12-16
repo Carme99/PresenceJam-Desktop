@@ -51,6 +51,19 @@ renamed to the released version and a fresh empty one is opened on top (see
   or without a placeholder), `suppressed` (named local rule), `source_unavailable`,
   `teams_not_connected` and `error` — and states plainly that nothing is posted
   and nothing is saved. Copy and the step indicator are in all 8 locales.
+- **Studio History page (V6-08).** `History.svelte` is rebuilt on the V6-11
+  listening-history store: a local-day-grouped timeline of plays (title, artist,
+  album/context/device, time, duration) with client-side search over
+  title/artist/album, a 7/30-day range filter and a Spotify / this-computer
+  source filter; summary cards for plays, distinct artists, summed listening
+  time (honest about plays with no reported duration) and the busiest day; and a
+  locally generated weekly recap (totals, top artists/tracks, hour-of-day
+  listening clock) with an in-app "Save as PNG" export drawn on a `<canvas>`
+  from the live theme tokens. The page owns capture and retention (record
+  switch, `retention_days`, `max_entries` through `update_config`), clear with a
+  two-step confirmation (`clear_listening_history`) and export
+  (`export_listening_history` JSON/CSV), plus the opt-in, empty, error and
+  capture-off states. Strings added in all eight locales at `Dict` parity.
 - **Source health and read-only Test my status backend (V6-07 PR 1).** Adds
   `get_source_health` (platform OS media-session support with a bounded live
   SMTC/MPRIS probe, local-only Spotify configuration state, configured
