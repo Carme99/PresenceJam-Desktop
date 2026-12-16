@@ -78,9 +78,13 @@ function configWith(state: SecretStateWire): AppConfig {
 
 function mockBackend(
   state: SecretStateWire,
-  options: { requiresClientSecret?: boolean } = {}
+  options: {
+    requiresClientSecret?: boolean;
+    authStatus?: 'ok' | 'reject' | 'null';
+  } = {}
 ) {
   const requiresClientSecret = options.requiresClientSecret ?? false;
+  const authStatus = options.authStatus ?? 'ok';
   invoke.mockImplementation(async (cmd: string) => {
     switch (cmd) {
       case 'load_config':
@@ -88,6 +92,8 @@ function mockBackend(
       case 'get_sync_status':
         return { ...SYNC_CONNECTED };
       case 'get_spotify_auth_status':
+        if (authStatus === 'reject') throw new Error('keychain unavailable');
+        if (authStatus === 'null') return null;
         return {
           connected: true,
           auth_method: requiresClientSecret ? 'legacy_secret' : 'pkce',
@@ -244,6 +250,85 @@ describe('Settings credential row (#560)', () => {
     expect(container.textContent).toContain("Stored securely in your operating system's keychain");
     expect(container.textContent).not.toContain('Not configured.');
     expect(container.textContent).not.toContain('System keychain unavailable');
+  });
+
+  it('keeps the legacy fallback copy when get_spotify_auth_status rejects', async () => {
+    // A rejected/unknown auth-status probe must not optimistically default
+    // requiresClientSecret to false: a legacy confidential session whose
+    // secret is absent would then show the PKCE hint instead of the legacy
+    // onboarding fallback.
+    mockBackend('absent', { authStatus: 'reject' });
+    const { container } = await mountSettings();
+
+    await waitFor(() => expect(container.textContent).toContain('Not configured.'));
+    expect(container.textContent).toContain('Run Onboarding');
+    expect(container.textContent).not.toContain(
+      'this Spotify sign-in uses PKCE, so no client secret is needed'
+    );
+  });
+
+  it('keeps the legacy fallback copy when get_spotify_auth_status returns null', async () => {
+    mockBackend('absent', { authStatus: 'null' });
+    const { container } = await mountSettings();
+
+    await waitFor(() => expect(container.textContent).toContain('Not configured.'));
+    expect(container.textContent).not.toContain(
+      'this Spotify sign-in uses PKCE, so no client secret is needed'
+    );
+  });
+
+  it('shows the stored-secret copy (not the PKCE hint) for a connected legacy install', async () => {
+    mockBackend('present', { requiresClientSecret: true });
+    const { container } = await mountSettings();
+
+    expect(container.textContent).toContain("Stored securely in your operating system's keychain");
+    expect(container.textContent).not.toContain(
+      'this Spotify sign-in uses PKCE, so no client secret is needed'
+    );
+    expect(container.textContent).not.toContain('Not configured.');
+  });
+
+  it('refreshes the auth status when the window regains focus', async () => {
+    let requiresClientSecret = true;
+    invoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'load_config':
+          return configWith('absent');
+        case 'get_sync_status':
+          return { ...SYNC_CONNECTED };
+        case 'get_spotify_auth_status':
+          return {
+            connected: true,
+            auth_method: requiresClientSecret ? 'legacy_secret' : 'pkce',
+            authorized_at: null,
+            refresh_expires_at: null,
+            warning_at: null,
+            refresh_expiring_soon: false,
+            refresh_expired: false,
+            warning_code: null,
+            guidance: null,
+            requires_client_secret: requiresClientSecret
+          };
+        case 'get_spotify_granted_scopes':
+          return ['user-modify-playback-state'];
+        case 'get_teams_granted_scopes':
+          return ['Presence.Read', 'profile'];
+        default:
+          return undefined;
+      }
+    });
+    const { container } = await mountSettings();
+    await waitFor(() => expect(container.textContent).toContain('Not configured.'));
+
+    // An external keychain/auth change makes the session report PKCE; the
+    // focus refresh must pick it up without a remount.
+    requiresClientSecret = false;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() =>
+      expect(container.textContent).toContain(
+        'this Spotify sign-in uses PKCE, so no client secret is needed'
+      )
+    );
   });
 });
 
