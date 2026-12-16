@@ -326,6 +326,29 @@ test('Now, Settings, History, Stats, Diagnostics, About and Logs expose one main
   }
 });
 
+test('Settings disclosure summaries carry distinct context-specific names', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 760, height: 860 } });
+  const page = await context.newPage();
+  try {
+    await openApp(page);
+    await page.locator('button[aria-label="Settings"]').click();
+    await expect(page.locator('.shell .settings')).toBeVisible();
+    for (const section of ['connections', 'presence', 'rules', 'appearance', 'advanced']) {
+      await page.locator(`#settings-tab-${section}`).click();
+      const names = await page.evaluate(() =>
+        [...document.querySelectorAll('summary')]
+          .filter((el) => (el as HTMLElement).offsetParent !== null)
+          .map((el) => (el.textContent ?? '').trim())
+      );
+      const duplicates = names.filter((n, i) => names.indexOf(n) !== i);
+      expect(duplicates, `Settings/${section}: duplicate disclosure names`).toEqual([]);
+      expect(names, `Settings/${section}: generic disclosure name`).not.toContain('More details');
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('Onboarding wizard starts at h1 inside a main landmark', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 760, height: 860 } });
   const page = await context.newPage();
