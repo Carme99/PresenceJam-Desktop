@@ -12,29 +12,34 @@ Sync what you're playing on Spotify into your Microsoft Teams status — automat
 
 ## What it does
 
-PresenceJam polls Spotify's Web API for your currently playing track and sets it as your Microsoft Teams custom status message. When the track changes, your status updates automatically. When you pause or stop, it clears your status (if you've enabled that option).
+PresenceJam mirrors what you are playing into your Microsoft Teams status. On Windows and Linux it reads the media session your desktop already tracks — Windows SMTC or Linux MPRIS — so the local-first setup needs only a **Microsoft Teams** account: no Spotify account, no Spotify Developer app and no client secret. Spotify is an optional enrichment: connect it with a public-client PKCE sign-in (loopback redirect, no client secret for new sessions) if you want Spotify metadata and playback controls. When the track changes, your status updates automatically. When you pause or stop, it clears or replaces your status (if you've enabled that option).
 
 The app lives in your system tray, syncs while you work, and stays out of the way.
 
+V6 ships **Windows and Linux only** — macOS is not in the V6 release matrix.
+
 ## Features
 
-- **Real-time Spotify detection** — polls Spotify's Web API while a track is playing.
-- **Teams status sync** — sets your Teams custom status via Microsoft Graph.
+- **Local-first playback source** — reads the OS media session (Windows SMTC / Linux MPRIS) with no Spotify account; Spotify Web API is optional enrichment through a Spotify Developer app.
+- **Teams status sync** — sets your Teams custom status via Microsoft Graph; Teams is the required provider.
+- **Hardened Teams connection states** — sign-in failures are classified (device-code flow disabled by tenant policy, admin consent required, Conditional Access/MFA, expired code, missing scope, revoked session, licence) and Settings renders actionable localised guidance; a rejected token never renders as Connected.
+- **Studio interface (V6)** — a dark-first Studio design system with a matching light theme, left-rail navigation (Now, History, Stats, Settings) and a five-section Settings shell.
+- **Opt-in local History, Stats and Wrapped** — off by default; when enabled, keeps a bounded on-device `listening-history.jsonl` and charts it client-side (no network, no telemetry) with a 7/30/90-day/all-time Stats page and a locally rendered Wrapped recap (Save as PNG / Share text).
 - **Smart polling** — sleeps until the track ends; ETag conditional GETs skip redundant Spotify calls.
-- **Auto-clear** — clears status when Spotify pauses or stops.
+- **Auto-clear** — clears status when playback pauses or stops.
 - **Profanity filter** — replaces profane track names with a safe placeholder.
 - **Customisable status template** — `{artist}`, `{track}`, `{album}`, `{emoji}`, `{device}`, `{playlist}` (or `{context}`), `{progress}`, `{shuffle}` and `{repeat}` placeholders, substituted in a single pass.
 - **Podcasts & audiobooks** — episodes get their own `🎙️ {show} - {episode}` template instead of being reported as "nothing playing" (adverts still clear the status).
 - **Dark / Light / System themes** — pick whichever matches your desktop, or follow the OS live; a compact-density toggle tightens the spacing and type scale ([USAGE](USAGE.md#appearance)).
 - **System tray** — runs silently in the background.
-- **Tray playback controls** — Play/Pause, Previous, Next, Shuffle and Repeat toggles, plus Devices and Up Next submenus, straight from the tray icon.
-- **Tray snooze** — pause syncing for 30 minutes, 1 hour, or until tomorrow from the tray menu, with a Dashboard chip and a **Resume now** button ([USAGE](USAGE.md#the-system-tray)).
+- **Tray playback controls** — Play/Pause, Previous, Next, Shuffle and Repeat toggles, plus Devices and Up Next submenus, straight from the tray icon (requires a connected Spotify account and Premium for player actions).
+- **Tray snooze** — pause syncing for 30 minutes, 1 hour, or until tomorrow from the tray menu, with a Now-page chip and a **Resume now** button ([USAGE](USAGE.md#the-system-tray)).
 - **Global shortcuts** — `CmdOrCtrl+Alt+P` toggles playback on your active Spotify device and `CmdOrCtrl+Alt+S` starts or stops the poller; both are rebindable in Settings ([USAGE](USAGE.md#global-shortcuts)).
 - **Diagnostics page** — one-click local support snapshot (versions, sanitized config, token expiry metadata, redacted log tail). Never leaves your machine.
 - **Detachable Logs & Settings** — pop Logs or Settings out into their own window and back in again.
 - **Interface languages** — eight of them via an in-app language picker: English, German, French, Spanish, Italian, Polish, Brazilian Portuguese and Dutch. `pt-BR` resolves to `pt` longest-tag-first and an unknown tag falls back to English.
 - **Availability sync (opt-in)** — optionally show yourself as **Available** in Teams while you listen, with the requested session bounded to the remaining listening time (Microsoft's `PT5M`–`PT4H` window) and cleared when you quit.
-- **Meeting/call-aware gating** — skips status writes while you're busy, in a meeting, on a call, or presenting, with optionals for **out-of-office** and for never overwriting a status you set by hand. The Dashboard chip names which one fired.
+- **Meeting/call-aware gating** — skips status writes while you're busy, in a meeting, on a call, or presenting, with optionals for **out-of-office** and for never overwriting a status you set by hand. The Now page's status chip names which one fired.
 - **Status rules (quiet hours & track rules)** — suppress the Teams status write during chosen hours/days or for matching tracks, post an optional replacement status, and set your Teams availability/activity while the rule applies.
 - **Desktop notifications (opt-in)** — four independent classes: track change (throttled to one per 5 s, replaced in place where the OS supports it), sync stopped, Teams sign-in required, and update staged ([USAGE](USAGE.md#notifications)).
 - **Auto-update** — silent update checks at startup and every ~24h; install immediately in-app, or defer with *Install on quit*, which stages the verified payload with live progress and a Cancel action and applies it as the app exits.
@@ -44,8 +49,13 @@ The app lives in your system tray, syncs while you work, and stays out of the wa
 
 ## Screenshots
 
+> **Note:** these images are from the **v5-era UI**, before the V6 "Studio"
+> redesign. They show the older Dashboard and Settings layout; the V6 app
+> presents the same features in the Studio shell (Now / History / Stats /
+> Settings).
+
 ![Dashboard](docs/screenshots/dashboard.png)
-*Main dashboard — connection badges, currently playing card, and your live Teams status.*
+*Legacy (v5) Dashboard — connection badges, currently playing card, and live Teams status.*
 
 ![Tray menu](docs/screenshots/tray-menu.png)
 *System tray menu — playback controls, Devices and Up Next submenus, Settings and Logs shortcuts.*
@@ -54,7 +64,7 @@ The app lives in your system tray, syncs while you work, and stays out of the wa
 *The result in Teams — your status follows what's playing on Spotify.*
 
 ![About page](docs/screenshots/about.png)
-*About page — version, sync/auth/storage summary, and support links.*
+*Legacy (v5) About page — version, sync/auth/storage summary, and support links.*
 
 ## Downloads
 
@@ -138,7 +148,7 @@ unsupported: there is no `.dmg`, no Homebrew cask and no `darwin-*` entry in
 
 ## Quickstart
 
-**First time?** Follow the [Setup Guide](./SETUP.md) — it covers installing the app, registering a Spotify Developer app, and connecting Teams.
+**First time?** Follow the [Setup Guide](./SETUP.md) — install the app, connect Microsoft Teams with a one-time device code, and optionally register a Spotify Developer app only if you want Spotify enrichment (basic sync via your computer's media session needs neither a Spotify account nor a Developer app).
 
 **Already set up?** Just run:
 
@@ -192,9 +202,9 @@ details and the exact exit conditions.
 | Doc | What it's for |
 | --- | --- |
 | [Docs index](./docs/README.md) | What to read for what — every guide, by task |
-| [Setup](./SETUP.md) | Installing the app, Spotify app registration, Teams auth |
+| [Setup](./SETUP.md) | Installing the app, connecting Teams, optional Spotify enrichment |
 | [Supported platforms](./docs/PLATFORMS.md) | OS and architecture matrix, packages and update paths |
-| [Usage](./USAGE.md) | Day-to-day guide — tray, dashboard, settings |
+| [Usage](./USAGE.md) | Day-to-day guide — tray, Now, History, Stats, Settings |
 | [Architecture](./ARCHITECTURE.md) | How it works under the hood |
 | [Troubleshooting](./TROUBLESHOOTING.md) | Common problems and fixes |
 | [Changelog](./CHANGELOG.md) | Version history |

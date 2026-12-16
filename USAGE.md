@@ -2,6 +2,10 @@
 
 Day-to-day guide to running PresenceJam.
 
+**V6 "Studio" screens.** The main window is a left-rail shell with primary destinations **Now**, **History**, **Stats** and **Settings**, and footer links for **Logs**, **Diagnostics** and **About**. The top bar carries the wordmark, a live sync-status badge (Idle / Syncing / On hold / Paused / Snoozed) and a light/dark toggle. Basic sync is local-first: **Now** reads your computer's media session unless you choose the optional Spotify account source. History and Stats are opt-in and stay on this device.
+
+> Screenshots on this page are from the **v5-era UI** and show the older layout; the features they illustrate are present in the V6 Studio screens.
+
 ## The System Tray
 
 PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray). The app window starts visible; it is hidden on launch only when `teams.start_minimized` is set or the autostart plugin passes `--minimized` (keeping the taskbar clean).
@@ -16,10 +20,11 @@ PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray)
 
 | Option | What it does |
 |--------|-------------|
+| Open Now | Jump straight to the **Now** page (top item in V6) |
 | Show Window | Bring the app window to the foreground |
 | Pause / Resume Sync | Stop polling Spotify (Teams status stays as-is) / start it again after a pause |
 | Pause sync for… | Snooze the sync: **30 minutes**, **1 hour**, or **until tomorrow** (the next *local* midnight). While a snooze is active the app makes no Spotify or Teams request at all and leaves your existing Teams status untouched. |
-| Resume sync now | Shown only while a snooze is active — ends it immediately. The Dashboard's snooze chip has the same button. |
+| Resume sync now | Shown only while a snooze is active — ends it immediately. The Now page's snooze chip has the same button. |
 | Play / Pause | Toggle playback on your active Spotify device |
 | Previous | Skip to the previous track |
 | Next | Skip to the next track |
@@ -37,33 +42,59 @@ PresenceJam lives in your **system tray** (Windows taskbar or Linux system tray)
 
 ---
 
-## Dashboard
+## Now
+
+*Legacy screenshot (v5 Dashboard).*
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-The main screen showing your current sync status.
+The **Now** page is the home screen: it shows what Microsoft Teams will show right now and what is driving it.
 
-**Connection status badges:**
-- Green — signed in — credentials are stored; the next poll re-checks them
-- Red — not connected or token expired — follow the Reconnect view to sign in again
+- **Status hero** — the exact Teams status PresenceJam will post, its state (Live / Posted / Paused / On hold / Snoozed / Not syncing), the last-updated/expiry metadata, a **Why?** trace that explains a gated write, and the refresh / pause-resume / snooze actions.
+- **Now playing card** — artist, track, album art where available (or an episode with show/publisher), play/pause badge, progress/seek and volume controls gated by the source's capability flags, and a truthful **source chip** (Spotify, *This computer · Windows media session* or *This computer · MPRIS*) with its health state.
+- **Quick actions** — open the manual-status sheet, snooze for 15 minutes / 30 minutes / 1 hour, or switch the active presence profile.
+- **Today feed** — the recent status decisions and a **View history** link.
+- **Connection and health** — Teams (required) and optional Spotify connection state, with any action needed and the current playback source.
 
-**Sync toggle:**
-- An icon-only **▶** / **⏸** button in the Dashboard header — its tooltip and screen-reader label read **Resume sync** / **Pause sync**
-- **▶** starts polling Spotify and updating your Teams status; **⏸** pauses polling, and your Teams status remains unchanged
+**Suppressed chip:** when a write is being held back, the hero shows a chip saying why. The wording is reason-specific for the rules/policies — *quiet hours are active*, *a track rule matched*, *you set a status message by hand*, *you are out of office* — and falls back to a generic *busy, in a call, or presenting* line for a presence-based verdict (busy / Do Not Disturb / focusing / in a meeting / in a call / presenting). The reason survives a view switch, because it is part of the shared presence state rather than a one-off event payload.
 
-**Currently playing card:**
-- Shows the active track (artist, track name, album art if available) — or the active podcast/audiobook episode, with the show name where the artist goes and the publisher where the album goes
-- Updates in real-time as tracks change
-- Shows ⏸️ when nothing is playing, including during adverts, which are never treated as "listening"
+**Snooze chip:** while a snooze is active the hero shows a countdown chip — *Snoozed — 12:34 left (until 14:30)* — with a **Resume now** button, so a snooze started from the tray is visible (and cancellable) in the window too. The tray tooltip leads with its status line and states the remaining time for the same reason.
 
-**Suppressed chip:** when a write is being held back, the card shows a chip saying why. The wording is reason-specific for the four rules/policies — *quiet hours are active*, *a track rule matched*, *you set a status message by hand*, *you are out of office* — and falls back to a generic *busy, in a call, or presenting* line for a presence-based verdict (busy / Do Not Disturb / focusing / in a meeting / in a call / presenting). The reason survives a view switch, because it is part of the shared presence state rather than a one-off event payload, so the chip keeps its reason-specific wording.
+---
 
-**Snooze chip:** while a tray snooze is active the Dashboard shows a countdown chip — *Snoozed — 12:34 left (until 14:30)* — with a **Resume now** button, so a snooze started from the tray is visible (and cancellable) in the window too. The tray tooltip leads with its status line and states the remaining time for the same reason.
+## History
+
+**History** is off by default. Turn it on from the History page's **Turn on history** button or **Settings → Advanced → Listening history**; nothing is recorded until then, and the bounded `listening-history.jsonl` file (0600 on Unix) stays on this computer. The page offers:
+
+- a local-day-grouped timeline of plays with title, artist, album/context/device, time and duration;
+- client-side search over title/artist/album, a 7-day / 30-day / all-time range filter and a source filter (spotify / this computer);
+- summary cards for plays, distinct artists, listening time (with the timed-play coverage shown) and the busiest day;
+- a locally generated weekly recap with an in-app **Save as PNG**;
+- data actions: **Export** (JSON or CSV), **Clear** (two-step confirmation) and the record/retention controls, which write `history.enabled`, `history.retention_days` and `history.max_entries` through `update_config`.
+
+Capture-off with stored plays still shows what was recorded, and empty/loading/error states each have their own copy.
+
+---
+
+## Stats and Wrapped
+
+**Stats** aggregates the same opt-in local history entirely in the browser — no new command, no network, no telemetry. It offers 7 / 30 / 90-day and all-time ranges with plays, distinct artists and tracks, listening time (summed only from plays with a known length, with the coverage printed), top artists and tracks, a 24-hour listening clock, the last 8 weeks and a source split when plays carry a source. **Open Wrapped** shows a keyboard-navigable recap of the selected range with **Save as PNG** (drawn locally on a canvas) and **Share text** (copies a plain-text summary).
 
 ---
 
 ## Settings
-Unsaved changes are tracked per section: a **"You have unsaved changes"** banner appears when you edit anything, and each section has a **Reset** button that restores the shipped defaults for that section. Values that fall outside allowed ranges (e.g. polling intervals) are clamped with inline feedback before saving.
+
+Settings is a keyboard-accessible **five-section shell** — **Connections**, **Presence**, **Rules**, **Appearance**, **Advanced** — with one active panel, unsaved changes tracked across section switches, and Save / Save-and-leave / Discard / Stay / Revert semantics. The sections group the settings cards described below:
+
+| Section | Contains |
+| --- | --- |
+| Connections | Microsoft Teams (required) and Spotify (optional) cards, connection state, scope rationale and reconnect/manage flows |
+| Presence | Status format + live Teams status preview, profanity filter, presence switches, presence profiles, Windows-only presentation/idle rows |
+| Rules | Quiet hours, track rules, rule tester, working-hours import, pause/stop status text |
+| Appearance | Theme, density, language + follow-system, launch at login |
+| Advanced | Polling, notifications, logging, backup, shortcuts, updates, listening history, support links and confirm-gated Restore defaults |
+
+Each section has a **Reset** action that restores the shipped defaults for its settings, and values outside the allowed ranges (e.g. polling intervals) are clamped with inline feedback before saving.
 
 ### Status Format
 
@@ -101,12 +132,12 @@ The **live preview** below the field renders against a fixed sample item — dev
 | Profanity placeholder | `Currently Listening to Spotify` | Shown when a track name is filtered. Supports `{emoji}`. |
 | Custom words to filter | empty | Extra words/phrases, one per line, bounded to the first **64 entries of 32 characters** and shown with the same clamp feedback as the polling fields. A word you add is matched with the same rules as the built-in list — word boundaries are respected (adding `spam` does not flag `spamalot`), and the usual evasions (`s.p.a.m`, `5pam`) are caught — so the effect is visible immediately in the status preview below. |
 
-**Manual status composer (v5):** the Dashboard carries a small composer for a
+**Manual status composer (V6):** the **Now** page's quick actions open a small composer for a
 one-off Teams status, and the tray gains a **Recent statuses** submenu for the
 last five you posted (deduped on identical text). A manual status is bounded to
 **128 characters**, profanity-filtered, and carries an expiry in minutes clamped
 **5–720** — it expires locally *and* on Teams at the same instant. While one is
-armed the Dashboard chip shows the remaining window, the tray shows a **Clear
+armed the Now status hero shows the remaining window, the tray shows a **Clear
 manual status** entry, and `respect_manual_status` keeps the poller from
 overwriting it. The three CLI flags (`--set-status`, `--set-status-expiry`,
 `--clear-status`) drive the same composer from a script.
@@ -166,7 +197,7 @@ Both lists live in `config.json` under `status_rules` (`quiet_hours[]`, `track_r
 
 ### Volume, seek and playback capabilities
 
-The Dashboard renders a **volume slider** and a **click-to-seek progress bar**;
+The Now page renders a **volume slider** and a **click-to-seek progress bar**;
 the tray gains a **Volume** submenu (0 / 25 / 50 / 75 / 100) and a **Seek**
 submenu (⏪ −30 s / +30 s ⏩). These read the active device's documented
 capability flags — Spotify's `device.actions` object, mirrored 1:1 in the typed
@@ -185,9 +216,10 @@ family.
 
 ### Activity — the status-decision history
 
-The Dashboard's **Activity** card shows the last 20 presence decisions
+The Now page's **Today** feed shows the last 20 presence decisions
 (presence updated, presence gated, snooze started or ended, preferred presence
-armed or cleared). The ring is bounded at **200** entries; the Diagnostics
+armed or cleared), and the full bounded history sits behind **View history**.
+The ring is bounded at **200** entries; the Diagnostics
 snapshot surfaces the same history as `redact_sensitive`-passed lines, so a
 credential-shaped `note` cannot reach a public paste.
 
@@ -223,7 +255,7 @@ progress; with no meeting active it falls back to "until tomorrow".
 The **Test these rules** card runs the *same* walker the poller uses, through
 the `explain_rules` command, and reports a per-rule reason chain — matched, not
 matched, disabled, outside-window, or negate-flipped — plus a one-line headline.
-The Dashboard's "why" `<details>` row under the `presence-gated` chip re-runs the
+The Now page's "why" `<details>` row under the status hero re-runs the
 same tester against the track currently playing, so a suppressed status can be
 explained without reading the rule table.
 
@@ -321,7 +353,7 @@ All four are clamped by the backend (`config/clamp.rs::clamp_polling`): default 
 | Notify me when I have to sign in to Teams again | On | Fires when a Teams session expires and needs a fresh sign-in. A **Reconnect** you just pressed is skipped — only sessions that expire under you notify. |
 | Notify me when an update will install on quit | On | Fires once, when a deferred *Install on quit* update finished downloading and its signature verified. |
 
-All four classes are stored in `config.json` under `notifications` (`track_change`, `sync_stopped`, `auth_required`, `update_staged`); an install that still carries the pre-4.7 `notificationsEnabled` flag migrates it into `track_change` once, on the first save. Track changes keep their 5 s throttle and replace-in-place id; the other three notify at most once per occurrence. The track-change toast is dispatched by the Dashboard, the other three by the always-mounted layout, so they arrive whichever view is on screen — and the first one you enable may ask your OS for notification permission.
+All four classes are stored in `config.json` under `notifications` (`track_change`, `sync_stopped`, `auth_required`, `update_staged`); an install that still carries the pre-4.7 `notificationsEnabled` flag migrates it into `track_change` once, on the first save. Track changes keep their 5 s throttle and replace-in-place id; the other three notify at most once per occurrence. The track-change toast is dispatched by the Now page's track state, the other three by the always-mounted layout, so they arrive whichever view is on screen — and the first one you enable may ask your OS for notification permission.
 
 ### Appearance
 
@@ -357,7 +389,7 @@ Two app-wide bindings, both editable in this card:
 
 | Slot | Default | What it does |
 |------|---------|--------------|
-| Toggle playback | `CmdOrCtrl+Alt+P` | Play/pause on your active Spotify device — the same refresh-aware path the tray and the Dashboard button use. |
+| Toggle playback | `CmdOrCtrl+Alt+P` | Play/pause on your active Spotify device — the same refresh-aware path the tray and the Now page button use. |
 | Pause or resume sync | `CmdOrCtrl+Alt+S` | Starts or stops the poller, exactly like the tray's Pause / Resume Sync. |
 
 They work while the window is hidden. Click a field and press the combination you want — the field records what you press, and the current grab is released while it records so the key is captured instead of fired. **Clear** empties a slot. A combination that cannot be parsed, carries no modifier (see below), or collides with the other slot is refused inline; a desktop that refuses the grab (for example, because another app already owns the combination) shows **Registration failed on this desktop** with the reason, and the other binding — and the rest of the app — keeps working.
@@ -397,7 +429,7 @@ Detached windows share live state with the main app — sync keeps running regar
 
 ## Diagnostics Page
 
-The 🩺 button in the Dashboard header opens the **Diagnostics** page: a one-click local support snapshot containing app/Tauri/OS versions, a sanitized config summary, token *metadata* only (expiry timestamps and presence flags — never token values), keychain presence flags, and the last 50 log lines passed through a redaction pass.
+Open **Diagnostics** from the rail footer (or Logs from the same footer): a one-click local support snapshot containing app/Tauri/OS versions, a sanitized config summary, token *metadata* only (expiry timestamps and presence flags — never token values), keychain presence flags, and the last 50 log lines passed through a redaction pass.
 
 **Copy** puts the displayed snapshot on your clipboard. **Save to file** asks the Rust `save_diagnostics_snapshot` command to collect a fresh typed snapshot, keeps it within the independent 256 KiB limit, and atomically writes a timestamped `presencejam-diagnostics-…json` file in the platform Downloads directory; the page supplies neither the file contents nor the destination. Rust tries up to eight generated filenames without replacing an existing file. If the save fails, the page reports **"Save failed — use \"Copy diagnostics\" instead."** and the displayed in-memory snapshot remains available to copy. The page makes **no network calls** — nothing leaves your machine unless you paste or attach the snapshot yourself.
 
@@ -450,8 +482,8 @@ launches).
 | `presencejam --set-status <message>` | Writes a manual Teams status, then exits. Replacement text is capped at 128 characters.
 | `presencejam --set-status-expiry <minutes>` | Sets how long that manual status lives before the poller clears it.
 | `presencejam --clear-status` | Clears any manual status immediately.
-| `presencejam --serve[=PORT]` | Serves the token-guarded localhost read-only status API.
-| `presencejam --serve-token-file <path>` | Writes the `--serve` bearer token to an owner-only file and exits; the value is never an argument or a log line, and an existing file is never overwritten. See [docs/API.md](./docs/API.md#supported-way-to-read-the-token-back).
+| `presencejam --serve[=PORT]` | Serves the token-guarded localhost control API (`GET /status`, `GET /events`, and bearer-protected `POST /pause`, `/resume`, `/snooze`, `/profile`). See [docs/API.md](./docs/API.md). |
+| `presencejam --serve-token-file <path>` | Writes the `--serve` bearer token to an owner-only file and exits; the value is never an argument or a log line, and an existing file is never overwritten. See [docs/API.md](./docs/API.md#supported-way-to-read-the-token-back). |
 | `presencejam --daemon` | Runs the background daemon without a window — what the units under `packaging/` invoke. |
 | `presencejam --help` | Prints the usage text — every flag above — and exits `0`. Fully headless. |
 | `presencejam --minimized` | Starts with the window hidden (what the autostart plugin passes at login). This is a normal GUI launch. |
