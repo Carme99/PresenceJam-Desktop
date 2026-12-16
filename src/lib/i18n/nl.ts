@@ -126,6 +126,8 @@ export const nl: Dict = {
   'settings.clientSecret': 'Clientgeheim',
   'settings.secretStoredHint':
     'Veilig opgeslagen in de sleutelhanger van uw besturingssysteem. Om het te vervangen, gaat u terug naar het dashboard en kiest u Doorgaan met installatie.',
+  'settings.secretPkceHint':
+    'Niet opgeslagen — deze Spotify-aanmelding gebruikt PKCE, dus er is geen clientgeheim nodig.',
   'settings.secretNotConfigured': 'Niet geconfigureerd.',
   'settings.runOnboarding': 'Installatie-assistent uitvoeren',
   'settings.toSetUpSpotify': 'om Spotify in te stellen.',
@@ -326,7 +328,6 @@ export const nl: Dict = {
   'onboarding.instruction3':
     'Kopieer de Client-ID uit de instellingen van de app. Een Clientgeheim is niet nodig.',
   'onboarding.clientIdPlaceholder': '32-teken Spotify Client-ID',
-  'onboarding.clientSecretPlaceholder': 'Spotify Clientgeheim',
   'onboarding.connectSpotify': 'Spotify verbinden',
   'onboarding.signInWaiting': 'Spotify-aanmelding wacht…',
   'onboarding.manualUrlHint':
@@ -380,9 +381,6 @@ export const nl: Dict = {
   'validation.clientIdRequired': 'Spotify Client-ID is vereist.',
   'validation.clientIdFormat':
     'Spotify Client-ID moet precies 32 hexadecimale tekens zijn.',
-  'validation.clientSecretRequired': 'Spotify Clientgeheim is vereist.',
-  'validation.clientSecretTooShort':
-    'Dat Clientgeheim lijkt te kort — het moet minimaal 32 tekens zijn. Controleer op een kopieerfout.',
   'validation.noCodeInUrl':
     'Die URL bevat geen aanmeldcode — plak het volledige adres uit de adresbalk van uw browser nadat Spotify u heeft doorgestuurd.',
   'validation.connectBothFirst':

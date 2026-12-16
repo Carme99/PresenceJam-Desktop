@@ -126,6 +126,8 @@ export const pl: Dict = {
   'settings.clientSecret': 'Klucz tajny klienta',
   'settings.secretStoredHint':
     'Przechowywany bezpiecznie w pęku kluczy systemu operacyjnego. Aby go wymienić, wróć do panelu i wybierz Kontynuuj konfigurację.',
+  'settings.secretPkceHint':
+    'Nie zapisano — to logowanie do Spotify korzysta z PKCE, więc klucz tajny klienta nie jest potrzebny.',
   'settings.secretNotConfigured': 'Nieskonfigurowany.',
   'settings.runOnboarding': 'Uruchom kreator konfiguracji',
   'settings.toSetUpSpotify': ', aby skonfigurować Spotify.',
@@ -326,7 +328,6 @@ export const pl: Dict = {
   'onboarding.instruction3':
     'Skopiuj identyfikator klienta z ustawień aplikacji. Klucz tajny klienta nie jest potrzebny.',
   'onboarding.clientIdPlaceholder': '32-znakowy identyfikator klienta Spotify',
-  'onboarding.clientSecretPlaceholder': 'Klucz tajny klienta Spotify',
   'onboarding.connectSpotify': 'Połącz Spotify',
   'onboarding.signInWaiting': 'Logowanie do Spotify oczekuje…',
   'onboarding.manualUrlHint':
@@ -380,9 +381,6 @@ export const pl: Dict = {
   'validation.clientIdRequired': 'Identyfikator klienta Spotify jest wymagany.',
   'validation.clientIdFormat':
     'Identyfikator klienta Spotify musi składać się z dokładnie 32 znaków szesnastkowych.',
-  'validation.clientSecretRequired': 'Klucz tajny klienta Spotify jest wymagany.',
-  'validation.clientSecretTooShort':
-    'Ten klucz tajny klienta wygląda na zbyt krótki — powinien mieć co najmniej 32 znaki. Sprawdź, czy nie wystąpił błąd kopiowania.',
   'validation.noCodeInUrl':
     'Ten adres URL nie zawiera kodu logowania — wklej pełny adres z paska adresu przeglądarki po przekierowaniu przez Spotify.',
   'validation.connectBothFirst':

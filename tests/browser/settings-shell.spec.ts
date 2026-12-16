@@ -138,6 +138,20 @@ async function openSettings(page: Page, options: OpenOptions = {}): Promise<void
           if (command === 'get_spotify_granted_scopes') {
             return isConnected ? ['user-modify-playback-state', 'user-read-playback-state'] : [];
           }
+          if (command === 'get_spotify_auth_status') {
+            return {
+              connected: isConnected,
+              auth_method: isConnected ? 'pkce' : null,
+              authorized_at: null,
+              refresh_expires_at: null,
+              warning_at: null,
+              refresh_expiring_soon: false,
+              refresh_expired: false,
+              warning_code: null,
+              guidance: null,
+              requires_client_secret: false
+            };
+          }
           if (command === 'get_teams_granted_scopes') {
             return isConnected ? ['Presence.Read', 'Presence.ReadWrite', 'profile'] : [];
           }

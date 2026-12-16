@@ -48,10 +48,12 @@ settings:
   returning users (Dashboard's setup link, Settings' *Run onboarding*,
   Reconnect), so `mergeWizardConfig` clones the **stored** config and writes only
   what its two steps actually ask for — the chosen `playback.source` (always),
-  plus `spotify.client_id` and the derived `client_secret_set` /
-  `client_secret_state` pair **only** when the optional Spotify branch was used.
-  That last condition is the point: a `This computer` install must never
-  overwrite a Spotify app the user already registered. `status_format`,
+  plus `spotify.client_id` **only** when the optional Spotify branch was used.
+  The keychain-derived `client_secret_set` / `client_secret_state` pair is
+  never written by the merge and stays as stored, because public-client PKCE
+  onboarding stores no secret and must not claim one is present. That last
+  condition is the point: a `This computer` install must never overwrite a
+  Spotify app the user already registered. `status_format`,
   `polling.*`, `autostart`, `status_rules`, `logging`, `profanity_*`,
   `presence_gate`, `availability_sync` and `extra` survive verbatim — the
   status-template, poll-interval and launch-at-login controls live in Settings

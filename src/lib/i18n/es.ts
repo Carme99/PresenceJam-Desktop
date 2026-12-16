@@ -126,6 +126,8 @@ export const es: Dict = {
   'settings.clientSecret': 'Secreto de cliente',
   'settings.secretStoredHint':
     'Guardado de forma segura en el llavero de su sistema operativo. Para reemplazarlo, vuelva al panel y seleccione Continuar la configuración.',
+  'settings.secretPkceHint':
+    'No almacenado: este inicio de sesión de Spotify usa PKCE, así que no se necesita un secreto de cliente.',
   'settings.secretNotConfigured': 'Sin configurar.',
   'settings.runOnboarding': 'Ejecutar el asistente',
   'settings.toSetUpSpotify': 'para configurar Spotify.',
@@ -326,7 +328,6 @@ export const es: Dict = {
   'onboarding.instruction3':
     'Copie el ID de cliente desde los ajustes de la aplicación. No se necesita ningún secreto de cliente.',
   'onboarding.clientIdPlaceholder': 'ID de cliente de Spotify de 32 caracteres',
-  'onboarding.clientSecretPlaceholder': 'Secreto de cliente de Spotify',
   'onboarding.connectSpotify': 'Conectar Spotify',
   'onboarding.signInWaiting': 'El inicio de sesión de Spotify está en espera…',
   'onboarding.manualUrlHint':
@@ -380,9 +381,6 @@ export const es: Dict = {
   'validation.clientIdRequired': 'El ID de cliente de Spotify es obligatorio.',
   'validation.clientIdFormat':
     'El ID de cliente de Spotify debe tener exactamente 32 caracteres hexadecimales.',
-  'validation.clientSecretRequired': 'El secreto de cliente de Spotify es obligatorio.',
-  'validation.clientSecretTooShort':
-    'Ese secreto de cliente parece demasiado corto — debería tener al menos 32 caracteres. Compruebe si hubo un error al copiar.',
   'validation.noCodeInUrl':
     'Esa URL no contiene ningún código de inicio de sesión — pegue la dirección completa de la barra de direcciones de su navegador después de que Spotify le redirija.',
   'validation.connectBothFirst':

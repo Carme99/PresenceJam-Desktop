@@ -153,8 +153,9 @@ renamed to the released version and a fresh empty one is opened on top (see
 - **The setup wizard no longer owns the finishing-touches settings (V6-07b).**
   The third step is gone: the status template, poll interval and
   launch-at-login live in Settings alone, so `mergeWizardConfig` now writes only
-  the chosen playback source — plus the Spotify client id (and its derived
-  keychain flags) *only* when the Spotify branch was used, so a `This computer`
+  the chosen playback source — plus the Spotify client id *only* when the
+  Spotify branch was used, preserving the stored keychain-derived secret flags
+  untouched (public-client PKCE stores no secret), so a `This computer`
   install cannot overwrite an app the user already registered. The completion
   gate and `complete_onboarding` are source-aware: `This computer` needs Teams
   and no Spotify session at all, `Auto` needs Spotify only where no OS media

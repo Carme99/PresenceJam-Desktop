@@ -125,6 +125,8 @@ export const pt: Dict = {
   'settings.clientSecret': 'Segredo do cliente',
   'settings.secretStoredHint':
     'Armazenado com segurança no chaveiro do seu sistema operacional. Para substituí-lo, volte ao painel e escolha Continuar configuração.',
+  'settings.secretPkceHint':
+    'Não armazenado — este login do Spotify usa PKCE, por isso não é necessário nenhum segredo do cliente.',
   'settings.secretNotConfigured': 'Não configurado.',
   'settings.runOnboarding': 'Executar integração',
   'settings.toSetUpSpotify': 'para configurar o Spotify.',
@@ -324,7 +326,6 @@ export const pt: Dict = {
   'onboarding.instruction3':
     'Copie o ID do cliente das configurações do app. Nenhum segredo do cliente é necessário.',
   'onboarding.clientIdPlaceholder': 'ID do cliente do Spotify com 32 caracteres',
-  'onboarding.clientSecretPlaceholder': 'Segredo do cliente do Spotify',
   'onboarding.connectSpotify': 'Conectar Spotify',
   'onboarding.signInWaiting': 'Login do Spotify aguardando…',
   'onboarding.manualUrlHint':
@@ -378,9 +379,6 @@ export const pt: Dict = {
   'validation.clientIdRequired': 'O ID do cliente do Spotify é obrigatório.',
   'validation.clientIdFormat':
     'O ID do cliente do Spotify deve ter exatamente 32 caracteres hexadecimais.',
-  'validation.clientSecretRequired': 'O segredo do cliente do Spotify é obrigatório.',
-  'validation.clientSecretTooShort':
-    'Esse segredo do cliente parece curto demais — deve ter pelo menos 32 caracteres. Verifique se houve erro de copiar e colar.',
   'validation.noCodeInUrl':
     'Essa URL não contém código de login — cole o endereço completo da barra de endereços do seu navegador depois que o Spotify redirecionar você.',
   'validation.connectBothFirst':

@@ -136,6 +136,8 @@ export const en = {
   'settings.clientSecret': 'Client secret',
   'settings.secretStoredHint':
     "Stored securely in your operating system's keychain. To replace it, go back to the dashboard and choose Continue setup.",
+  'settings.secretPkceHint':
+    'Not stored — this Spotify sign-in uses PKCE, so no client secret is needed.',
   'settings.secretNotConfigured': 'Not configured.',
   'settings.runOnboarding': 'Run Onboarding',
   'settings.toSetUpSpotify': 'to set up Spotify.',
@@ -336,7 +338,6 @@ export const en = {
   'onboarding.instruction3':
     "Copy the Client ID from the app's settings. No Client Secret is needed.",
   'onboarding.clientIdPlaceholder': '32-character Spotify Client ID',
-  'onboarding.clientSecretPlaceholder': 'Spotify Client Secret',
   'onboarding.connectSpotify': 'Connect Spotify',
   'onboarding.signInWaiting': 'Spotify sign-in is waiting…',
   'onboarding.manualUrlHint':
@@ -390,9 +391,6 @@ export const en = {
   'validation.clientIdRequired': 'Spotify Client ID is required.',
   'validation.clientIdFormat':
     'Spotify Client ID must be exactly 32 hexadecimal characters.',
-  'validation.clientSecretRequired': 'Spotify Client Secret is required.',
-  'validation.clientSecretTooShort':
-    'That Client Secret looks too short — it should be at least 32 characters. Check for a copy-paste slip.',
   'validation.noCodeInUrl':
     "That URL has no sign-in code in it — paste the full address from your browser's address bar after Spotify redirects you.",
   'validation.connectBothFirst':

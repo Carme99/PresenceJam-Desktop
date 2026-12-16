@@ -13,6 +13,8 @@
     isConnected: boolean;
     /** Whether the flow is waiting on the browser (`authFlow.spotify.phase`). */
     waiting: boolean;
+    /** True only for a legacy confidential session that still needs a stored secret. */
+    requiresClientSecret: boolean;
     /** The tray-playback scope banner (`user-modify-playback-state`). */
     playbackScopeMissing: boolean;
     /** Legacy-plaintext secret conflict (issues #376/#813). */
@@ -27,6 +29,7 @@
     spotify = $bindable(),
     isConnected,
     waiting,
+    requiresClientSecret,
     playbackScopeMissing,
     secretConflict,
     onReconnect,
@@ -125,6 +128,12 @@
           {t('settings.secretStoredHint')}
         {:else if secretState === 'unavailable'}
           {t('settings.secretKeychainUnavailable')}
+        {:else if isConnected && !requiresClientSecret}
+          <!-- V6-13: a PKCE session never stores a secret, so its absence is
+               expected — do not call it misconfigured or point at onboarding,
+               which no longer asks for a secret. Legacy confidential sessions
+               (`requiresClientSecret`) still fall through to the setup copy. -->
+          {t('settings.secretPkceHint')}
         {:else}
           {t('settings.secretNotConfigured')} <button type="button" class="btn-link" onclick={onGoToOnboarding}>{t('settings.runOnboarding')}</button> {t('settings.toSetUpSpotify')}
         {/if}

@@ -27,7 +27,7 @@
   import AdvancedCard from './settings/AdvancedCard.svelte';
   import { shortcutReasonLabel } from '#lib/utils/shortcuts';
   import { configStore, saveConfig, loadConfig, defaultConfig, DEFAULT_PROFANITY_PLACEHOLDER, redirectUriFor } from '#lib/stores/config';
-  import type { AppConfig, SyncStatus } from '#lib/types';
+  import type { AppConfig, SpotifyAuthStatus, SyncStatus } from '#lib/types';
   import { authFlow, setSpotifyPhase, setTeamsPhase, resetSpotifyAuthFlow, resetTeamsAuthFlow, pollTeamsAuth } from '#lib/stores/authFlow.svelte';
   import { useAuthListeners } from '#lib/utils/useAuthListeners';
   import PageHeader from './PageHeader.svelte';
@@ -98,6 +98,11 @@
   let followSystemChecked = $state(i18n.followSystem);
   let isConnected = $state(false);
   let teamsStatusConnected = $state(false);
+  // V6-13: true only for a legacy confidential session that still needs the
+  // keychain client secret. A PKCE session reports false, so the Spotify
+  // card can describe its secret-less state truthfully instead of calling a
+  // working PKCE install "not configured".
+  let spotifyRequiresClientSecret = $state(false);
   let isSaving = $state(false);
   let saveMessage = $state('');
   let saveTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -350,6 +355,18 @@
     }
   }
 
+  async function refreshSpotifyAuthStatus() {
+    try {
+      const status = await invoke<SpotifyAuthStatus | null>('get_spotify_auth_status');
+      spotifyRequiresClientSecret = status?.requires_client_secret ?? false;
+    } catch (e) {
+      console.error('[SETTINGS] get_spotify_auth_status failed:', e);
+      // Unknown auth method: keep the conservative legacy/copy path only
+      // when a secret is actually required, which we cannot prove here.
+      spotifyRequiresClientSecret = false;
+    }
+  }
+
   // Scopes granted on the stored Teams access token. The presence gate
   // needs `Presence.Read` and the availability sync's /users/{oid} fallback
   // needs the `profile` claim (oid) — existing users don't have them until
@@ -445,6 +462,7 @@
           // The new token carries the freshly-granted scope set — refresh so
           // the playback banner disappears. Issue #3.0-P3.
           refreshGrantedScopes();
+          refreshSpotifyAuthStatus();
         },
         onSpotifyFailed: (payload) => {
           console.error('[SETTINGS] spotify-auth-failed:', payload);
@@ -503,6 +521,7 @@
     // Detect whether the tray-playback scope is missing (existing users
     // re-auth with the new scope set; see issue #3.0-P3).
     await refreshGrantedScopes();
+    await refreshSpotifyAuthStatus();
     // Detect whether the presence scopes are missing (existing users
     // re-auth with the new scope set; see issue #3.0-P1/P2).
     await refreshTeamsGrantedScopes();
@@ -943,6 +962,7 @@
         <SpotifyCard
           bind:spotify={localConfig.spotify}
           {isConnected}
+          requiresClientSecret={spotifyRequiresClientSecret}
           waiting={spotifyAuthWaiting}
           {playbackScopeMissing}
           secretConflict={spotifySecretConflict}

@@ -76,13 +76,30 @@ function configWith(state: SecretStateWire): AppConfig {
   return cfg;
 }
 
-function mockBackend(state: SecretStateWire) {
+function mockBackend(
+  state: SecretStateWire,
+  options: { requiresClientSecret?: boolean } = {}
+) {
+  const requiresClientSecret = options.requiresClientSecret ?? false;
   invoke.mockImplementation(async (cmd: string) => {
     switch (cmd) {
       case 'load_config':
         return configWith(state);
       case 'get_sync_status':
         return { ...SYNC_CONNECTED };
+      case 'get_spotify_auth_status':
+        return {
+          connected: true,
+          auth_method: requiresClientSecret ? 'legacy_secret' : 'pkce',
+          authorized_at: null,
+          refresh_expires_at: null,
+          warning_at: null,
+          refresh_expiring_soon: false,
+          refresh_expired: false,
+          warning_code: null,
+          guidance: null,
+          requires_client_secret: requiresClientSecret
+        };
       case 'get_spotify_granted_scopes':
         return ['user-modify-playback-state'];
       case 'get_teams_granted_scopes':
@@ -197,12 +214,26 @@ describe('Settings credential row (#560)', () => {
     expect(container.textContent).not.toContain('Run Onboarding');
   });
 
-  it('still offers onboarding when the secret really is missing', async () => {
-    mockBackend('absent');
+  it('still offers onboarding when a legacy secret install really is missing its secret', async () => {
+    mockBackend('absent', { requiresClientSecret: true });
     const { container } = await mountSettings();
 
-    expect(container.textContent).toContain('Not configured.');
+    await waitFor(() => expect(container.textContent).toContain('Not configured.'));
     expect(container.textContent).toContain('Run Onboarding');
+    expect(container.textContent).not.toContain('System keychain unavailable');
+  });
+
+  it('describes a connected PKCE install truthfully without a stored secret', async () => {
+    mockBackend('absent', { requiresClientSecret: false });
+    const { container } = await mountSettings();
+
+    await waitFor(() =>
+      expect(container.textContent).toContain(
+        'this Spotify sign-in uses PKCE, so no client secret is needed'
+      )
+    );
+    expect(container.textContent).not.toContain('Not configured.');
+    expect(container.textContent).not.toContain('Run Onboarding');
     expect(container.textContent).not.toContain('System keychain unavailable');
   });
 

@@ -2505,6 +2505,7 @@ describe('Settings extracted cards slice 2 (#750)', () => {
     const result = render(SpotifyCard, {
       spotify,
       isConnected: true,
+      requiresClientSecret: false,
       waiting: false,
       playbackScopeMissing: false,
       secretConflict: false,
