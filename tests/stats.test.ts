@@ -7,7 +7,7 @@
  * are dropped) and the determinism rules (count desc, name asc, earliest
  * bucket on a tie) rather than the rendering.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   calendarDateLabel,
   dateBounds,
@@ -42,6 +42,30 @@ const NOW = Date.parse('2026-03-15T12:00:00Z');
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
+
+// Local-time bucketing reads the host time zone, so pin it to UTC for every
+// test; the DST cases below switch it inside `withTZ` and restore it.
+let savedTZ: string | undefined;
+beforeEach(() => {
+  savedTZ = process.env.TZ;
+  process.env.TZ = 'UTC';
+});
+afterEach(() => {
+  if (savedTZ === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTZ;
+});
+
+/** Run `fn` with a deterministic host time zone, restoring the previous one. */
+function withTZ(tz: string, fn: () => void): void {
+  const previous = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    fn();
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+}
 
 function raw(overrides: Partial<ListeningEntryInput> = {}): ListeningEntryInput {
   return {
@@ -167,30 +191,93 @@ describe('range filtering', () => {
 });
 
 describe('time bucketing', () => {
-  it('derives day indices in the caller’s offset', () => {
-    const instant = Date.parse('2026-03-15T23:30:00Z');
-    expect(dayIndexOf(instant, 0)).toBe(dayIndexOf(Date.parse('2026-03-15T00:00:00Z'), 0));
-    // +120 minutes pushes 23:30 UTC into the next local day.
-    expect(dayIndexOf(instant, 120)).toBe(dayIndexOf(instant, 0) + 1);
-    expect(dateOfDayIndex(dayIndexOf(instant, 120))).toBe('2026-03-16');
+  it('derives local day indices from the instant’s own local date', () => {
+    const late = Date.parse('2026-03-15T23:30:00Z');
+    const afterUtcMidnight = Date.parse('2026-03-16T02:30:00Z');
+    withTZ('America/New_York', () => {
+      // 23:30 UTC is still 15 March in New York (19:30 EDT)…
+      expect(dayIndexOf(late)).toBe(dayIndexOf(Date.parse('2026-03-15T12:00:00Z')));
+      // …and 02:30 UTC on the 16th is still 22:30 on the 15th locally.
+      expect(dayIndexOf(afterUtcMidnight)).toBe(dayIndexOf(late));
+      expect(dateOfDayIndex(dayIndexOf(late))).toBe('2026-03-15');
+    });
+    withTZ('UTC', () => {
+      expect(dateOfDayIndex(dayIndexOf(afterUtcMidnight))).toBe('2026-03-16');
+    });
   });
 
-  it('reads hours in the caller’s offset', () => {
+  it('reads hours in local time', () => {
     const instant = Date.parse('2026-03-15T23:30:00Z');
-    expect(hourOf(instant, 0)).toBe(23);
-    expect(hourOf(instant, 120)).toBe(1);
-    expect(hourOf(instant, -60)).toBe(22);
-    // Negative offsets that cross midnight stay inside 0–23.
-    expect(hourOf(Date.parse('2026-03-15T00:30:00Z'), -60)).toBe(23);
+    withTZ('UTC', () => expect(hourOf(instant)).toBe(23));
+    // 15 March 2026 is EDT (UTC-4) in New York.
+    withTZ('America/New_York', () => expect(hourOf(instant)).toBe(19));
+    // January is EST (UTC-5): 00:30 UTC is 19:30 the previous evening.
+    withTZ('America/New_York', () =>
+      expect(hourOf(Date.parse('2026-01-15T00:30:00Z'))).toBe(19)
+    );
   });
 
   it('finds the Monday that starts a week', () => {
-    const sunday = dayIndexOf(NOW, 0);
+    const sunday = dayIndexOf(NOW);
     const monday = weekStartDayIndex(sunday);
     expect(dateOfDayIndex(monday)).toBe('2026-03-09');
     expect(dateOfDayIndex(weekStartDayIndex(monday))).toBe('2026-03-09');
     expect(dateOfDayIndex(weekStartDayIndex(monday + 6))).toBe('2026-03-09');
     expect(dateOfDayIndex(weekStartDayIndex(monday + 7))).toBe('2026-03-16');
+  });
+
+  it('buckets hours correctly across a spring-forward DST transition', () => {
+    // America/New_York springs forward on 2026-03-08: 02:00 EST becomes 03:00 EDT.
+    withTZ('America/New_York', () => {
+      const at = (iso: string) => entry({ startedAt: Date.parse(iso) });
+      const entries = [
+        at('2026-03-08T04:30:00Z'), // 23:30 EST on 7 Mar
+        at('2026-03-08T05:30:00Z'), // 00:30 EST on 8 Mar
+        at('2026-03-08T06:30:00Z'), // 01:30 EST on 8 Mar
+        at('2026-03-08T07:30:00Z') // 03:30 EDT on 8 Mar (02:00 does not exist)
+      ];
+      const hourly = summarize(entries, NOW).hourly;
+      expect(hourly[23]).toBe(1);
+      expect(hourly[0]).toBe(1);
+      expect(hourly[1]).toBe(1);
+      expect(hourly[2]).toBe(0);
+      expect(hourly[3]).toBe(1);
+
+      // The day before the transition belongs to 7 March despite the later
+      // (summer) offset: a fixed EDT offset would have moved it to 8 March.
+      const days = summarize(entries, NOW);
+      expect(days.busiestDay).toEqual({ date: '2026-03-08', count: 3 });
+      expect(dayIndexOf(entries[0].startedAt)).toBe(
+        dayIndexOf(Date.parse('2026-03-07T12:00:00Z'))
+      );
+    });
+  });
+
+  it('buckets days, hours and weeks correctly across a fall-back transition', () => {
+    // America/New_York falls back on 2026-11-01: 02:00 EDT becomes 01:00 EST.
+    withTZ('America/New_York', () => {
+      const at = (iso: string) => entry({ startedAt: Date.parse(iso) });
+      const entries = [
+        at('2026-11-01T04:30:00Z'), // 00:30 EDT on 1 Nov
+        at('2026-11-01T05:30:00Z'), // 01:30 EDT on 1 Nov
+        at('2026-11-01T06:30:00Z'), // 01:30 EST on 1 Nov (repeated hour)
+        at('2026-11-01T07:30:00Z') // 02:30 EST on 1 Nov
+      ];
+      const now = Date.parse('2026-11-02T12:00:00Z');
+      const summary = summarize(entries, now);
+      expect(summary.hourly[0]).toBe(1);
+      expect(summary.hourly[1]).toBe(2);
+      expect(summary.hourly[2]).toBe(1);
+      expect(summary.busiestDay).toEqual({ date: '2026-11-01', count: 4 });
+
+      // A Sunday-evening local play stays in its own (previous) week when the
+      // local date is the day before the transition.
+      const sundayLate = entry({ startedAt: Date.parse('2026-10-31T04:30:00Z') }); // 00:30 EDT 31 Oct
+      const weeks = weeklyCounts([sundayLate], now);
+      const byDate = new Map(weeks.map((week) => [week.date, week.count]));
+      expect(byDate.get('2026-10-26')).toBe(1);
+      expect(summary.weekly.find((week) => week.date === '2026-10-26')?.count).toBe(4);
+    });
   });
 });
 
@@ -251,7 +338,7 @@ describe('top artists and tracks', () => {
 
 describe('summarize', () => {
   it('returns an empty summary with eight empty weeks for no plays', () => {
-    const summary = summarize([], NOW, 0);
+    const summary = summarize([], NOW);
     // Explicit fields (not a self-referential copy of emptySummary), then the
     // weekly buckets spelled out separately so the dates and counts are pinned.
     expect(summary.plays).toBe(0);
@@ -288,8 +375,7 @@ describe('summarize', () => {
         entry({ durationMs: null }),
         entry({ durationMs: null })
       ],
-      NOW,
-      0
+      NOW
     );
     expect(summary.plays).toBe(4);
     expect(summary.knownDurationMs).toBe(300_000);
@@ -298,7 +384,7 @@ describe('summarize', () => {
   });
 
   it('never implies a duration when nothing reported one', () => {
-    const summary = summarize([entry({ durationMs: null })], NOW, 0);
+    const summary = summarize([entry({ durationMs: null })], NOW);
     expect(summary.knownDurationMs).toBe(0);
     expect(summary.knownDurationEntries).toBe(0);
     expect(durationCoverage(summary)).toBe(0);
@@ -312,8 +398,7 @@ describe('summarize', () => {
         entry({ artist: 'band', title: 'song' }),
         entry({ artist: 'Other', title: 'Song' })
       ],
-      NOW,
-      0
+      NOW
     );
     expect(summary.distinctArtists).toBe(2);
     expect(summary.distinctTracks).toBe(2);
@@ -323,22 +408,22 @@ describe('summarize', () => {
     const at = (iso: string) => entry({ startedAt: Date.parse(iso) });
     const summary = summarize(
       [at('2026-03-15T08:00:00Z'), at('2026-03-15T08:30:00Z'), at('2026-03-15T21:00:00Z')],
-      NOW,
-      0
+      NOW
     );
     expect(summary.hourly).toHaveLength(24);
     expect(summary.hourly[8]).toBe(2);
     expect(summary.hourly[21]).toBe(1);
     expect(summary.peakHour).toBe(8);
 
-    // Same instants, +60 minutes: the clock reads 09:00 and 22:00.
-    const shifted = summarize(
-      [at('2026-03-15T08:00:00Z'), at('2026-03-15T08:30:00Z'), at('2026-03-15T21:00:00Z')],
-      NOW,
-      60
-    );
-    expect(shifted.hourly[9]).toBe(2);
-    expect(shifted.peakHour).toBe(9);
+    // Same instants read in a +60-minute zone: the clock is 09:00 and 22:00.
+    withTZ('Etc/GMT-1', () => {
+      const shifted = summarize(
+        [at('2026-03-15T08:00:00Z'), at('2026-03-15T08:30:00Z'), at('2026-03-15T21:00:00Z')],
+        NOW
+      );
+      expect(shifted.hourly[9]).toBe(2);
+      expect(shifted.peakHour).toBe(9);
+    });
   });
 
   it('picks the earliest hour and day on a tie', () => {
@@ -348,8 +433,7 @@ describe('summarize', () => {
         entry({ startedAt: Date.parse('2026-03-12T19:00:00Z') }),
         entry({ startedAt: Date.parse('2026-03-14T09:00:00Z') })
       ],
-      NOW,
-      0
+      NOW
     );
     expect(summary.peakHour).toBe(5);
     expect(summary.busiestDay).toEqual({ date: '2026-03-10', count: 1 });
@@ -365,8 +449,7 @@ describe('summarize', () => {
         at('2026-03-02T09:00:00Z'), // previous week
         at('2026-01-10T09:00:00Z') // older than the window
       ],
-      NOW,
-      0
+      NOW
     );
     const byDate = new Map(summary.weekly.map((week) => [week.date, week.count]));
     expect(summary.weekly).toHaveLength(8);
@@ -375,11 +458,11 @@ describe('summarize', () => {
     expect(byDate.get('2026-01-19')).toBe(0);
     // The old play still counts everywhere else.
     expect(summary.plays).toBe(4);
-    expect(weeklyCounts([], NOW, 0, 0)).toEqual([]);
+    expect(weeklyCounts([], NOW, 0)).toEqual([]);
   });
 
   it('reports sources only when a play named one', () => {
-    const unreported = summarize([entry(), entry()], NOW, 0);
+    const unreported = summarize([entry(), entry()], NOW);
     expect(unreported.hasSourceData).toBe(false);
     expect(unreported.sources).toEqual([]);
 
@@ -390,8 +473,7 @@ describe('summarize', () => {
         entry({ source: 'local' }),
         entry()
       ],
-      NOW,
-      0
+      NOW
     );
     expect(mixed.hasSourceData).toBe(true);
     expect(mixed.sources).toEqual([
@@ -518,7 +600,11 @@ describe('wrapped poster', () => {
     // The token was broken into several lines, never painted whole.
     expect(texts.map((call) => call.text)).not.toContain(token);
     expect(
-      texts.filter((call) => call.text && call.text.length > 1 && token.includes(call.text)).length
+      texts.filter((call) => {
+        const text = call.text ?? '';
+        const trimmed = text.endsWith('…') ? text.slice(0, -1) : text;
+        return trimmed.length > 1 && token.includes(trimmed);
+      }).length
     ).toBeGreaterThan(1);
     for (const call of texts) {
       expect(call.x).toBeGreaterThanOrEqual(pad);
@@ -531,6 +617,30 @@ describe('wrapped poster', () => {
     const lines = wrapLines(ctx as unknown as PosterContext, 'one two three four five', 1, 2);
     expect(lines.length).toBeLessThanOrEqual(2);
     expect(lines[lines.length - 1].endsWith('…')).toBe(true);
+  });
+
+  it('adds an ellipsis when maxLines drops lines whose last kept line fits', () => {
+    // Char width is 10, so width 40 fits four characters: each word fits on
+    // its own, but only two of the four lines survive maxLines = 2.
+    const { ctx } = recordingContext();
+    const lines = wrapLines(ctx as unknown as PosterContext, 'aaaa bbbb cccc dddd', 40, 2);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('aaaa');
+    expect(lines[1].endsWith('…')).toBe(true);
+    for (const line of lines) {
+      expect(ctx.measureText(line).width).toBeLessThanOrEqual(40);
+    }
+  });
+
+  it('adds an ellipsis when an overlong token splits into more chunks than maxLines', () => {
+    // 10-char token at width 30 (3 chars per line) needs 4 chunks; only 2 fit.
+    const { ctx } = recordingContext();
+    const lines = wrapLines(ctx as unknown as PosterContext, 'ABCDEFGHIJ', 30, 2);
+    expect(lines).toHaveLength(2);
+    expect(lines[lines.length - 1].endsWith('…')).toBe(true);
+    for (const line of lines) {
+      expect(ctx.measureText(line).width).toBeLessThanOrEqual(30);
+    }
   });
 
   it('returns no lines for empty text or a zero line budget', () => {

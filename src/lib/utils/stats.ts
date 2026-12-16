@@ -18,10 +18,10 @@
  *    `knownDurationEntries` / `plays` is the coverage the UI must disclose
  *    instead of extrapolating a track length.
  *
- * Time bucketing is deterministic: callers pass an explicit `utcOffsetMinutes`
- * so the same entries always produce the same hours/days/weeks. The page
- * passes the device's current offset (`-new Date().getTimezoneOffset()`), so
- * the clock reads in local time; tests pass `0` and get UTC.
+ * Time bucketing is local: each entry is read in its own device-local time
+ * via the `Date` local getters (never a fixed UTC offset captured at render
+ * time), so a history spanning a DST transition still buckets every play on
+ * the calendar day and hour it actually happened.
  */
 
 /** Range the page can show. `all` honours the backend's retention pruning. */
@@ -112,14 +112,14 @@ export interface TrackCount {
 export interface WeekBucket {
   /** Day index (days since 1970-01-01) of the week's Monday. */
   startDay: number;
-  /** `YYYY-MM-DD` of that Monday, in the caller's offset. */
+  /** `YYYY-MM-DD` of that Monday, in local time. */
   date: string;
   count: number;
 }
 
 /** A day and how many plays landed on it. */
 export interface DayCount {
-  /** `YYYY-MM-DD` in the caller's offset. */
+  /** `YYYY-MM-DD` in local time. */
   date: string;
   count: number;
 }
@@ -178,7 +178,6 @@ export function emptySummary(): StatsSummary {
 
 const MS_PER_DAY = 86_400_000;
 const MS_PER_MINUTE = 60_000;
-const MS_PER_HOUR = 3_600_000;
 const HOURS_PER_DAY = 24;
 const DAYS_PER_WEEK = 7;
 
@@ -259,18 +258,24 @@ export function dateBounds(
   return { earliest, latest };
 }
 
-/** Offset-shifted day index (days since 1970-01-01 in the caller's zone). */
-export function dayIndexOf(instantMs: number, utcOffsetMinutes = 0): number {
-  return Math.floor((instantMs + utcOffsetMinutes * MS_PER_MINUTE) / MS_PER_DAY);
+/**
+ * Local calendar day index (days since 1970-01-01) of an instant, computed
+ * from the instant's own local year/month/date so DST transitions fall to the
+ * platform rather than a fixed offset.
+ */
+export function dayIndexOf(instantMs: number): number {
+  const date = new Date(instantMs);
+  return Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / MS_PER_DAY
+  );
 }
 
-/** Offset-shifted hour of day (0–23). */
-export function hourOf(instantMs: number, utcOffsetMinutes = 0): number {
-  const shifted = instantMs + utcOffsetMinutes * MS_PER_MINUTE;
-  return mod(Math.floor(shifted / MS_PER_HOUR), HOURS_PER_DAY);
+/** Local hour of day (0–23) of an instant. */
+export function hourOf(instantMs: number): number {
+  return new Date(instantMs).getHours();
 }
 
-/** `YYYY-MM-DD` for an offset-shifted day index. */
+/** `YYYY-MM-DD` for a calendar day index. */
 export function dateOfDayIndex(dayIndex: number): string {
   return new Date(dayIndex * MS_PER_DAY).toISOString().slice(0, 10);
 }
@@ -363,14 +368,11 @@ export function topTracks(entries: readonly NormalizedEntry[], limit = TOP_LIMIT
   return byCountThenName(tracks, (track) => `${track.title}\u001f${track.artist}`).slice(0, limit);
 }
 
-/** Plays per hour of day, 24 buckets. */
-export function hourlyCounts(
-  entries: readonly NormalizedEntry[],
-  utcOffsetMinutes = 0
-): number[] {
+/** Plays per hour of day, 24 buckets, in each entry's local time. */
+export function hourlyCounts(entries: readonly NormalizedEntry[]): number[] {
   const hours = new Array<number>(HOURS_PER_DAY).fill(0);
   for (const entry of entries) {
-    hours[hourOf(entry.startedAt, utcOffsetMinutes)] += 1;
+    hours[hourOf(entry.startedAt)] += 1;
   }
   return hours;
 }
@@ -388,25 +390,19 @@ export function peakHour(hourly: readonly number[]): number | null {
   return best;
 }
 
-/** Play counts per day, `YYYY-MM-DD` keys, insertion order irrelevant. */
-export function dailyCounts(
-  entries: readonly NormalizedEntry[],
-  utcOffsetMinutes = 0
-): Map<string, number> {
+/** Play counts per local day, `YYYY-MM-DD` keys, insertion order irrelevant. */
+export function dailyCounts(entries: readonly NormalizedEntry[]): Map<string, number> {
   const days = new Map<string, number>();
   for (const entry of entries) {
-    const date = dateOfDayIndex(dayIndexOf(entry.startedAt, utcOffsetMinutes));
+    const date = dateOfDayIndex(dayIndexOf(entry.startedAt));
     days.set(date, (days.get(date) ?? 0) + 1);
   }
   return days;
 }
 
 /** Busiest day, earliest day on a tie; `null` when nothing was played. */
-export function busiestDay(
-  entries: readonly NormalizedEntry[],
-  utcOffsetMinutes = 0
-): DayCount | null {
-  const days = dailyCounts(entries, utcOffsetMinutes);
+export function busiestDay(entries: readonly NormalizedEntry[]): DayCount | null {
+  const days = dailyCounts(entries);
   let best: DayCount | null = null;
   for (const [date, count] of days) {
     if (best === null || count > best.count || (count === best.count && date < best.date)) {
@@ -424,11 +420,10 @@ export function busiestDay(
 export function weeklyCounts(
   entries: readonly NormalizedEntry[],
   nowMs: number,
-  utcOffsetMinutes = 0,
   weeks = WEEK_COUNT
 ): WeekBucket[] {
   if (weeks <= 0) return [];
-  const currentWeek = weekStartDayIndex(dayIndexOf(nowMs, utcOffsetMinutes));
+  const currentWeek = weekStartDayIndex(dayIndexOf(nowMs));
   const buckets: WeekBucket[] = [];
   const index = new Map<number, number>();
   for (let offset = weeks - 1; offset >= 0; offset -= 1) {
@@ -437,7 +432,7 @@ export function weeklyCounts(
     buckets.push({ startDay, date: dateOfDayIndex(startDay), count: 0 });
   }
   for (const entry of entries) {
-    const startDay = weekStartDayIndex(dayIndexOf(entry.startedAt, utcOffsetMinutes));
+    const startDay = weekStartDayIndex(dayIndexOf(entry.startedAt));
     const slot = index.get(startDay);
     if (slot !== undefined) buckets[slot].count += 1;
   }
@@ -463,17 +458,15 @@ export function sourceCounts(entries: readonly NormalizedEntry[]): SourceCount[]
 
 /**
  * The one entry point the page uses: summarise an already range-filtered set.
- * `nowMs` anchors the weekly window; `utcOffsetMinutes` shifts every time
- * bucket so the same input always renders the same clock.
+ * `nowMs` anchors the weekly window; every bucket is read in local time.
  */
 export function summarize(
   entries: readonly NormalizedEntry[],
   nowMs: number,
-  utcOffsetMinutes = 0,
   limit = TOP_LIMIT
 ): StatsSummary {
   if (entries.length === 0) {
-    return { ...emptySummary(), weekly: weeklyCounts(entries, nowMs, utcOffsetMinutes) };
+    return { ...emptySummary(), weekly: weeklyCounts(entries, nowMs) };
   }
   let knownDurationMs = 0;
   let knownDurationEntries = 0;
@@ -487,7 +480,7 @@ export function summarize(
     if (entry.artist !== '') artists.add(entry.artist.toLowerCase());
     if (entry.title !== '') tracks.add(`${entry.title.toLowerCase()}\u001f${entry.artist.toLowerCase()}`);
   }
-  const hourly = hourlyCounts(entries, utcOffsetMinutes);
+  const hourly = hourlyCounts(entries);
   const sources = sourceCounts(entries);
   return {
     plays: entries.length,
@@ -499,8 +492,8 @@ export function summarize(
     topTracks: topTracks(entries, limit),
     hourly,
     peakHour: peakHour(hourly),
-    weekly: weeklyCounts(entries, nowMs, utcOffsetMinutes),
-    busiestDay: busiestDay(entries, utcOffsetMinutes),
+    weekly: weeklyCounts(entries, nowMs),
+    busiestDay: busiestDay(entries),
     sources,
     hasSourceData: sources.length > 0
   };

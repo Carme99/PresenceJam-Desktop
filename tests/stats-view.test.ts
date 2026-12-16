@@ -39,7 +39,7 @@ function snapshot(entries: Record<string, unknown>[], enabled = true) {
 }
 
 /** A 2D context stub the poster can draw onto under jsdom. */
-function stubCanvas(): void {
+function stubCanvas() {
   const ctx = {
     fillStyle: '',
     font: '',
@@ -65,6 +65,7 @@ function stubCanvas(): void {
     value: vi.fn()
   });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  return ctx;
 }
 
 function stubClipboard() {
@@ -472,5 +473,61 @@ describe('Wrapped recap', () => {
     const { container } = render(Stats);
     await waitFor(() => expect(container.textContent).toContain(t('stats.noDataForRange')));
     expect(container.textContent).not.toContain(t('stats.wrappedOpen'));
+  });
+
+  it('shows an honest placeholder instead of 0 min when no play reported a length', async () => {
+    const writeText = stubClipboard();
+    const ctx = stubCanvas();
+    invoke.mockResolvedValue(
+      snapshot([
+        entry(1, { artist: 'Top Artist', title: 'Top Track', duration_ms: null }),
+        entry(2, { artist: 'Top Artist', title: 'Top Track', duration_ms: 0 })
+      ])
+    );
+    const rendered = render(Stats);
+    await waitFor(() =>
+      expect(rendered.container.textContent).toContain(t('stats.wrappedOpen'))
+    );
+    const trigger = [...rendered.container.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes(t('stats.wrappedOpen'))
+    ) as HTMLButtonElement;
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(document.querySelector('[data-wrapped]')).not.toBeNull());
+
+    const zeroMinutes = t('stats.durationMinutes', { minutes: 0 });
+    const intro = document.querySelector('[data-wrapped-slide="intro"]') as HTMLElement;
+    const values = [...intro.querySelectorAll('[data-wrapped-value]')].map((el) =>
+      el.textContent?.trim()
+    );
+    expect(values).toContain('—');
+    expect(intro.textContent).not.toContain(zeroMinutes);
+    expect(intro.textContent).toContain(t('stats.durationNone'));
+
+    await fireEvent.click(
+      [...document.querySelectorAll('[data-wrapped] button')].find((button) =>
+        button.textContent?.includes(t('wrapped.share'))
+      ) as HTMLButtonElement
+    );
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    const text = String((writeText.mock.calls as unknown as [string][])[0][0]);
+    expect(text).toContain(`${t('stats.listeningTime')}: —`);
+    expect(text).not.toContain(zeroMinutes);
+    expect(text).toContain(t('stats.durationNone'));
+
+    await fireEvent.click(
+      [...document.querySelectorAll('[data-wrapped] button')].find((button) =>
+        button.textContent?.includes(t('wrapped.savePng'))
+      ) as HTMLButtonElement
+    );
+    await waitFor(() =>
+      expect(document.querySelector('[data-wrapped-feedback]')?.textContent).toContain(
+        t('wrapped.saved')
+      )
+    );
+    const painted = (ctx.fillText as unknown as { mock: { calls: [string][] } }).mock.calls.map(
+      (call) => call[0]
+    );
+    expect(painted).toContain('—');
+    expect(painted).not.toContain(zeroMinutes);
   });
 });

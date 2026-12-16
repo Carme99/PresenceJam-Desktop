@@ -55,14 +55,10 @@
   /** The control that opened Wrapped, so focus can go back to it on close. */
   let opener = $state<HTMLElement | null>(null);
 
-  // The device's offset at render time: everything is bucketed in local time,
-  // while the helpers stay deterministic because the offset is an argument.
-  const offsetMinutes = -new Date().getTimezoneOffset();
-
   const countFormat = $derived(new Intl.NumberFormat(i18n.locale));
 
   let ranged = $derived(filterByRange(entries, range, nowMs));
-  let summary = $derived(summarize(ranged, nowMs, offsetMinutes));
+  let summary = $derived(summarize(ranged, nowMs));
   let rangeEmpty = $derived(entries.length > 0 && ranged.length === 0);
   let canWrap = $derived(summary.plays > 0);
   let rangeOptions = $derived(

@@ -76,6 +76,15 @@
     return t('stats.durationHoursMinutes', { hours, minutes });
   }
 
+  /**
+   * Listening time as shown everywhere in the recap: an em dash when no play
+   * reported a length, never "0 min".
+   */
+  function listeningTimeText(): string {
+    if (summary.knownDurationEntries === 0) return '—';
+    return durationText(summary.knownDurationMs);
+  }
+
   function dayLabel(date: string): string {
     return calendarDateLabel(date, locale);
   }
@@ -87,7 +96,7 @@
       heading: t('wrapped.introHeading'),
       stats: [
         { value: count(summary.plays), label: t('stats.plays') },
-        { value: durationText(summary.knownDurationMs), label: t('stats.listeningTime') }
+        { value: listeningTimeText(), label: t('stats.listeningTime') }
       ],
       note: durationNote
     });
@@ -160,7 +169,7 @@
   function posterRows(): PosterRow[] {
     const rows: PosterRow[] = [
       { label: t('stats.plays'), value: count(summary.plays) },
-      { label: t('stats.listeningTime'), value: durationText(summary.knownDurationMs) }
+      { label: t('stats.listeningTime'), value: listeningTimeText() }
     ];
     const artist = summary.topArtists[0];
     if (artist !== undefined) rows.push({ label: t('wrapped.labelTopArtist'), value: artist.name });

@@ -79,11 +79,18 @@ const FOOTER_MAX_LINES = 2;
  * (or empty), characters are dropped one at a time so the painted right edge
  * can never exceed `maxWidth`.
  */
-function truncateToWidth(ctx: PosterContext, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
+function truncateToWidth(
+  ctx: PosterContext,
+  text: string,
+  maxWidth: number,
+  forceEllipsis = false
+): string {
+  if (!forceEllipsis && ctx.measureText(text).width <= maxWidth) return text;
+  // Already carries an ellipsis and fits: never double it.
+  if (text.endsWith('…') && ctx.measureText(text).width <= maxWidth) return text;
   let last = text;
   while (last !== '' && ctx.measureText(`${last}…`).width > maxWidth) {
-    const trimmed = last.replace(/\s*\S+$/, '');
+    const trimmed = last.replace(/\s+\S+$/, '');
     if (trimmed !== last) {
       last = trimmed;
     } else {
@@ -164,7 +171,9 @@ export function wrapLines(
   // The text did not fit: keep the first maxLines lines and trim the final
   // kept line until it fits alongside the ellipsis.
   const kept = lines.slice(0, maxLines);
-  kept[maxLines - 1] = truncateToWidth(ctx, kept[maxLines - 1], maxWidth);
+  // Content was dropped, so the last kept line must visibly end with an
+  // ellipsis even when its text alone fits `maxWidth`.
+  kept[maxLines - 1] = truncateToWidth(ctx, kept[maxLines - 1], maxWidth, true);
   return kept;
 }
 
