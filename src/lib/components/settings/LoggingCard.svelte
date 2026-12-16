@@ -96,7 +96,7 @@
   </div>
   <p class="hint">{t('settings.logRotationHint')}</p>
   <details class="hint-more">
-    <summary>{t('common.moreDetails')}</summary>
+    <summary>{t('settings.logRotationMore')}</summary>
     <p>{t('settings.logRotationHintMore')}</p>
   </details>
   <div class="actions-row">

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getFieldContext } from './field-context';
+
   interface SelectOption {
     value: string;
     label: string;
@@ -36,10 +38,16 @@
   }: Props = $props();
 
   const uid = $props.id();
-  let controlId = $derived(id ?? `ui-select-${uid}`);
+  // A Select rendered inside a <Field> inherits the Field's id and
+  // hint/error description ids, the same way FieldControl does (#V6-10).
+  const field = getFieldContext();
+  let controlId = $derived(id ?? field?.id ?? `ui-select-${uid}`);
   let hintId = $derived(hint ? `${controlId}-hint` : undefined);
   let errorId = $derived(error ? `${controlId}-error` : undefined);
-  let describedBy = $derived([hintId, errorId].filter(Boolean).join(' ') || undefined);
+  let describedBy = $derived(
+    [hintId, errorId, field?.describedBy].filter(Boolean).join(' ') || undefined
+  );
+  let invalid = $derived(Boolean(error) || Boolean(field?.invalid));
 
   function handleChange(event: Event) {
     const target = event.currentTarget as HTMLSelectElement;
@@ -48,7 +56,7 @@
   }
 </script>
 
-<div class="ui-select" data-invalid={error ? 'true' : undefined}>
+<div class="ui-select" data-invalid={invalid ? 'true' : undefined}>
   {#if label}
     <label class="ui-select__label" for={controlId}>{label}</label>
   {/if}
@@ -59,7 +67,7 @@
     {disabled}
     required={required}
     aria-label={label ? undefined : ariaLabel}
-    aria-invalid={error ? 'true' : undefined}
+    aria-invalid={invalid ? 'true' : undefined}
     aria-describedby={describedBy}
     value={value}
     onchange={handleChange}
@@ -103,7 +111,7 @@
     font-size: var(--fs-base);
   }
   .ui-select__control:hover:not(:disabled) {
-    border-color: var(--border-strong);
+    border-color: var(--border-input-hover);
   }
   .ui-select__control:disabled {
     opacity: 0.45;

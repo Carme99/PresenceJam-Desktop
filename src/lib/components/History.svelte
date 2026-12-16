@@ -980,7 +980,10 @@
     font-family: var(--font-sans);
     font-size: var(--fs-base);
   }
-  .history__search-input:focus:not(:focus-visible) {
+  /* The wrapper's :focus-within ring is the single visible focus indicator;
+     suppress the global :focus-visible outline on the inner input so
+     keyboard focus does not draw two rings. */
+  .history__search-input:focus-visible {
     outline: none;
   }
   .history__filter-foot {

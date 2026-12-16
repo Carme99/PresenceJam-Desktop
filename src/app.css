@@ -396,12 +396,14 @@ button:disabled {
 .btn-link:hover { color: var(--accent); }
 
 /* Tap target for a bare `.btn-link` row action (#741, WCAG 2.5.8).
- * `.btn-link` is `padding: 0`, so a glyph-only control's hit area is its line
- * box (~21px tall, ~14px wide) — under the 24x24 minimum, and two of them
- * 8px apart are a mis-hit waiting to happen. Row actions pair this class with
- * `.btn-link`; it widens the target without changing the link's look. The
- * 24px floor is a literal, not a spacing token: it is the WCAG minimum, and
- * `--sp-*` is density-scaled while this must not be. */
+ * `.btn-link` now clears the 24px height floor itself (`padding-block:
+ * var(--sp-1)` plus `min-height: 24px`), but its horizontal padding is 0, so
+ * a glyph-only control like "Edit" is still only ~14px wide — under the
+ * 24x24 minimum, and two of them 8px apart are a mis-hit waiting to happen.
+ * Row actions pair this class with `.btn-link`; it widens the target to 24px
+ * without changing the link's look. The 24px floor is a literal, not a
+ * spacing token: it is the WCAG minimum, and `--sp-*` is density-scaled while
+ * this must not be. */
 .btn-link-tap {
   display: inline-flex;
   align-items: center;

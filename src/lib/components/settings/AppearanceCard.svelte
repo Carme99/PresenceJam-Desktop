@@ -206,7 +206,7 @@
       />
     </SettingRow>
     <details class="hint-more">
-      <summary>{t('common.moreDetails')}</summary>
+      <summary>{t('settings.languageFollowSystemMore')}</summary>
       <p>{t('settings.languageFollowSystemHintMore')}</p>
     </details>
     <SettingRow label={t('common.launchAtLogin')}>
@@ -264,7 +264,7 @@
     gap: var(--sp-2);
     padding: var(--sp-3);
     background: var(--bg-elevated);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-input);
     border-radius: var(--r-md);
     cursor: pointer;
     width: auto;
@@ -273,7 +273,7 @@
   }
   .theme-card:hover {
     background: var(--bg-surface);
-    border-color: var(--border-strong);
+    border-color: var(--border-input-hover);
   }
   .theme-card.is-active {
     border-color: var(--accent);

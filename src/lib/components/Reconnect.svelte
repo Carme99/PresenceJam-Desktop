@@ -395,7 +395,7 @@
       {:else if spotifyState === 'keychain'}
         <p class="hint">{t('reconnect.keychainUnavailableHint')}</p>
         <details class="hint-more">
-          <summary>{t('common.moreDetails')}</summary>
+          <summary>{t('reconnect.keychainUnavailableMore')}</summary>
           <p>{t('reconnect.keychainUnavailableHintMore')}</p>
         </details>
         <!-- V6-13: the PKCE flow needs only the Client ID, so the keychain

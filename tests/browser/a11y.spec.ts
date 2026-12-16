@@ -257,6 +257,11 @@ async function expectBoundaryContrast(page: Page, label: string): Promise<void> 
       'textarea',
       'select',
       '.btn-secondary',
+      '.btn-quiet',
+      '.icon-btn',
+      '.ui-btn--outline',
+      '.ui-select__control',
+      '.theme-card',
       '.ui-icon-btn--outline',
       '.ui-switch__track',
       '.ui-segmented__group'
@@ -345,15 +350,25 @@ test('History search shows a high-contrast focus ring', async ({ browser }) => {
     await page.locator('#history-search').focus();
     const ring = await page.evaluate(() => {
       const wrap = document.querySelector('.history__search');
-      if (!wrap) return null;
+      const input = document.querySelector('#history-search');
+      if (!wrap || !input) return null;
       const s = getComputedStyle(wrap);
-      return { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor };
+      const i = getComputedStyle(input);
+      return {
+        wrapper: { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor },
+        inputFocusVisible: input.matches(':focus-visible'),
+        inputOutline: { style: i.outlineStyle, width: i.outlineWidth }
+      };
     });
-    expect(ring).toEqual({
+    expect(ring?.wrapper).toEqual({
       style: 'solid',
       width: '2px',
       color: expect.stringMatching(/^rgb\((123, 232, 173|11, 90, 51)\)$/)
     });
+    // Single ring: the wrapper owns the focus indicator, and the inner input
+    // suppresses the global :focus-visible outline while keyboard-focused.
+    expect(ring?.inputFocusVisible, 'input matches :focus-visible').toBe(true);
+    expect(ring?.inputOutline.style, 'inner input draws no second outline').toBe('none');
   } finally {
     await context.close();
   }
@@ -380,6 +395,88 @@ test('hint-bearing settings fields point at their hint ids with aria-describedby
     await expect(retention).toBeVisible();
     await expect(retention).toHaveAttribute('aria-describedby', 'history-retention-days-hint');
     await expect(page.locator('#history-retention-days-hint')).toBeAttached();
+
+    // RulesCard wraps its Select controls in <Field hint=…>; the Select must
+    // consume the Field context so the hint id reaches aria-describedby.
+    await page.locator('#settings-tab-rules').click();
+    await page.getByRole('button', { name: 'Add quiet hours', exact: true }).click();
+    const quietPresence = page.locator('#quiet-presence');
+    await expect(quietPresence).toBeVisible();
+    await expect(quietPresence).toHaveAttribute('aria-describedby', 'quiet-presence-hint');
+    await expect(page.locator('#quiet-presence-hint')).toBeAttached();
+    await page.keyboard.press('Escape');
+    await expect(quietPresence).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Add track rule', exact: true }).click();
+    const trackPresence = page.locator('#track-presence');
+    await expect(trackPresence).toBeVisible();
+    await expect(trackPresence).toHaveAttribute('aria-describedby', 'track-presence-hint');
+    await expect(page.locator('#track-presence-hint')).toBeAttached();
+  } finally {
+    await context.close();
+  }
+});
+
+test('an open Sheet makes the background inert and restores it and focus on Escape', async ({
+  browser
+}) => {
+  const context = await browser.newContext({ viewport: { width: 760, height: 860 } });
+  const page = await context.newPage();
+  try {
+    await openApp(page);
+    await expect(page.locator('.shell .dashboard')).toBeVisible();
+    const opener = page.getByRole('button', { name: 'Set a manual status', exact: true });
+    await expect(opener).toBeVisible();
+    await opener.evaluate((el) => el.setAttribute('data-sheet-opener', '1'));
+    await opener.focus();
+    await opener.click();
+    await expect(page.locator('.ui-sheet [role="dialog"]')).toBeVisible();
+
+    const openState = await page.evaluate(() => {
+      const sheet = document.querySelector('.ui-sheet');
+      if (!sheet) return null;
+      const background: { tag: string; className: string; inert: boolean }[] = [];
+      let node: Element | null = sheet;
+      while (node && node !== document.body) {
+        const parent: Element | null = node.parentElement;
+        if (!parent) break;
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === node) continue;
+          if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
+          background.push({
+            tag: sibling.tagName,
+            className: typeof sibling.className === 'string' ? sibling.className : '',
+            inert: sibling.hasAttribute('inert')
+          });
+        }
+        node = parent;
+      }
+      return {
+        background,
+        inertCount: document.querySelectorAll('[inert]').length,
+        panelInert: document.querySelector('.ui-sheet__panel')?.hasAttribute('inert') ?? null,
+        sheetInert: sheet.hasAttribute('inert')
+      };
+    });
+
+    expect(openState).not.toBeNull();
+    expect(openState!.background.length, 'background siblings found').toBeGreaterThan(0);
+    expect(
+      openState!.background.filter((entry) => !entry.inert),
+      'every background sibling is inert while the sheet is open'
+    ).toEqual([]);
+    expect(openState!.inertCount).toBeGreaterThan(0);
+    expect(openState!.sheetInert, 'the sheet itself is never inert').toBe(false);
+    expect(openState!.panelInert, 'the dialog panel is never inert').toBe(false);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ui-sheet')).toHaveCount(0);
+    const closedState = await page.evaluate(() => ({
+      inertCount: document.querySelectorAll('[inert]').length,
+      focusRestored: document.activeElement?.getAttribute('data-sheet-opener') === '1'
+    }));
+    expect(closedState.inertCount, 'inert removed on close').toBe(0);
+    expect(closedState.focusRestored, 'focus returned to the opener').toBe(true);
   } finally {
     await context.close();
   }

@@ -203,7 +203,7 @@
          localised copy. -->
     {#if failureCopy && !waiting}
       <section class="failure-guidance" role="alert" aria-labelledby="teams-failure-title">
-        <h4 id="teams-failure-title" class="failure-heading">{t('teams.failureHeading')}</h4>
+        <h3 id="teams-failure-title" class="failure-heading">{t('teams.failureHeading')}</h3>
         <p class="failure-title">{t(failureCopy.title)}</p>
         <p class="failure-body">{t(failureCopy.body)}</p>
         {#if adminFailure}

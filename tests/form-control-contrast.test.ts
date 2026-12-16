@@ -191,16 +191,37 @@ describe('#740 form-control boundaries clear the 3:1 non-text minimum', () => {
     const switchCss = styleOf('src/lib/ui/Switch.svelte');
     const segmentedCss = styleOf('src/lib/ui/SegmentedControl.svelte');
     const iconButtonCss = styleOf('src/lib/ui/IconButton.svelte');
+    const buttonCss = styleOf('src/lib/ui/Button.svelte');
+    const selectCss = styleOf('src/lib/ui/Select.svelte');
+    const appearanceCss = styleOf('src/lib/components/settings/AppearanceCard.svelte');
 
     const controls: { name: string; css: string; selector: string; file: string }[] = [
       { name: 'input:hover', css: appCss, selector: 'input:hover,textarea:hover,select:hover', file: 'src/app.css' },
       { name: '.btn-secondary', css: appCss, selector: '.btn-secondary', file: 'src/app.css' },
       { name: '.btn-secondary:hover', css: appCss, selector: '.btn-secondary:hover:not(:disabled)', file: 'src/app.css' },
+      { name: '.btn-quiet', css: appCss, selector: '.btn-quiet', file: 'src/app.css' },
+      { name: '.btn-quiet:hover', css: appCss, selector: '.btn-quiet:hover:not(:disabled)', file: 'src/app.css' },
       { name: '.icon-btn', css: appCss, selector: '.icon-btn', file: 'src/app.css' },
       { name: '.icon-btn:hover', css: appCss, selector: '.icon-btn:hover:not(:disabled)', file: 'src/app.css' },
+      { name: '.ui-btn--outline', css: buttonCss, selector: '.ui-btn--outline', file: 'src/lib/ui/Button.svelte' },
+      { name: '.ui-btn--outline:hover', css: buttonCss, selector: '.ui-btn--outline:hover:not(:disabled)', file: 'src/lib/ui/Button.svelte' },
+      { name: '.ui-btn--destructive', css: buttonCss, selector: '.ui-btn--destructive', file: 'src/lib/ui/Button.svelte' },
       { name: '.ui-icon-btn--outline', css: iconButtonCss, selector: '.ui-icon-btn--outline', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--outline:hover', css: iconButtonCss, selector: '.ui-icon-btn--outline:hover:not(:disabled)', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--destructive', css: iconButtonCss, selector: '.ui-icon-btn--destructive', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-icon-btn--pressed', css: iconButtonCss, selector: '.ui-icon-btn--pressed', file: 'src/lib/ui/IconButton.svelte' },
+      { name: '.ui-select__control', css: selectCss, selector: '.ui-select__control', file: 'src/lib/ui/Select.svelte' },
+      { name: '.ui-select__control:hover', css: selectCss, selector: '.ui-select__control:hover:not(:disabled)', file: 'src/lib/ui/Select.svelte' },
       { name: '.ui-switch__track', css: switchCss, selector: '.ui-switch__track', file: 'src/lib/ui/Switch.svelte' },
-      { name: '.ui-segmented__group', css: segmentedCss, selector: '.ui-segmented__group', file: 'src/lib/ui/SegmentedControl.svelte' }
+      {
+        name: '.ui-switch__track:checked',
+        css: switchCss,
+        selector: '.ui-switch__input:checked+.ui-switch__control .ui-switch__track',
+        file: 'src/lib/ui/Switch.svelte'
+      },
+      { name: '.ui-segmented__group', css: segmentedCss, selector: '.ui-segmented__group', file: 'src/lib/ui/SegmentedControl.svelte' },
+      { name: '.theme-card', css: appearanceCss, selector: '.theme-card', file: 'src/lib/components/settings/AppearanceCard.svelte' },
+      { name: '.theme-card:hover', css: appearanceCss, selector: '.theme-card:hover', file: 'src/lib/components/settings/AppearanceCard.svelte' }
     ];
 
     const failures: string[] = [];

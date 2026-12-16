@@ -107,11 +107,11 @@
   .ui-btn--outline {
     background: transparent;
     color: var(--fg);
-    border-color: var(--border-strong);
+    border-color: var(--border-input);
   }
   .ui-btn--outline:hover:not(:disabled) {
     background: var(--bg-elevated);
-    border-color: var(--fg-subtle);
+    border-color: var(--border-input-hover);
   }
   .ui-btn--outline:active:not(:disabled) {
     background: var(--bg-surface);

@@ -673,7 +673,7 @@
           <div class="platform-note" role="note">
             <p>{t('onboarding.playbackSourceMacNote')}</p>
             <details class="hint-more">
-              <summary>{t('common.moreDetails')}</summary>
+              <summary>{t('onboarding.macNoteMore')}</summary>
               <p>{t('onboarding.playbackSourceMacNoteMore')}</p>
             </details>
           </div>
@@ -1105,6 +1105,16 @@
   }
   .instructions-box li { margin-bottom: var(--sp-2); }
   .instructions-box li:last-child { margin-bottom: 0; }
+  /* #V6-10: the redirect-URI chip sits on the elevated instructions panel,
+     where the global `code` fill (`--bg-elevated`) would blend in. Paint it
+     with the deeper base surface and the 3:1 input-boundary token instead. */
+  .instructions-box code {
+    background: var(--bg-base);
+    border: 1px solid var(--border-input);
+    border-radius: var(--r-sm);
+    padding: 1px 6px;
+    color: var(--fg);
+  }
 
   /* Issue #862: macOS playback-source limitation note. Same shape as
      the `.instructions-box` panel — elevated background, soft border,
